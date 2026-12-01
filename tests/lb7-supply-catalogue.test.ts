@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { SUPPLY_CATALOGUE_SCRIPT } from "../src/interfaces/lb7/SupplyCatalogueScript";
 
 describe("LB-7 supply catalogue branch", () => {
+  it("serves JavaScript that the browser can parse", () => {
+    expect(() => new Function(SUPPLY_CATALOGUE_SCRIPT)).not.toThrow();
+  });
+
   it("offers an Excel-compatible template and supply catalogue import", () => {
     expect(SUPPLY_CATALOGUE_SCRIPT).toContain("Descargar plantilla para Excel");
     expect(SUPPLY_CATALOGUE_SCRIPT).toContain("Importar relación cumplimentada");
