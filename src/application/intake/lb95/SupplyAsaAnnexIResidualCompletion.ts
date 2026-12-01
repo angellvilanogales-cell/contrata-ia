@@ -56,6 +56,8 @@ export const SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS: readonly SupplyAsaResidualDe
 ] as const;
 
 const additionalChoices: readonly SupplyAsaResidualDecisionDefinition[] = [
+  {id:"allowVariants",label:"Admisión de variantes",control:"YES_NO",pattern:/^Posibilidad de variantes/i},
+  {id:"specialSecurityMeasures",label:"Medidas especiales de seguridad en la ejecución",control:"YES_NO",pattern:/^La ejecución del contrato debe ir acompañada de medidas de seguridad especiales/i},
   {id:"goodsAsPayment",label:"Entrega de bienes como parte del pago",control:"YES_NO",pattern:/^(?:Entrega de otros bienes|Pago mediante entrega)/i},
   {id:"increaseUnits",label:"Incremento de unidades hasta el 10 %",control:"YES_NO",pattern:/^(?:Posibilidad de incremento|Incremento).*10\s*%/i},
   {id:"organizationRequirements",label:"Requisitos específicos de organización",control:"YES_NO",pattern:/^Requisitos relativos a la organización/i},
@@ -77,6 +79,8 @@ export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts v
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
   for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
   if(!/\d/.test(String(row.totalUnits)))throw new Error("Número total de unidades: indique una cifra o una relación cuantificada concreta.");
+  if(/^s[ií]$/i.test(String(row.personalDataTreatment).trim())&&!/^s[ií]$/i.test(String(row.specialSecurityMeasures).trim()))throw new Error("Medidas especiales de seguridad: el modelo exige responder Sí cuando la ejecución requiere tratamiento de datos por cuenta del responsable.");
+  if(/^s[ií]$/i.test(String(row.allowVariants).trim()))throw new Error("La admisión de variantes requiere definir sus requisitos, límites y modalidades antes de generar el pliego.");
   if(!/\d/.test(String(row.totalAmount)))throw new Error("Importe total asociado a las unidades: indique el importe concreto con IVA.");
   if(String(row.objectSpecification).length>500)throw new Error("Especificaciones adicionales del objeto: utilice una síntesis de hasta 500 caracteres y traslade el catálogo detallado a la tabla del PPT.");
   if(String(row.totalUnits).length>120)throw new Error("Número total de unidades: indique el total numérico; el desglose por artículo debe figurar en la tabla del PPT.");
