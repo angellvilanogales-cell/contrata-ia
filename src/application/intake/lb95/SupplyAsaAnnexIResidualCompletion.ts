@@ -55,14 +55,27 @@ export const SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS: readonly SupplyAsaResidualDe
   {id:"personalDataTreatment",label:"Tratamiento de datos por cuenta del responsable",control:"YES_NO",pattern:/^La ejecución del contrato requiere el tratamiento/i},
 ] as const;
 
+const additionalChoices: readonly SupplyAsaResidualDecisionDefinition[] = [
+  {id:"goodsAsPayment",label:"Entrega de bienes como parte del pago",control:"YES_NO",pattern:/^(?:Entrega de otros bienes|Pago mediante entrega)/i},
+  {id:"increaseUnits",label:"Incremento de unidades hasta el 10 %",control:"YES_NO",pattern:/^(?:Posibilidad de incremento|Incremento).*10\s*%/i},
+  {id:"organizationRequirements",label:"Requisitos específicos de organización",control:"YES_NO",pattern:/^Requisitos relativos a la organización/i},
+  {id:"criticalParts",label:"Exigir ejecución directa de tareas críticas",control:"YES_NO",pattern:/^Determinadas tareas críticas/i},
+  {id:"subcontractOffer",label:"Declarar en la oferta la subcontratación prevista",control:"YES_NO",pattern:/^La persona licitadora debe indicar en la oferta/i},
+  {id:"subcontractServers",label:"Declarar la subcontratación de servidores o servicios asociados",control:"YES_NO",pattern:/^La persona contratista debe indicar si tiene previsto subcontratar los servidores/i},
+  {id:"directSubcontractPayments",label:"Pagos directos a subcontratistas",control:"YES_NO",pattern:/^Se prevén pagos directos a subcontratistas/i},
+  {id:"strictSubcontractPayments",label:"Comprobación estricta de pagos a subcontratistas y suministradores",control:"YES_NO",pattern:/^Comprobación por el órgano de contratación del estricto cumplimiento de los pagos/i},
+  {id:"protectedEmployment",label:"Reserva de ejecución en programas de empleo protegido",control:"YES_NO",pattern:/^Reserva de un porcentaje mínimo de la ejecución/i},
+];
+export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices];
+
 export type SupplyAsaAnnexIResidualDecisionValues = Readonly<Record<string,string>>;
 
 export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts value is SupplyAsaAnnexIResidualDecisionValues {
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("La cumplimentación residual del Anexo I debe ser una estructura de decisiones.");
-  const row=value as Record<string,unknown>;const expected=new Set(SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS.map(item=>item.id));
+  const row=value as Record<string,unknown>;const expected=new Set(SUPPLY_ASA_ANNEX_I_FORM_DECISIONS.map(item=>item.id));
   const unexpected=Object.keys(row).filter(key=>!expected.has(key));if(unexpected.length)throw new Error(`Decisiones residuales no reconocidas: ${unexpected.join(", ")}.`);
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
-  for(const definition of SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS){const current=row[definition.id];if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
+  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
   if(!/\d/.test(String(row.totalUnits)))throw new Error("Número total de unidades: indique una cifra o una relación cuantificada concreta.");
   if(!/\d/.test(String(row.totalAmount)))throw new Error("Importe total asociado a las unidades: indique el importe concreto con IVA.");
   if(String(row.objectSpecification).length>500)throw new Error("Especificaciones adicionales del objeto: utilice una síntesis de hasta 500 caracteres y traslade el catálogo detallado a la tabla del PPT.");
@@ -116,8 +129,29 @@ function completeRepeatedAuthorityIdentity(content:string,identity:SupplyAsaAnne
   return content;
 }
 
-export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity){
+export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean){
   assertSupplyAsaAnnexIResidualDecisions(value);let entries=readOdtZip(bytes);const style=computeOdtStyleFingerprint(entries);const contentEntry=entries.find(item=>item.name==="content.xml");if(!contentEntry)throw new Error("ODT inválido: falta content.xml.");let content=Buffer.from(contentEntry.bytes).toString("utf8");let cursor=annexStart(content,"I");
   for(const definition of SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS){const end=annexStart(content,"II");const section=content.slice(cursor,end);const found=topLevelParagraphs(section).find(item=>definition.pattern.test(visible(item.xml).trim())&&/(?:Sí\s*\/\s*No|_{3,}|:\s*$)/i.test(visible(item.xml).trim()));if(!found)throw new Error(`No se localiza de forma ordenada el campo residual ${definition.id}.`);const start=cursor+found.start;const next=materialize(found.xml,visible(found.xml).trim(),value[definition.id]!);content=content.slice(0,start)+next+content.slice(start+found.xml.length);cursor=start+next.length;}
+  for(const choice of additionalChoices){
+    const start=annexStart(content,"I"),end=annexStart(content,"II");
+    const paragraphs=topLevelParagraphs(content.slice(start,end)).filter(item=>{
+      const label=visible(item.xml).trim();
+      return choice.pattern.test(label)&&/Sí\s*\/\s*No/i.test(label);
+    });
+    for(const paragraph of paragraphs.reverse()){
+      const position=start+paragraph.start;
+      const next=materialize(paragraph.xml,visible(paragraph.xml).trim(),value[choice.id]!);
+      content=content.slice(0,position)+next+content.slice(position+paragraph.xml.length);
+    }
+  }
+  if(europeanFunding!==undefined){
+    const start=annexStart(content,"I"),end=annexStart(content,"II");
+    const paragraph=topLevelParagraphs(content.slice(start,end)).find(item=>/^Financiación con Fondos Europeos\s*:\s*Sí\s*\/\s*No/i.test(visible(item.xml).trim()));
+    if(paragraph){
+      const position=start+paragraph.start;
+      const next=materialize(paragraph.xml,visible(paragraph.xml).trim(),europeanFunding?"Sí":"No");
+      content=content.slice(0,position)+next+content.slice(position+paragraph.xml.length);
+    }
+  }
   content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
 }

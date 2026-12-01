@@ -187,7 +187,7 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
     if(!Array.isArray(locations)||!locations.length||typeof locations[0]!=="string"||!locations[0].trim())throw new Error("technical.executionLocations: falta una localidad o lugar concreto para el encabezado del Anexo I.");
     const completed = completeSupplyAsaAnnexIResidualFields(rendered.bytes, validated(input.record, "administrative.pcapAnnexIResidualDecisions"),{
       title:String(validated(input.record,"object")),caseId:input.record.caseId,locality:locations[0].trim(),
-    });
+    }, funding === "EU_FUNDS" ? true : funding === "AUTOFINANCED" ? false : undefined);
     const residual = auditJdaSupplyAsaRenderedOdt(completed.bytes);
     if (!residual.ready) throw new Error(`Auditoría residual PCAP: ${residual.blockers.join(" ")}`);
     const bytes = completed.bytes;

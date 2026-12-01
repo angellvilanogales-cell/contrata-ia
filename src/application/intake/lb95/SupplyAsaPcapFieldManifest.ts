@@ -1,4 +1,4 @@
-import { SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS } from "./SupplyAsaAnnexIResidualCompletion";
+import { SUPPLY_ASA_ANNEX_I_FORM_DECISIONS } from "./SupplyAsaAnnexIResidualCompletion";
 
 export const SUPPLY_ASA_PCAP_FIELD_MANIFEST = [
   {
@@ -18,7 +18,7 @@ export const SUPPLY_ASA_PCAP_FIELD_MANIFEST = [
     section: "PROCEDURE" as const,
     requiredForWorkflowReview: false,
     humanValidationRequired: true as const,
-    rows: SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS.map(({id,label,control})=>({id,label,control})),
+    rows: SUPPLY_ASA_ANNEX_I_FORM_DECISIONS.map(({id,label,control})=>({id,label,control})),
     help: "Cumplimente cada decisión del órgano de contratación. Los condicionales no aplicables deben indicarse expresamente como «No procede».",
   },
 ] as const;

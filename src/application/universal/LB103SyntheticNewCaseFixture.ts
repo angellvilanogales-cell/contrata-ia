@@ -5,6 +5,8 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   "administrative.contractingAuthority": "Órgano ficticio de prueba técnica",
   "administrative.pcapAnnexIResidualDecisions": {
     objectSpecification: "Cien unidades de material de oficina según las prescripciones técnicas de la prueba.",
+    goodsAsPayment:"No",increaseUnits:"No",organizationRequirements:"No",criticalParts:"No",
+    subcontractOffer:"No",subcontractServers:"No",directSubcontractPayments:"No",strictSubcontractPayments:"No",protectedEmployment:"No",
     totalUnits: "100",
     totalAmount: "1.000,00",
     lotsDescription: "No procede",
