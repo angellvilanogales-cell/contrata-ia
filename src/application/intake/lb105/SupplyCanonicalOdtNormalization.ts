@@ -11,6 +11,27 @@ export const SUPPLY_LB105_JUNTA_LOGO = {
 } as const;
 const CONTINUATION_HEADING_STYLE = "CI_LB105_Heading1_Continuation";
 
+export const SUPPLY_CATALOGUE_COLUMN_WEIGHTS: Readonly<Record<string, readonly number[]>> = {
+  CI_Catalogo_Economico: [10, 30, 11, 17, 18, 14],
+  CI_Catalogo_Tecnico: [25, 10, 38, 27],
+};
+export const SUPPLY_CATALOGUE_CELL_STYLE = "CI_Catalogue_Cell";
+export const SUPPLY_CATALOGUE_HEADER_STYLE = "CI_Catalogue_Header";
+export const SUPPLY_CATALOGUE_ROW_STYLE = "CI_Catalogue_Row";
+export const SUPPLY_CATALOGUE_TEXT_STYLE = "CI_Catalogue_Text";
+
+function catalogueStyles(): string {
+  const cell = (name: string, background: string) =>
+    `<style:style style:name="${name}" style:family="table-cell"><style:table-cell-properties fo:padding="0.12cm" fo:border="0.35pt solid #aeb8b3" fo:background-color="${background}" style:vertical-align="top"/></style:style>`;
+  const tables = Object.entries(SUPPLY_CATALOGUE_COLUMN_WEIGHTS).map(([name, weights]) =>
+    `<style:style style:name="${name}" style:family="table"><style:table-properties table:align="margins"/></style:style>`
+    + weights.map((weight, index) => `<style:style style:name="${name}_Col${index + 1}" style:family="table-column"><style:table-column-properties style:rel-column-width="${weight}*"/></style:style>`).join(""),
+  ).join("");
+  const row = `<style:style style:name="${SUPPLY_CATALOGUE_ROW_STYLE}" style:family="table-row"><style:table-row-properties fo:keep-together="always"/></style:style>`;
+  const text = `<style:style style:name="${SUPPLY_CATALOGUE_TEXT_STYLE}" style:family="paragraph" style:parent-style-name="${PROFILE.styles.body.styleName}"><style:paragraph-properties fo:text-align="start" fo:margin-bottom="0cm"/></style:style>`;
+  return tables + row + text + cell(SUPPLY_CATALOGUE_CELL_STYLE, "#ffffff") + cell(SUPPLY_CATALOGUE_HEADER_STYLE, "#e8efeb");
+}
+
 const MEMORY_SLOTS: Readonly<Record<string, string>> = {
   "1": "{{backgroundAndCompetence}}",
   "2": "{{need}}",
@@ -137,6 +158,10 @@ export function normalizeSupplyGeneralOdtLb105(bytes: Uint8Array, kind: SupplyGe
   content = content.replace(/<office:text\b[\s\S]*?<\/office:text>/, body(kind, logoPath));
   if (!alreadyNormalized) {
     content = content.replace(/<office:body\b/, `<!-- ${SUPPLY_CANONICAL_ODT_NORMALIZATION_VERSION} --><office:body`);
+  }
+  if (!content.includes(`style:name="${SUPPLY_CATALOGUE_CELL_STYLE}"`)) {
+    content = content.replace(/<office:automatic-styles\s*\/>/, "<office:automatic-styles></office:automatic-styles>");
+    content = content.replace("</office:automatic-styles>", () => `${catalogueStyles()}</office:automatic-styles>`);
   }
   if (alreadyNormalized) return writeOdtZip(replaceEntry(entries, "content.xml", content));
   styles = styles.replace(/<office:styles\b[^>]*>/, match => `${match}${styleDefinitions()}`);

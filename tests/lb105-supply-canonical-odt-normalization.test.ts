@@ -53,6 +53,9 @@ describe("LB105 normalización física Supply", () => {
     const content = Buffer.from(refreshedEntries.find(item => item.name === "content.xml")!.bytes).toString("utf8");
     expect(content.match(/LB105-SUPPLY-CANONICAL-ODT-V1/g)).toHaveLength(1);
     expect(content).toContain("{{capacityAndSolvencySummary}}");
+    expect(content.match(/style:name="CI_Catalogue_Cell"/g)).toHaveLength(1);
+    expect(content).toContain('style:rel-column-width="38*"');
+    expect(content).toContain('fo:keep-together="always"');
   });
 
   it("conserva autocerrado el layout autocerrado del ODT persistido", () => {

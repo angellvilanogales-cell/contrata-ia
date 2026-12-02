@@ -1,3 +1,4 @@
+import { SUPPLY_CATALOGUE_CELL_STYLE, SUPPLY_CATALOGUE_COLUMN_WEIGHTS, SUPPLY_CATALOGUE_HEADER_STYLE, SUPPLY_CATALOGUE_ROW_STYLE, SUPPLY_CATALOGUE_TEXT_STYLE } from "../lb105/SupplyCanonicalOdtNormalization";
 import { createHash } from "node:crypto";
 import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -42,13 +43,17 @@ function isTableValue(value: unknown): value is SupplyGeneralTableValue {
   return table.kind === "ODT_TABLE" && typeof table.name === "string" && Array.isArray(table.headers) && Array.isArray(table.rows);
 }
 
-function tableXml(value: SupplyGeneralTableValue, slotId: string): string {
+function tableXml(value: SupplyGeneralTableValue, slotId: string, content: string): string {
   if (!value.headers.length || value.headers.length > 8) throw new Error(`La tabla ${slotId} debe tener entre una y ocho columnas.`);
   if (!value.rows.length) throw new Error(`La tabla ${slotId} no contiene filas.`);
   if (value.rows.some(row => row.length !== value.headers.length)) throw new Error(`La tabla ${slotId} contiene filas con un número de columnas incoherente.`);
-  const cell = (text: string, header = false) => `<table:table-cell office:value-type="string"><text:p${header ? ' text:style-name="CI_LB105_Heading2"' : ' text:style-name="CI_LB105_Body"'}>${xmlEscape(text)}</text:p></table:table-cell>`;
-  const row = (values: readonly string[], header = false) => `<table:table-row>${values.map(item => cell(item, header)).join("")}</table:table-row>`;
-  return `<table:table table:name="${xmlEscape(value.name)}"><table:table-header-rows>${row(value.headers, true)}</table:table-header-rows><table:table-rows>${value.rows.map(item => row(item)).join("")}</table:table-rows></table:table>`;
+  const styled = content.includes(`style:name="${SUPPLY_CATALOGUE_CELL_STYLE}"`)
+    && SUPPLY_CATALOGUE_COLUMN_WEIGHTS[value.name]?.length === value.headers.length;
+  const cell = (text: string, header = false) => `<table:table-cell${styled ? ` table:style-name="${header ? SUPPLY_CATALOGUE_HEADER_STYLE : SUPPLY_CATALOGUE_CELL_STYLE}"` : ""} office:value-type="string"><text:p${header ? ' text:style-name="CI_LB105_Heading2"' : ` text:style-name="${styled ? SUPPLY_CATALOGUE_TEXT_STYLE : "CI_LB105_Body"}"`}>${xmlEscape(text)}</text:p></table:table-cell>`;
+  const row = (values: readonly string[], header = false) => `<table:table-row${styled ? ` table:style-name="${SUPPLY_CATALOGUE_ROW_STYLE}"` : ""}>${values.map(item => cell(item, header)).join("")}</table:table-row>`;
+  // Without physical column declarations Writer renders only the first cell.
+  const columns = value.headers.map((_, index) => styled ? `<table:table-column table:style-name="${value.name}_Col${index + 1}"/>` : "<table:table-column/>").join("");
+  return `<table:table table:name="${xmlEscape(value.name)}"${styled ? ` table:style-name="${value.name}"` : ""}>${columns}<table:table-header-rows>${row(value.headers, true)}</table:table-header-rows><table:table-rows>${value.rows.map(item => row(item)).join("")}</table:table-rows></table:table>`;
 }
 
 function formatDefault(value: unknown, slotId: string): string {
@@ -93,11 +98,11 @@ export function renderSupplyGeneralEditableTemplate(input: {
     if (isTableValue(rawValue)) {
       const paragraphPattern = new RegExp(`<text:p\\b[^>]*>\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</text:p>`);
       if (!paragraphPattern.test(content)) throw new Error(`El slot tabular ${slotId} debe ocupar un párrafo físico independiente.`);
-      content = content.replace(paragraphPattern, tableXml(rawValue, slotId));
+      content = content.replace(paragraphPattern, () => tableXml(rawValue, slotId, content));
     } else {
       const formatter = input.formatters?.[slotId];
       const formatted = formatter ? formatter(rawValue) : formatDefault(rawValue, slotId);
-      content = content.replace(token, xmlEscape(formatted));
+      content = content.replace(token, () => xmlEscape(formatted));
     }
     applied.push(slotId);
   }

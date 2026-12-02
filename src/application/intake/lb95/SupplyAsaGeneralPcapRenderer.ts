@@ -185,10 +185,25 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
     const rendered = await renderer.render({ asset, values });
     const locations=validated(input.record,"technical.executionLocations");
     if(!Array.isArray(locations)||!locations.length||typeof locations[0]!=="string"||!locations[0].trim())throw new Error("technical.executionLocations: falta una localidad o lugar concreto para el encabezado del Anexo I.");
-    const completed = completeSupplyAsaAnnexIResidualFields(rendered.bytes, validated(input.record, "administrative.pcapAnnexIResidualDecisions"),{
+    const decisions = validated(input.record, "administrative.pcapAnnexIResidualDecisions");
+    const payment = input.record.fields["execution.paymentRegime"];
+    if (!payment?.humanValidated || payment.status !== "HUMAN_VALIDATED" || typeof payment.value !== "string") {
+      throw new Error("Paso 5 · Ejecución: valide la modalidad de pago antes de preparar el PCAP.");
+    }
+    const warranty = input.record.fields["guarantees.warrantyPeriodRegime"];
+    const budget = input.record.fields["economic.initialPblVatIncludedCents"];
+    const annex = {
+      ...(decisions as Record<string, unknown>),
+      ...(warranty?.humanValidated && warranty.status === "HUMAN_VALIDATED" && typeof warranty.value === "string" && warranty.value.trim()
+        ? { warrantyTerm: warranty.value.trim() } : {}),
+      ...(budget?.humanValidated && budget.status === "HUMAN_VALIDATED" && typeof budget.value === "number" && Number.isSafeInteger(budget.value)
+        ? { totalAmount: new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(budget.value / 100) } : {}),
+    };
+    const completed = completeSupplyAsaAnnexIResidualFields(rendered.bytes, annex, {
       title:String(validated(input.record,"object")),caseId:input.record.caseId,locality:locations[0].trim(),
-    }, funding === "EU_FUNDS" ? true : funding === "AUTOFINANCED" ? false : undefined);
-    const residual = auditJdaSupplyAsaRenderedOdt(completed.bytes);
+    }, funding === "EU_FUNDS" ? true : funding === "AUTOFINANCED" ? false : undefined,
+      payment.value);
+    const residual = auditJdaSupplyAsaRenderedOdt(completed.bytes, true);
     if (!residual.ready) throw new Error(`Auditoría residual PCAP: ${residual.blockers.join(" ")}`);
     const bytes = completed.bytes;
     return {

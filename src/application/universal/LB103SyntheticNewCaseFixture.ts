@@ -59,6 +59,10 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   "economic.fundingSource": "AUTOFINANCED", "economic.needsBasedContractDa33": false,
   baseTenderBudgetCents: 100000, "economic.initialVatAmountCents": 21000, "economic.initialPblVatIncludedCents": 121000,
   "economic.legalEstimatedValueCents": 100000, "economic.budgetCoversEntireContractLife": true,
+  "economic.unitPrices": [
+    {reference: "ART-001", description: "Bloc de notas", quantity: 50, unit: "ud", unitPriceCents: 500, technicalDescription: "Bloc A5 de 50 hojas rayadas.", lot: "Lote único"},
+    {reference: "ART-002", description: "Carpeta", quantity: 50, unit: "ud", unitPriceCents: 1500, technicalDescription: "Carpeta de cartón para documentos A4 con cierre elástico.", lot: "Lote único"},
+  ],
   "economic.priceDeterminationRegime": "Precio global de prueba.",
   "economic.estimatedValueCalculationMethod": "Importe inicial sin IVA; sin prórrogas ni incrementos en este supuesto sintético.",
   "economic.priceRevisionRegime": "No procede",
@@ -75,5 +79,6 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   "technical.supplyVariant": "ORDINARY_GLOBAL_PRICE", "technical.technicalRequirements": "Requisitos sintéticos: cien unidades de material de oficina, entregadas en embalaje íntegro.",
   "technical.executionLocations": ["Centro ficticio de pruebas"],
   "execution.specialExecutionConditions": ["Condición sintética: recogida de embalajes tras la entrega."],
+  "execution.paymentRegime": "Pago único: Abono tras la recepción conforme de todos los bienes y la aprobación de la factura.",
   "execution.receiptAndAcceptanceRegime": "Comprobación de unidades y conformidad en el supuesto de prueba.",
 };

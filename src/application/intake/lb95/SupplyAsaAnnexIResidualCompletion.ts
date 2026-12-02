@@ -92,7 +92,7 @@ function visible(xml:string){return xml.replace(/<text:tab[^>]*\/>/g,"\t").repla
 function xmlEscape(value:string){return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\"/g,"&quot;").replace(/'/g,"&apos;");}
 function topLevelParagraphs(content:string):ParagraphSpan[]{const spans:ParagraphSpan[]=[];let cursor=0;while(cursor<content.length){const start=content.indexOf("<text:p",cursor);if(start<0)break;const openEnd=content.indexOf(">",start);if(openEnd<0)break;if(/\/\s*>$/.test(content.slice(start,openEnd+1))){cursor=openEnd+1;continue;}let depth=1,scan=openEnd+1;while(depth>0){const nextOpen=content.indexOf("<text:p",scan),nextClose=content.indexOf("</text:p>",scan);if(nextClose<0)throw new Error("ODT inválido: párrafo sin cierre.");if(nextOpen>=0&&nextOpen<nextClose){const nestedEnd=content.indexOf(">",nextOpen);if(nestedEnd<0)throw new Error("ODT inválido: apertura incompleta.");if(!/\/\s*>$/.test(content.slice(nextOpen,nestedEnd+1)))depth+=1;scan=nestedEnd+1;}else{depth-=1;scan=nextClose+"</text:p>".length;}}spans.push({xml:content.slice(start,scan),start,end:scan});cursor=scan;}return spans;}
 function annexStart(content:string,roman:string){const matches=topLevelParagraphs(content).filter(item=>visible(item.xml).trim()===`ANEXO ${roman}`);if(!matches.length)throw new Error(`No se localiza ANEXO ${roman}.`);return matches[matches.length-1]!.start;}
-function materialize(xml:string,current:string,value:string){const escaped=xmlEscape(value.trim());if(/Sí\s*\/\s*No/i.test(current)){const direct=xml.replace(/Sí\s*\/\s*No/i,escaped);if(direct!==xml)return direct;const open=xml.indexOf(">");return `${xml.slice(0,open+1)}${xmlEscape(current.replace(/Sí\s*\/\s*No/i,value.trim()))}</text:p>`;}const blank=xml.match(/_{3,}/)?.[0];if(blank)return xml.replace(blank,escaped);const close=xml.lastIndexOf("</text:p>");if(close<0)throw new Error("Párrafo ODF sin cierre.");return `${xml.slice(0,close)} ${escaped}${xml.slice(close)}`;}
+function materialize(xml:string,current:string,value:string){const escaped=xmlEscape(value.trim());if(/Sí\s*\/\s*No/i.test(current)){const direct=xml.replace(/Sí\s*\/\s*No/i,()=>escaped);if(direct!==xml)return direct;const open=xml.indexOf(">");return `${xml.slice(0,open+1)}${xmlEscape(current.replace(/Sí\s*\/\s*No/i,()=>value.trim()))}</text:p>`;}const blank=xml.match(/_{3,}/)?.[0];if(blank)return xml.replace(blank,()=>escaped);const close=xml.lastIndexOf("</text:p>");if(close<0)throw new Error("Párrafo ODF sin cierre.");return `${xml.slice(0,close)} ${escaped}${xml.slice(close)}`;}
 function replaceContent(entries:readonly OdtZipEntry[],content:string){return entries.map(item=>item.name==="content.xml"?{...item,bytes:Buffer.from(content,"utf8")}:item);}
 
 export interface SupplyAsaAnnexIIdentity { title:string; caseId:string; locality:string; }
@@ -133,7 +133,28 @@ function completeRepeatedAuthorityIdentity(content:string,identity:SupplyAsaAnne
   return content;
 }
 
-export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean){
+const paymentFields = [
+  /^Pago Único\s*\/\s*Pagos parciales:/i,
+  /^En caso de pagos parciales, periodicidad:/i,
+] as const;
+
+function completePayment(section: string, regime: string): string {
+  const match = /^(Pago único|Pago sucesivo|Pagos parciales)\s*:\s*(.+)$/is.exec(regime.trim());
+  if (!match) throw new Error("Paso 5 · Ejecución: valide la modalidad de pago y su descripción antes de preparar el PCAP.");
+  const single = /^Pago único$/i.test(match[1]!);
+  const values = [single ? "Pago único" : "Pagos parciales", single ? "No procede" : match[2]!];
+  for (const [index, pattern] of paymentFields.entries()) {
+    const paragraph = topLevelParagraphs(section).find(item => pattern.test(visible(item.xml).trim()));
+    if (!paragraph || !/_{3,}/.test(visible(paragraph.xml))) {
+      throw new Error("El modelo oficial no contiene la casilla de modalidad de pago o periodicidad esperada en el Anexo I.");
+    }
+    const next = materialize(paragraph.xml, visible(paragraph.xml).trim(), values[index]!);
+    section = section.slice(0, paragraph.start) + next + section.slice(paragraph.end);
+  }
+  return section;
+}
+
+export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean, paymentRegime?: string){
   assertSupplyAsaAnnexIResidualDecisions(value);let entries=readOdtZip(bytes);const style=computeOdtStyleFingerprint(entries);const contentEntry=entries.find(item=>item.name==="content.xml");if(!contentEntry)throw new Error("ODT inválido: falta content.xml.");let content=Buffer.from(contentEntry.bytes).toString("utf8");let cursor=annexStart(content,"I");
   for(const definition of SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS){const end=annexStart(content,"II");const section=content.slice(cursor,end);const found=topLevelParagraphs(section).find(item=>definition.pattern.test(visible(item.xml).trim())&&/(?:Sí\s*\/\s*No|_{3,}|:\s*$)/i.test(visible(item.xml).trim()));if(!found)throw new Error(`No se localiza de forma ordenada el campo residual ${definition.id}.`);const start=cursor+found.start;const next=materialize(found.xml,visible(found.xml).trim(),value[definition.id]!);content=content.slice(0,start)+next+content.slice(start+found.xml.length);cursor=start+next.length;}
   for(const choice of additionalChoices){
@@ -157,5 +178,9 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
       content=content.slice(0,position)+next+content.slice(position+paragraph.xml.length);
     }
   }
-  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
+  if (paymentRegime !== undefined) {
+    const start = annexStart(content, "I"), end = annexStart(content, "II");
+    content = content.slice(0, start) + completePayment(content.slice(start, end), paymentRegime) + content.slice(end);
+  }
+  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
 }

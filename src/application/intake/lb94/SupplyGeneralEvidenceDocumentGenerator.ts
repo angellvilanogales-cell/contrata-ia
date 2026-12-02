@@ -1,3 +1,5 @@
+import { readOdtZip } from "../lb23/OdtPackageCodec";
+import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
 import type { EvidenceField } from "../../../domain/expediente/EvidenceField";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import type { UniversalEditableTemplateBinaryStore } from "../lb23/UniversalOdtProductionRenderer";
@@ -103,6 +105,7 @@ export function normalizeSupplyDocumentaryText(value: string): string {
   );
   return labelled
     .replace(/\bServicio\s+erues\b/giu, "Servicio EURES")
+    .replace(/\bmercahdaising\b/giu, "merchandising")
     .replace(/\bestudio de marcado\b/giu, "estudio de mercado")
     .replace(/\bSuministro de servicios de producción y suministro\b/giu, "Producción y suministro")
     .replace(/\.{2,}/g, ".")
@@ -327,11 +330,28 @@ function supplyCatalogue(record: UniversalEvidenceRecord): readonly SupplyCatalo
     const incomplete = rows.findIndex(row => row.quantity === null || !row.technicalDescription);
     if (incomplete >= 0) throw new Error(`La fila ${incomplete + 1} del catálogo debe indicar cantidad y descripción técnica mínima antes de generar.`);
   }
+  if (new Set(rows.map(row => row.reference.toLocaleLowerCase("es-ES"))).size !== rows.length) {
+    throw new Error("Relación de artículos: cada referencia debe identificar una sola fila.");
+  }
   return rows;
 }
 
 function catalogueEconomicTable(record: UniversalEvidenceRecord): SupplyGeneralTableValue {
   const rows = supplyCatalogue(record);
+  if (rows.length > 1) {
+    let subtotal = 0;
+    for (const row of rows) {
+      const amount = (row.quantity ?? 0) * (row.unitPriceCents ?? 0);
+      if ((row.quantity ?? 0) <= 0 || !Number.isSafeInteger(row.unitPriceCents) || amount <= 0 || !Number.isSafeInteger(amount)) {
+        throw new Error(`Relación de artículos, ${row.reference}: compruebe la cantidad positiva y el precio unitario sin IVA. El importe de la fila debe poder expresarse en céntimos.`);
+      }
+      subtotal += amount;
+    }
+    const pbl = number(record, "baseTenderBudgetCents");
+    if (subtotal !== pbl) {
+      throw new Error(`Presupuesto y relación de artículos: las cantidades por los precios unitarios suman ${euro(subtotal)} sin IVA y el PBL validado es ${euro(pbl)} sin IVA. Revise las cantidades y precios de la previsión inicial o rectifique el PBL y su justificación en el paso 2.`);
+    }
+  }
   return {
     kind: "ODT_TABLE",
     name: "CI_Catalogo_Economico",
@@ -432,7 +452,8 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
   try {
     if (text(input.record, "contractType") !== "SUPPLY") throw new Error("LB94 solo genera estas plantillas para contratos de suministro.");
     const persistedMemory = await loadPersistedSupplyGeneralTemplate(input.templateStore, "MEMORY");
-    const memory = { ...persistedMemory, bytes: normalizeSupplyGeneralOdtLb105(persistedMemory.bytes, "MEMORY") };
+    const memoryBytes = normalizeSupplyGeneralOdtLb105(persistedMemory.bytes, "MEMORY");
+    const memory = { ...persistedMemory, bytes: memoryBytes, derivedStyleFingerprint: computeOdtStyleFingerprint(readOdtZip(memoryBytes)) };
     const document = renderSupplyGeneralEditableTemplate({
       template: memory,
       caseId: input.record.caseId,
@@ -468,7 +489,8 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
 
   try {
     const persistedPpt = await loadPersistedSupplyGeneralTemplate(input.templateStore, "PPT");
-    const ppt = { ...persistedPpt, bytes: normalizeSupplyGeneralOdtLb105(persistedPpt.bytes, "PPT") };
+    const pptBytes = normalizeSupplyGeneralOdtLb105(persistedPpt.bytes, "PPT");
+    const ppt = { ...persistedPpt, bytes: pptBytes, derivedStyleFingerprint: computeOdtStyleFingerprint(readOdtZip(pptBytes)) };
     const document = renderSupplyGeneralEditableTemplate({
       template: ppt,
       caseId: input.record.caseId,
