@@ -1,3 +1,4 @@
+import { assertLB120ConsentRecord, LB120_CONSENT_FIELD } from "../../universal/LB120DocumentConclusion";
 import type { EvidenceField, EvidenceReference } from "../../../domain/expediente/EvidenceField";
 import { UNIVERSAL_V1_UI_FIELD_MANIFEST, type UniversalUiControlKind } from "../lb51/UniversalV1UiFieldManifest";
 import { SUPPLY_VERTICAL_FIELD_MANIFEST } from "../lb93/SupplyVerticalFieldManifest";
@@ -38,7 +39,9 @@ function userReference(sourceId: string, note?: string): EvidenceReference {
 
 export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, actorId: string): EvidenceField<unknown> {
   const definition = manifestField(mutation.fieldPath);
-  if (mutation.fieldPath === "administrative.pcapAnnexIResidualDecisions") {
+  if (mutation.fieldPath === LB120_CONSENT_FIELD) {
+    assertLB120ConsentRecord(mutation.value, actorId);
+  } else if (mutation.fieldPath === "administrative.pcapAnnexIResidualDecisions") {
     assertSupplyAsaAnnexIResidualDecisions(mutation.value);
   } else if (mutation.fieldPath === "execution.plannedModificationRegime" && typeof mutation.value === "object" && mutation.value && !Array.isArray(mutation.value)) {
     // The PCAP renderer validates the structured causes, limits and percentages.
@@ -61,6 +64,7 @@ export function validateUniversalUiEvidence(field: EvidenceField<unknown>, revie
   if (field.status === "SOURCE_CONFLICT") throw new Error(`No se puede validar ${field.key} mientras exista un conflicto de fuentes.`);
   if (field.value === null || field.value === undefined) throw new Error(`No se puede validar ${field.key} sin valor.`);
   if (!reviewerId.trim()) throw new Error("La identidad de la persona revisora es obligatoria.");
+  if (field.key === LB120_CONSENT_FIELD) assertLB120ConsentRecord(field.value, reviewerId);
   return {
     ...field,
     status: "HUMAN_VALIDATED",

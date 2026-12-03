@@ -1,3 +1,4 @@
+import { declareUniversalUiEvidence, validateUniversalUiEvidence } from "../src/application/intake/lb53/UniversalUiEvidenceDraft";
 import { describe, expect, it } from "vitest";
 import { auditLB120PriorDecisionEvidence, createLB120DocumentPreview, createLB120FinalConsent, validateLB120FinalConsent } from "../src/application/universal/LB120DocumentConclusion";
 import type { LB103ServerValidatedPreflight } from "../src/application/universal/LB103ServerValidatedPreflight";
@@ -14,5 +15,16 @@ describe("LB120 · conclusión, coherencia documental y consentimiento final",()
   it("prepara una vista previa ligada a las huellas de la terna",()=>{const x=createLB120DocumentPreview(preflight,pkg);expect(x.documents.map(d=>d.kind)).toEqual(["PCAP","MEMORIA","PPT"]);expect(x.packageSha256).toBe(hash("c"));expect(x.humanConsentRequired).toBe(true);});
   it("crea consentimiento nominativo solo con todas las confirmaciones",()=>{const preview=createLB120DocumentPreview(preflight,pkg);const record=createLB120FinalConsent(preview,input(),"revisora.a","2026-09-15T10:00:00.000Z");expect(record.consentSha256).toMatch(/^[a-f0-9]{64}$/);expect(record.humanValidated).toBe(true);expect(()=>createLB120FinalConsent(preview,{...input(),officialPcapIntegrityConfirmed:false},"revisora.a")).toThrow(/todos los extremos/);});
   it("rechaza huellas distintas de las reconstruidas",()=>{const preview=createLB120DocumentPreview(preflight,pkg);expect(()=>createLB120FinalConsent(preview,{...input(),packageSha256:hash("9")},"revisora.a")).toThrow(/no coinciden/);});
+  it("guarda y valida el registro estructurado de la aceptación mediante la evidencia universal", () => {
+    const preview = createLB120DocumentPreview(preflight, pkg);
+    const actor = "revisora.a";
+    const record = createLB120FinalConsent(preview, input(), actor);
+    const declare = (value: unknown) => declareUniversalUiEvidence({fieldPath: "closure.finalConsentRecord", value}, actor);
+    const field = validateUniversalUiEvidence(declare(record), actor);
+    expect(validateLB120FinalConsent(field, preview)).toEqual([]);
+    expect(() => declare("Aceptación sin registro D20")).toThrow(/estructurado/);
+    expect(() => declare({...record, finalStatement: "Declaración modificada después de generar la huella."})).toThrow(/huella interna/);
+    expect(() => validateUniversalUiEvidence(declare(record), "otro.revisor")).toThrow(/otra persona revisora/);
+  });
   it("invalida el consentimiento cuando cambia un documento",()=>{const preview=createLB120DocumentPreview(preflight,pkg);const record=createLB120FinalConsent(preview,input(),"revisora.a","2026-09-15T10:00:00.000Z");const field={key:"closure.finalConsentRecord",value:record,status:"HUMAN_VALIDATED",sources:[],humanValidationRequired:true,humanValidated:true,humanValidation:{by:"revisora.a",at:"2026-09-15T10:00:00.000Z"}} as const;expect(validateLB120FinalConsent(field,preview)).toEqual([]);const changed={...preview,documents:preview.documents.map(d=>d.kind==="PPT"?{...d,sha256:hash("8")}:d)};expect(validateLB120FinalConsent(field,changed)).toContain("La huella consentida de PPT ya no coincide.");});
 });

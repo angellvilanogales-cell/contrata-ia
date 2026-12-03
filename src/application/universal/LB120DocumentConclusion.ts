@@ -120,18 +120,39 @@ export function createLB120FinalConsent(preview: LB120DocumentPreview, input: LB
   return { ...payload, consentSha256: sha256(payload) };
 }
 
+/** Checks the record before the universal evidence service persists it. */
+export function assertLB120ConsentRecord(value: unknown, actorId: string): asserts value is LB120FinalConsentRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("La aceptación general requiere el registro estructurado D20.");
+  }
+  const record = value as Partial<LB120FinalConsentRecord>;
+  const isHash = (item: unknown) => typeof item === "string" && /^[a-f0-9]{64}$/.test(item);
+  if (record.schemaVersion !== "LB120-FINAL-CONSENT-1" || typeof record.caseId !== "string" || !record.caseId.trim()
+    || typeof record.consentedAt !== "string" || !Number.isFinite(Date.parse(record.consentedAt))
+    || typeof record.finalStatement !== "string" || record.finalStatement.trim().length < 20
+    || record.humanValidated !== true || record.productionReady !== false
+    || ![record.snapshotSha256, record.documentarySelectionSha256, record.packageSha256,
+      record.documentSha256?.PCAP, record.documentSha256?.MEMORIA, record.documentSha256?.PPT, record.consentSha256].every(isHash)) {
+    throw new Error("El registro de aceptación D20 está incompleto o tiene un formato no válido.");
+  }
+  if (record.reviewerId !== actorId) throw new Error("La aceptación D20 pertenece a otra persona revisora.");
+  if (![record.factsAndDecisionsConfirmed, record.legalGroundsConfirmed, record.crossDocumentConsistencyConfirmed,
+    record.officialPcapIntegrityConfirmed, record.memoryAndPptStructureConfirmed, record.noCriticalBlockersConfirmed].every(item => item === true)) {
+    throw new Error("La aceptación D20 debe confirmar todos los controles obligatorios.");
+  }
+  const { consentSha256, ...payload } = record;
+  if (sha256(payload) !== consentSha256) throw new Error("La huella interna del consentimiento D20 no es válida.");
+}
+
 export function validateLB120FinalConsent(field: EvidenceField<unknown> | undefined, preview: LB120DocumentPreview): readonly string[] {
   const blockers: string[] = [];
   if (!field || field.key !== LB120_CONSENT_FIELD || field.status !== "HUMAN_VALIDATED" || !field.humanValidated || !field.humanValidation) {
     return ["Falta el consentimiento final D20 validado humanamente."];
   }
-  const record = field.value as LB120FinalConsentRecord | null;
-  if (!record || record.schemaVersion !== "LB120-FINAL-CONSENT-1") return ["El registro de consentimiento D20 no tiene el esquema esperado."];
-  const { consentSha256, ...payload } = record;
-  if (sha256(payload) !== consentSha256) blockers.push("La huella interna del consentimiento D20 no es válida.");
-  if (field.humanValidation.by !== record.reviewerId) blockers.push("El actor que validó la evidencia no coincide con quien prestó el consentimiento.");
+  const record = field.value;
+  try { assertLB120ConsentRecord(record, field.humanValidation.by); }
+  catch (error) { return [error instanceof Error ? error.message : String(error)]; }
   if (record.caseId !== preview.caseId || record.snapshotSha256 !== preview.snapshotSha256 || record.documentarySelectionSha256 !== preview.documentarySelectionSha256 || record.packageSha256 !== preview.packageSha256) blockers.push("El consentimiento D20 pertenece a otra versión del expediente o del paquete.");
   for (const document of preview.documents) if (record.documentSha256[document.kind] !== document.sha256) blockers.push(`La huella consentida de ${document.kind} ya no coincide.`);
-  if (![record.factsAndDecisionsConfirmed, record.legalGroundsConfirmed, record.crossDocumentConsistencyConfirmed, record.officialPcapIntegrityConfirmed, record.memoryAndPptStructureConfirmed, record.noCriticalBlockersConfirmed].every(Boolean)) blockers.push("El consentimiento D20 no confirma todos los controles obligatorios.");
   return blockers;
 }
