@@ -79,6 +79,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   "technical.supplyVariant": "ORDINARY_GLOBAL_PRICE", "technical.technicalRequirements": "Requisitos sintéticos: cien unidades de material de oficina, entregadas en embalaje íntegro.",
   "technical.executionLocations": ["Centro ficticio de pruebas"],
   "execution.specialExecutionConditions": ["Condición sintética: recogida de embalajes tras la entrega."],
+  "execution.performanceMonitoringRegime": "Se cotejarán las referencias y cantidades del albarán con el pedido y se anotarán las diferencias en el acta de recepción.",
   "execution.paymentRegime": "Pago único: Abono tras la recepción conforme de todos los bienes y la aprobación de la factura.",
   "execution.receiptAndAcceptanceRegime": "Comprobación de unidades y conformidad en el supuesto de prueba.",
 };

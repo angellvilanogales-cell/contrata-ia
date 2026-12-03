@@ -1,3 +1,4 @@
+import type { PublicValuationReference, SupportingDocumentReference } from "../lb108/EconomicStartingPointEngine";
 import { readOdtZip } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
 import type { EvidenceField } from "../../../domain/expediente/EvidenceField";
@@ -156,42 +157,79 @@ function technicalSpecifications(record: UniversalEvidenceRecord): string {
   ];
   return rows.map(([path, label]) => {
     const current = optionalValue(record, path);
-    return `${label}: ${current === null ? "No procede." : stringifyControlled(current)}`;
+    return `${label}: ${current === null ? "No procede." : sentence(stringifyControlled(current))}`;
   }).join("\n");
 }
 
 function lotsRegime(record: UniversalEvidenceRecord): string {
   const divided = boolean(record, "lots.divisionIntoLots");
-  if (!divided) return `No se divide el contrato en lotes. Motivación validada: ${text(record, "lots.noDivisionJustification")}`;
+  if (!divided) return `El contrato se licita en un único lote por los motivos que se exponen a continuación. ${sentence(text(record, "lots.noDivisionJustification"))}`;
   const lots = record.fields["lots.lots"] ? value(record, "lots.lots") : null;
   if (!Array.isArray(lots) || lots.length === 0) throw new Error("La división en lotes exige lots.lots validado antes de generar la Memoria.");
   return `El contrato se divide en lotes conforme a la relación validada del expediente: ${stringifyControlled(lots)}`;
+}
+
+function sentence(value: string): string {
+  const clean = documentaryText(value.trim());
+  return !clean || /[.!?]$/.test(clean) ? clean : `${clean}.`;
+}
+
+function valuationBasis(record: UniversalEvidenceRecord): string {
+  const calculation = text(record, "economic.estimatedValueCalculationMethod");
+  // Saved versions of the economic step include a narrative between labelled sections.
+  const reason = /Fuente o método de valoración declarado:\s*([\s\S]*?)(?=\s*Metodologías estructuradas:|$)/i.exec(calculation)?.[1]?.trim() ?? "";
+  const references = (optionalValue(record, "economic.valuationPublicReferences") ?? []) as readonly PublicValuationReference[];
+  const documents = (optionalValue(record, "economic.valuationDocuments") ?? []) as readonly SupportingDocumentReference[];
+  const methods = (optionalValue(record, "economic.valuationMethodology") ?? []) as readonly string[];
+  const generic = /^(?:estudio|consulta|sondeo) de mercado[.\s]*$/i.test(reason || calculation);
+  if (generic && !references.length) {
+    throw new Error("Paso 2 · Presupuesto: complete el estudio de mercado con los datos de precio utilizados y la forma en que se han seleccionado o ajustado para obtener los precios del catálogo.");
+  }
+  const sources = references.map(source =>
+    `${source.title} (${source.issuer}, ${source.referenceDate}). Dato utilizado: ${sentence(source.scopeAndPrice)} Comparabilidad y ajustes: ${sentence(source.comparabilityAndAdjustments)} Fuente: ${source.url}`,
+  );
+  return [
+    methods.length ? `Método de valoración: ${methods.map(documentLabel).join("; ")}.` : "",
+    generic ? "" : sentence(reason || calculation),
+    ...sources,
+    documents.length ? "Los documentos que acreditan la valoración se incorporan al expediente." : "",
+  ].filter(Boolean).join(" ");
 }
 
 function economicSummary(record: UniversalEvidenceRecord): string {
   const base = number(record, "baseTenderBudgetCents");
   const vat = number(record, "economic.initialVatAmountCents");
   const total = number(record, "economic.initialPblVatIncludedCents");
-  const estimated = number(record, "economic.legalEstimatedValueCents");
   const price = text(record, "economic.priceDeterminationRegime");
-  const calculation = text(record, "economic.estimatedValueCalculationMethod");
-  const revision = text(record, "economic.priceRevisionRegime");
-  return `Presupuesto base sin IVA: ${euro(base)}. IVA: ${euro(vat)}. Presupuesto con IVA: ${euro(total)}. Valor estimado: ${euro(estimated)}. Sistema de determinación del precio: ${documentaryText(price)} Método de cálculo del valor estimado: ${documentaryText(calculation)} Revisión de precios: ${documentaryText(revision)}`;
+  const costs = optionalValue(record, "economic.pblCostBreakdown") as readonly { concept: string; amountExVatCents: number }[] | null;
+  return [
+    `El presupuesto base de licitación asciende a ${euro(total)}, de los que ${euro(base)} corresponden a la base imponible y ${euro(vat)} al IVA.`,
+    costs?.length ? `El desglose sin IVA es el siguiente: ${costs.map(cost => `${cost.concept.toLocaleLowerCase("es-ES")}, ${euro(cost.amountExVatCents)}`).join("; ")}.` : "",
+    `Determinación del precio: ${sentence(price)}`,
+    valuationBasis(record),
+  ].filter(Boolean).join(" ");
 }
 
 function durationSummary(record: UniversalEvidenceRecord): string {
   const initial = number(record, "durationMonths");
   const extensions = number(record, "extensionMonths");
+  const months = (value: number) => `${value} ${value === 1 ? "mes" : "meses"}`;
+  const term = `La duración inicial del contrato es de ${months(initial)}.`;
+  if (!extensions) return `${term} No se prevén prórrogas.`;
   const structure = text(record, "execution.extensionStructure");
   const notice = number(record, "execution.extensionNoticeMonths");
-  const months = (value: number) => `${value} ${value === 1 ? "mes" : "meses"}`;
-  return `Duración inicial validada: ${months(initial)}. Prórrogas máximas: ${months(extensions)}. Estructura: ${structure} Preaviso declarado: ${months(notice)}.`;
+  return `${term} La duración máxima de las prórrogas es de ${months(extensions)}. ${sentence(structure)}${notice ? ` El preaviso se realizará con ${months(notice)} de antelación.` : ""}`;
 }
 
-function procedureSummary(record: UniversalEvidenceRecord): string {
-  const procedure = text(record, "procedure");
-  const funding = text(record, "economic.fundingSource");
-  return `Procedimiento validado: ${documentLabel(procedure)}. Financiación declarada: ${documentLabel(funding)}.`;
+function fundingSummary(record: UniversalEvidenceRecord): string {
+  const funding = documentLabel(text(record, "economic.fundingSource")).toLocaleLowerCase("es-ES");
+  const annualities = value(record, "economic.annualityBudgetRows") as readonly {
+    year: number; amountCents: number; vatIncluded: boolean; budgetApplication: string;
+  }[];
+  const allocations = annualities.map(row =>
+    `Ejercicio ${row.year}: ${euro(row.amountCents)}${row.vatIncluded ? ", IVA incluido" : ", sin IVA"}, con cargo a la aplicación presupuestaria ${row.budgetApplication}`,
+  );
+  return `El contrato se financia con ${funding}. La distribución por anualidades es la siguiente: ${allocations.join("; ")}.`;
 }
 
 function awardCriteriaSummary(record: UniversalEvidenceRecord): string {
@@ -212,7 +250,7 @@ function awardCriteriaSummary(record: UniversalEvidenceRecord): string {
     const automatic = row.evaluableMedianteFormula ?? row.evaluation === "FORMULA";
     return `${index + 1}. ${name}: ${Number.isFinite(weight) ? `${weight} puntos` : "ponderación definida"}; ${automatic ? "valoración automática mediante fórmula" : "valoración técnica conforme al método definido"}.`;
   }).join(" ");
-  return `Criterios de adjudicación: ${formatted}${motivation}`;
+  return `Criterios de adjudicación: ${formatted}${motivation ? ` ${sentence(motivation.trim())}` : ""}`;
 }
 
 function backgroundAndCompetence(record: UniversalEvidenceRecord): string {
@@ -221,13 +259,34 @@ function backgroundAndCompetence(record: UniversalEvidenceRecord): string {
 }
 
 function estimatedValueSummary(record: UniversalEvidenceRecord): string {
-  return `El valor estimado del contrato asciende a ${euro(number(record, "economic.legalEstimatedValueCents"))}, IVA excluido. Se ha calculado mediante el siguiente método validado: ${documentaryText(text(record, "economic.estimatedValueCalculationMethod"))}`;
+  const estimated = number(record, "economic.legalEstimatedValueCents");
+  const components = [
+    ["economic.initialEstimatedValueBaseCents", "importe inicial"],
+    ["economic.extensionAmountExVatCents", "prórrogas"],
+    ["economic.modificationAmountExVatCents", "modificaciones previstas"],
+    ["economic.optionsAmountExVatCents", "opciones"],
+    ["economic.otherEstimatedValueComponentsCents", "otros conceptos"],
+  ] as const;
+  const amounts = components.map(([path, label]) => ({label, amount: optionalValue(record, path)}));
+  const present = amounts.filter(({amount}) => typeof amount === "number");
+  const breakdown = present.length === components.length
+    ? present.map(({label, amount}) => `${label}, ${euro(amount as number)}`).join("; ")
+    : null;
+  if (breakdown && present.reduce((sum, {amount}) => sum + (amount as number), 0) !== estimated) {
+    throw new Error("Paso 2 · Presupuesto: los conceptos del valor estimado no suman el importe validado.");
+  }
+  const legacy = text(record, "economic.estimatedValueCalculationMethod").split(/Fuente o método de valoración declarado:/i)[0]!.trim();
+  return `El valor estimado del contrato asciende a ${euro(estimated)}, IVA excluido. ${breakdown ? `Se integra por los siguientes conceptos, todos sin IVA: ${breakdown}.` : sentence(legacy)}`;
 }
 
 function procedureJustification(record: UniversalEvidenceRecord): string {
-  const procedure = documentLabel(text(record, "procedure"));
-  const processing = optionalText(record, "processing.processingType", "tramitación ordinaria");
-  return `Se emplea el procedimiento ${procedure} por resultar adecuado a la naturaleza y cuantía del contrato y permitir la concurrencia en los términos establecidos en la LCSP. La tramitación será ${processing.toLocaleLowerCase("es-ES")}.`;
+  const procedure = text(record, "procedure");
+  const processing = optionalText(record, "processing.processingType", "ordinaria");
+  const value = euro(number(record, "economic.legalEstimatedValueCents"));
+  const basis = procedure === "ABIERTO_SIMPLIFICADO_ABREVIADO"
+    ? `Se propone el procedimiento abierto simplificado abreviado del artículo 159.6 de la LCSP para este contrato de suministro, cuyo valor estimado es de ${value}, IVA excluido. Los criterios de adjudicación se aplicarán mediante fórmulas.`
+    : `Se propone el procedimiento ${documentLabel(procedure)}. El valor estimado del suministro es de ${value}, IVA excluido.`;
+  return `${basis} La tramitación es ${processing.toLocaleLowerCase("es-ES").replace(/^tramitación\s+/, "")}.`;
 }
 
 function capacityAndSolvencySummary(record: UniversalEvidenceRecord): string {
@@ -259,7 +318,7 @@ function managementExecutionPaymentSummary(record: UniversalEvidenceRecord): str
   const receipt = text(record, "execution.receiptAndAcceptanceRegime");
   const invoice = optionalText(record, "execution.invoiceSubmissionRegime", "La factura se presentará electrónicamente en el punto general aplicable.");
   const payment = optionalText(record, "execution.paymentRegime", "El pago se efectuará tras la recepción conforme y la aprobación de la factura.");
-  return `Responsable del contrato: ${manager}; ejercerá las siguientes funciones: ${functions} Recepción y conformidad: ${receipt} Facturación: ${invoice} Pago: ${payment}`;
+  return `Responsable del contrato: ${sentence(manager)} ${sentence(functions)} ${sentence(receipt)} ${sentence(invoice)} ${sentence(payment)}`;
 }
 
 function dataProtectionAndSecuritySummary(record: UniversalEvidenceRecord): string {
@@ -373,7 +432,7 @@ function catalogueTechnicalTable(record: UniversalEvidenceRecord): SupplyGeneral
       `${row.reference} · ${row.description}`,
       row.quantity === null ? `— (${row.unit})` : `${row.quantity} ${row.unit}`,
       [row.technicalDescription, row.material && `Material: ${row.material}`, row.dimensions && `Dimensiones/capacidad: ${row.dimensions}`, row.packaging && `Embalaje: ${row.packaging}`].filter(Boolean).join(". "),
-      [row.personalization && `Personalización: ${row.personalization}`, row.delivery && `Entrega: ${row.delivery}`, row.verification && `Comprobación: ${row.verification}`].filter(Boolean).join(". ") || "Conformidad con las prescripciones y recepción material.",
+      [row.personalization && `Personalización: ${row.personalization}`, row.delivery && `Entrega: ${row.delivery}`, row.verification && `Comprobación: ${row.verification}`].filter(Boolean).join(". ") || "Véase el régimen de recepción y conformidad.",
     ]),
   };
 }
@@ -408,8 +467,7 @@ function technicalDocumentationSummary(record: UniversalEvidenceRecord): string 
 
 function executionSummary(record: UniversalEvidenceRecord): string {
   const special = value(record, "execution.specialExecutionConditions");
-  const receipt = text(record, "execution.receiptAndAcceptanceRegime");
-  return `Condiciones especiales de ejecución: ${stringifyControlled(special)}. Régimen de recepción y conformidad: ${receipt}`;
+  return sentence(stringifyControlled(special));
 }
 
 function modificationSummary(record: UniversalEvidenceRecord): string {
@@ -458,7 +516,7 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
       template: memory,
       caseId: input.record.caseId,
       values: [
-        { slotId: "need", value: text(input.record, "need") },
+        { slotId: "need", value: documentaryText(text(input.record, "need")) },
         { slotId: "backgroundAndCompetence", value: backgroundAndCompetence(input.record) },
         { slotId: "object", value: text(input.record, "object") },
         { slotId: "cpvMain", value: cpvSummary(input.record) },
@@ -467,7 +525,7 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
         { slotId: "catalogueEconomicTable", value: catalogueEconomicTable(input.record) },
         { slotId: "estimatedValueSummary", value: estimatedValueSummary(input.record) },
         { slotId: "durationSummary", value: durationSummary(input.record) },
-        { slotId: "procedureSummary", value: procedureSummary(input.record) },
+        { slotId: "fundingSummary", value: fundingSummary(input.record) },
         { slotId: "procedureJustification", value: procedureJustification(input.record) },
         { slotId: "capacityAndSolvencySummary", value: capacityAndSolvencySummary(input.record) },
         { slotId: "awardCriteriaSummary", value: awardCriteriaSummary(input.record) },
@@ -503,7 +561,8 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
         { slotId: "supplyDefinition", value: supplyDefinition(input.record) },
         { slotId: "catalogueTechnicalTable", value: catalogueTechnicalTable(input.record) },
         { slotId: "supplyVariantRequirements", value: supplyVariantRequirements(input.record) },
-        { slotId: "receiptAndAcceptanceRegime", value: text(input.record, "execution.receiptAndAcceptanceRegime") },
+        { slotId: "performanceMonitoringRegime", value: sentence(text(input.record, "execution.performanceMonitoringRegime")) },
+        { slotId: "receiptAndAcceptanceRegime", value: sentence(text(input.record, "execution.receiptAndAcceptanceRegime")) },
         { slotId: "specialExecutionConditions", value: value(input.record, "execution.specialExecutionConditions") },
         { slotId: "technicalWarrantySummary", value: technicalWarrantySummary(input.record) },
         { slotId: "pptDataProtectionSummary", value: pptDataProtectionSummary(input.record) },

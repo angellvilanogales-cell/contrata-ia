@@ -1,3 +1,4 @@
+import { GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
 import { supplyAsaPcapRequiredFieldPaths } from "../intake/lb95/SupplyAsaGeneralPcapRenderer";
@@ -18,9 +19,29 @@ export const LB103_DOCUMENT_FIELDS = [
     options: ["No procede"] as const,
     help: "La plantilla física Supply ASA V1 solo está acreditada para expedientes sin revisión de precios.",
   },
+  { fieldPath: "lots.noDivisionJustification", label: "Motivación de la no división en lotes", control: "TEXTAREA" as const, help: SUPPLY_LOT_JUSTIFICATION_HELP },
+  { fieldPath: "execution.performanceMonitoringRegime", label: "Entregas, seguimiento y control de calidad", control: "TEXTAREA" as const, help: "Indique cómo se cursará cada entrega, el hito que activa su plazo, qué evidencias se revisarán y dónde se documentarán las incidencias. Mantenga las fechas y lugares establecidos en el expediente." },
   ...SUPPLY_VERTICAL_FIELD_MANIFEST, ...SUPPLY_ASA_PCAP_FIELD_MANIFEST, ...UNIVERSAL_V1_UI_FIELD_MANIFEST,
   { fieldPath: "lots.lots", label: "Relación y descripción de lotes", control: "TABLE" as const },
 ].filter((item, index, all) => all.findIndex(other => other.fieldPath === item.fieldPath) === index);
+
+function catalogueContentHelp(value: unknown): string | undefined {
+  if (!Array.isArray(value) || value.length < 2) return undefined;
+  const normalized = (item: unknown) => String(item ?? "").trim().toLocaleLowerCase("es-ES").replace(/[.!?]+$/, "");
+  const missing: string[] = [];
+  const voice: string[] = [];
+  for (const [index, item] of value.entries()) {
+    const reference = String(item?.reference || item?.referencia || `fila ${index + 1}`);
+    const name = normalized(item?.description ?? item?.denominacion ?? item?.concept);
+    const specification = normalized(item?.technicalDescription ?? item?.descripcion ?? item?.specification);
+    if (!name || !specification || specification === name) missing.push(reference);
+    if (/auricular.*traduct/.test(name) && /^auricular(?: electrónico)? para traducción de voz$/.test(specification)) voice.push(reference);
+  }
+  return [
+    missing.length ? `Desarrolle la prescripción técnica de ${missing.join(", ")}. Indique las prestaciones mínimas verificables y, si procede, el método de comprobación específico y las condiciones de personalización.` : "",
+    voice.length ? `${voice.join(", ")}: concrete las funciones de traducción necesarias y la forma de comprobarlas. Indique qué idiomas y condiciones de uso son esenciales para este expediente.` : "",
+  ].filter(Boolean).join(" ") || undefined;
+}
 
 /** Completion is distinct from compatible template selection. No missing decision is inferred. */
 export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord) {
@@ -30,20 +51,30 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     ...journey.stages.filter(stage => stage.id !== "DOCUMENTS" && stage.id !== "FINAL_REVIEW").flatMap(stage => stage.applicablePaths),
     ...supplyAsaPcapRequiredFieldPaths(),
     "administrative.pcapAnnexIResidualDecisions",
+    "execution.performanceMonitoringRegime",
+    "economic.unitPrices",
   ])].filter(path => path !== "lots.noDivisionJustification" || !divided);
   const fields = paths.map(fieldPath => {
     const definition = LB103_DOCUMENT_FIELDS.find(item => item.fieldPath === fieldPath);
     const field = record.fields[fieldPath];
     let semanticReady = true;
+    let contentHelp: string | undefined;
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
       try { assertSupplyAsaAnnexIResidualDecisions(field.value); } catch { semanticReady = false; }
+    }
+    if (fieldPath === "lots.noDivisionJustification" && typeof field?.value === "string") {
+      semanticReady = !GENERIC_SUPPLY_LOT_JUSTIFICATION.test(field.value.trim());
+    }
+    if (fieldPath === "economic.unitPrices") {
+      contentHelp = catalogueContentHelp(field?.value);
+      semanticReady = !contentHelp;
     }
     const ready = semanticReady && field?.status === "HUMAN_VALIDATED" && field.humanValidated === true &&
       Boolean(field.humanValidation?.by && field.humanValidation.at) && field.value !== undefined && field.value !== null &&
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
     return { fieldPath, label: definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
-      help: definition && "help" in definition ? definition.help : undefined,
+      help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? definition.rows : undefined,
       legalDecision: lb106DecisionCardForField(fieldPath),
       value: field?.value, status: field?.status ?? "PENDING", ready };

@@ -40,6 +40,16 @@ describe("LB103 nuevo expediente y selección física", () => {
       store.save(created.caseId,{__lb103:{contractType:"SUPPLY",phase:"READY_FOR_DOCUMENT_GENERATION"}} as never);
       const restored = new AdaptiveCaseStore(root).get(created.caseId);
       expect(restored.universalEvidence?.["execution.plannedModificationRegime"].value).toEqual(NEW_SUPPLY_VALUES["execution.plannedModificationRegime"]);
+      const completionRecord = {caseId:restored.caseId, fields:restored.universalEvidence??{}, updatedAt:restored.updatedAt};
+      const genericLot = "Las prestaciones descritas conforman una unidad funcional orientada a un resultado común. Su ejecución separada dificultaría la coordinación técnica, la correcta ejecución del suministro y la atribución unitaria de responsabilidades, por lo que no procede la división en lotes.";
+      const catalogue = NEW_SUPPLY_VALUES["economic.unitPrices"] as Record<string, unknown>[];
+      const reviewed = evaluateLB103DocumentCompletion({...completionRecord, fields:{
+        ...completionRecord.fields,
+        "lots.noDivisionJustification": {...completionRecord.fields["lots.noDivisionJustification"]!, value:genericLot},
+        "economic.unitPrices": {...completionRecord.fields["economic.unitPrices"]!, value:[{...catalogue[0], technicalDescription:catalogue[0]!.description}, catalogue[1]]},
+      }});
+      expect(reviewed.fields.find(field=>field.fieldPath==="lots.noDivisionJustification")?.ready).toBe(false);
+      expect(reviewed.fields.find(field=>field.fieldPath==="economic.unitPrices")).toMatchObject({ready:false, help:expect.stringContaining("ART-001")});
       const before = evaluateLB103ServerValidatedPreflight(restored);
       expect(before.generationReady).toBe(true);
       const priceRevision = evaluateLB103DocumentCompletion({caseId:restored.caseId,fields:restored.universalEvidence??{},updatedAt:restored.updatedAt}).fields.find(field=>field.fieldPath==="economic.priceRevisionRegime");
