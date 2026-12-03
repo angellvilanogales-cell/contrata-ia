@@ -1,4 +1,4 @@
-import { buildSupplyLotJustificationProposal, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
+import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
 import { supplyAsaPcapRequiredFieldPaths } from "../intake/lb95/SupplyAsaGeneralPcapRenderer";
@@ -65,7 +65,8 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     }
     if (fieldPath === "lots.noDivisionJustification") {
       const current = typeof field?.value === "string" ? field.value.trim() : "";
-      const generic = GENERIC_SUPPLY_LOT_JUSTIFICATION.test(current);
+      const administrativeOnly = hasOnlyAdministrativeLotReason(current);
+      const generic = GENERIC_SUPPLY_LOT_JUSTIFICATION.test(current) || administrativeOnly;
       const needsFact = current.includes(SUPPLY_LOT_DRAFT_PENDING);
       semanticReady = Boolean(current) && !generic && !needsFact;
       if (!current || generic) {
@@ -74,6 +75,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
           return item?.status === "HUMAN_VALIDATED" && item.humanValidated && typeof item.value === "string" ? item.value : "";
         };
         proposedText = buildSupplyLotJustificationProposal(validatedText("object"), validatedText("need"));
+        if (administrativeOnly) proposedText = completeSupplyLotJustificationProposal(proposedText, current, true);
       }
       if (!semanticReady) contentHelp = "Revise la propuesta. Si aparece un hecho pendiente de contrastar, sustituya ese apartado por el dato acreditado del expediente.";
     }

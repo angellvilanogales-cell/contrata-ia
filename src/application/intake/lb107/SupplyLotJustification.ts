@@ -19,9 +19,34 @@ export function buildSupplyLotJustificationProposal(object: string, need = "", p
 
 export const SUPPLY_LOT_EARLY_QUESTION = "Antes de confirmar el lote único, ¿qué dificultad concreta causaría gestionar el suministro con varios adjudicatarios, aunque se coordinen sus pedidos y entregas?";
 
-export function completeSupplyLotJustificationProposal(draft: string, fact: string): string {
+export function hasOnlyAdministrativeLotReason(value: string): boolean {
+  const clean = value.trim().replace(/[.!?]+$/, "");
+  const generic = /^(?:por\s+)?(?:(?:mera|mayor)\s+)?(?:agilidad|simplificaci[oó]n|eficiencia|comodidad|facilidad)\s+(?:administrativa|en la gesti[oó]n|de gesti[oó]n)(?:\s+(?:de los pedidos|de las entregas|del contrato))?$/i;
+  if (generic.test(clean)) return true;
+  const paragraphs = clean.split(/\n\s*\n/);
+  const last = paragraphs.pop() ?? "";
+  return paragraphs.some(paragraph => paragraph.startsWith("Se propone valorar la adjudicación conjunta para coordinar la ejecución de las prestaciones"))
+    && generic.test(last.trim());
+}
+
+export function completeSupplyLotJustificationProposal(draft: string, fact: string, administrativeOnly = false): string {
   const clean = fact.trim();
   if (!clean || clean.includes("[HECHO PENDIENTE DE CONTRASTAR]")) return draft;
-  const end = /[.!?]$/.test(clean) ? clean : `${clean}.`;
-  return draft.replace(/\[HECHO PENDIENTE DE CONTRASTAR\][^\n]*/, () => end);
+  const pending = /\[HECHO PENDIENTE DE CONTRASTAR\][^\n]*/;
+  if (administrativeOnly) {
+    return draft.replace(pending, () =>
+      "La adjudicación a una sola empresa facilitaría la gestión administrativa de los pedidos y de las entregas." +
+      "\n\n[HECHO PENDIENTE DE CONTRASTAR] Explique qué problema concreto de ejecución subsistiría con varios adjudicatarios, aunque se coordinen sus pedidos y entregas.");
+  }
+  const items = clean.split(/\r?\n|;/).map(item =>
+    item.trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, "").trim(),
+  ).filter(Boolean);
+  if (!items.length) return draft;
+  const sentence = (item: string) => /[.!?]$/.test(item) ? item : `${item}.`;
+  const capitalize = (item: string) => item[0]!.toLocaleUpperCase("es-ES") + item.slice(1);
+  const fragments = items.every(item => /^[a-záéíóúñ]/.test(item) && !/[.!?]/.test(item));
+  const detail = fragments
+    ? `En la valoración de la división en lotes se ha tenido en cuenta lo relativo a ${sentence(items.length === 1 ? items[0]! : `${items.slice(0, -1).join(", ")} y ${items.at(-1)}`)}`
+    : `Para valorar la división en lotes se atiende a las condiciones de ejecución del suministro. ${items.map(item => sentence(capitalize(item))).join(" ")}`;
+  return draft.replace(pending, () => detail);
 }

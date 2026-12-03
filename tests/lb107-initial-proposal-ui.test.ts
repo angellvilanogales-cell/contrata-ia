@@ -72,7 +72,7 @@ describe("LB107 · interfaz del bloque inicial", () => {
     expect(LB107_INITIAL_PROPOSAL_SCRIPT).toContain("if(!p.lots.noDivisionJustificationDraft)");
   });
   it("pregunta antes de confirmar el lote único e incorpora el hecho en la propuesta", () => {
-    const script = LB107_INITIAL_PROPOSAL_SCRIPT.replace('if(document.readyState==="loading")', 'globalThis.lotDraft=buildLotDraft;globalThis.completeLot=completeLotDraft;if(document.readyState==="loading")');
+    const script = LB107_INITIAL_PROPOSAL_SCRIPT.replace('if(document.readyState==="loading")', 'globalThis.lotDraft=buildLotDraft;globalThis.completeLot=completeLotDraft;globalThis.adminOnly=administrativeLotReason;if(document.readyState==="loading")');
     const context: any = {document: {readyState:"loading", addEventListener: () => {}}};
     vm.runInNewContext(script, context);
     expect(script.indexOf("lb107LotOperationalFact")).toBeLessThan(script.indexOf("Confirmar decisiones iniciales"));
@@ -82,6 +82,12 @@ describe("LB107 · interfaz del bloque inicial", () => {
     expect(context.completeLot(pending, " ")).toContain(marker);
     expect(context.completeLot(pending, "Los pedidos combinan lotes por una necesidad específica")).toContain("Los pedidos combinan lotes por una necesidad específica.");
     expect(context.completeLot(pending, "Hecho acreditado")).not.toContain(marker);
+    expect(context.adminOnly("agilidad administrativa")).toBe(true);
+    const administrativeDraft = context.completeLot(pending, "agilidad administrativa", true);
+    expect(administrativeDraft).toContain("facilitaría la gestión administrativa");
+    expect(administrativeDraft).toContain(marker);
+    expect(context.completeLot(pending, "- pedidos mixtos\n- recepción conjunta de cada pedido")).toContain("pedidos mixtos y recepción conjunta de cada pedido.");
+
   });
 
 });

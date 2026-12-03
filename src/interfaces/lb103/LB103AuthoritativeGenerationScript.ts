@@ -1,5 +1,5 @@
 import { catalogueContentHelp } from "../../application/universal/LB103DocumentCompletion";
-import { completeSupplyLotJustificationProposal, SUPPLY_LOT_EARLY_QUESTION, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING } from "../../application/intake/lb107/SupplyLotJustification";
+import { hasOnlyAdministrativeLotReason, completeSupplyLotJustificationProposal, SUPPLY_LOT_EARLY_QUESTION, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING } from "../../application/intake/lb107/SupplyLotJustification";
 
 export const LB103_AUTHORITATIVE_GENERATION_SCRIPT = `"use strict";
 (function(){
@@ -57,13 +57,14 @@ var residualHelp={
 };
 function residualRow(row,current){var dependency=residualDependencies[row.id]||"",help=residualHelp[row.id]||"Revise la propuesta y concrete la decisión que debe figurar en el Anexo I.",compact=residualCompactControls[row.id],control;if(row.control==="YES_NO")control='<select data-decision="'+esc(row.id)+'"><option value="">Seleccione</option><option '+(current==="Sí"?'selected':'')+'>Sí</option><option '+(current==="No"?'selected':'')+'>No</option></select>';else if(compact)control='<input data-decision="'+esc(row.id)+'" type="text" inputmode="'+esc(compact)+'" value="'+esc(current)+'">';else control='<textarea data-decision="'+esc(row.id)+'" rows="'+esc(residualTextRows[row.id]||3)+'">'+esc(current)+'</textarea>';return '<div data-residual-row="'+esc(row.id)+'"'+(dependency?' data-depends-on="'+esc(dependency)+'"':'')+'><label><strong>'+esc(row.label)+'</strong>'+control+'</label><p class="muted">'+esc(help)+'</p></div>';}
 function residualEditor(f,v){var rows={};f.rows.forEach(function(row){rows[row.id]=row;});var total=residualGroups.length+1;return '<div class="info"><strong>Cumplimentación guiada del Anexo I</strong><p>Complete y revise cada bloque antes de continuar. Cada pregunta incluye la finalidad del dato y una orientación práctica. El último paso no solicitará información nueva: mostrará únicamente el resumen para su validación.</p></div><div data-residual-decisions>'+residualGroups.map(function(group,index){return '<fieldset data-residual-group="'+index+'" style="display:'+(index===0?'block':'none')+'"><legend>Paso '+(index+1)+' de '+total+' · '+esc(group.title)+'</legend><p class="muted">Revise las propuestas, complete los campos aplicables y motive cualquier modificación. No podrá pasar al bloque siguiente mientras exista una respuesta pendiente.</p>'+group.ids.map(function(id){var row=rows[id];return row?residualRow(row,v&&typeof v==="object"?v[id]||"":""):"";}).join("")+'<p data-residual-step-status role="status"></p><div class="toolbar">'+(index?'<button type="button" class="secondary" data-residual-prev>Anterior</button>':'')+'<button type="button" data-residual-next>Guardar este paso y continuar</button></div></fieldset>';}).join("")+'<fieldset data-residual-group="'+residualGroups.length+'" data-residual-summary style="display:none"><legend>Paso '+total+' de '+total+' · Resumen final</legend><div class="info"><strong>Resumen para validación</strong><p>No hay campos nuevos en este paso. Compruebe las decisiones cumplimentadas en los bloques anteriores. Puede volver a cualquier paso para modificarlas antes de validar.</p></div><div id="lb103ResidualSummary"></div><div class="toolbar"><button type="button" class="secondary" data-residual-prev>Volver y modificar</button></div></fieldset><p id="lb103ResidualProgress" class="muted">Paso 1 de '+total+'</p></div>';}
+var administrativeLotReason=${hasOnlyAdministrativeLotReason.toString()};
 var completeLotDraft=${completeSupplyLotJustificationProposal.toString()};
 function lotJustificationEditor(f){
  var previous=String(f.value||"").trim(),generic=${GENERIC_SUPPLY_LOT_JUSTIFICATION}.test(previous);
  var archive=generic?'<details><summary>Ver la propuesta genérica anterior</summary><p>'+esc(previous)+'</p></details>':'';
  var value=f.proposedText||(generic?"":previous);
  var help=value.includes(${JSON.stringify(SUPPLY_LOT_DRAFT_PENDING)})?
-  '<label for="lb103LotOperationalFact"><strong>'+esc(${JSON.stringify(SUPPLY_LOT_EARLY_QUESTION)})+'</strong></label><p>Puede haber entregas sucesivas en uno o varios lotes. La respuesta se insertará en el texto para que pueda revisarlo.</p><textarea id="lb103LotOperationalFact" rows="2"></textarea>':'';
+  '<label for="lb103LotOperationalFact"><strong>'+esc(${JSON.stringify(SUPPLY_LOT_EARLY_QUESTION)})+'</strong></label><p>Puede haber entregas sucesivas en uno o varios lotes. Puede responder en esquema. El sistema redactará la motivación para que pueda revisarla.</p><textarea id="lb103LotOperationalFact" rows="2"></textarea>':'';
  return help+'<label for="lb103DocumentValue">Propuesta de motivación para revisar y validar</label>'+
  '<textarea id="lb103DocumentValue" rows="9">'+esc(value)+'</textarea>'+archive;
 }
@@ -74,7 +75,7 @@ if(f.control==="BOOLEAN")return control("boolean",v,"value");if(f.options)return
 function parsed(type,raw){if(type==="optional")return String(raw||"").trim();if(type==="boolean"){if(raw!=="true"&&raw!=="false")throw new Error("Seleccione Sí o No.");return raw==="true";}if(type==="money")return euros(raw);if(type==="number"){if(!String(raw).trim()||!Number.isSafeInteger(Number(raw))||Number(raw)<0)throw new Error("Introduzca un entero no negativo.");return Number(raw);}if(!String(raw).trim())throw new Error("Complete el texto.");return String(raw).trim();}
 var catalogueIssue=${catalogueContentHelp.toString()};
 function recoveryContentIssue(fieldPath,value){
- if(fieldPath==="lots.noDivisionJustification"&&String(value).includes(${JSON.stringify(SUPPLY_LOT_DRAFT_PENDING)})){
+ if(fieldPath==="lots.noDivisionJustification"&&(String(value).includes(${JSON.stringify(SUPPLY_LOT_DRAFT_PENDING)})||administrativeLotReason(String(value)))){
   return "Sustituya el apartado marcado como hecho pendiente por el dato acreditado antes de validar la motivación.";
  }
  if(fieldPath==="lots.noDivisionJustification"&&${GENERIC_SUPPLY_LOT_JUSTIFICATION}.test(String(value).trim())){
@@ -109,9 +110,9 @@ var completion=result.completion;if(completion&&completion.matrixAudit&&!complet
 if(lotFact){
  var motivation=document.getElementById("lb103DocumentValue"),baseMotivation=motivation.value,lastMotivation;
  lotFact.oninput=function(){
-  if(motivation.value.includes(${JSON.stringify(SUPPLY_LOT_DRAFT_PENDING)}))baseMotivation=motivation.value;
+  if(motivation.value!==lastMotivation&&motivation.value.includes(${JSON.stringify(SUPPLY_LOT_DRAFT_PENDING)}))baseMotivation=motivation.value;
   else if(motivation.value!==lastMotivation)return;
-  motivation.value=lastMotivation=completeLotDraft(baseMotivation,lotFact.value);
+  motivation.value=lastMotivation=completeLotDraft(baseMotivation,lotFact.value,administrativeLotReason(lotFact.value));
  };
 }
 if(f.fieldPath==="administrative.pcapAnnexIResidualDecisions")setupResidualWizard(panel);document.getElementById("lb103SaveDocument").onclick=async function(){var button=this;var status=document.getElementById("lb103GenerationStatus");button.disabled=true;try{var value=readDocument(f,panel),issue=recoveryContentIssue(f.fieldPath,value);if(issue)throw new Error(issue);status.textContent="Guardando y comprobando la decisión…";var root="/api/adaptive/cases/"+encodeURIComponent(caseId())+"/universal-evidence";await json(root,{method:"PUT",body:JSON.stringify({fieldPath:f.fieldPath,value:value,sourceId:"ui:lb103:document-recovery",note:"Decisión documental propuesta por el sistema, revisada y validada expresamente por la persona responsable"})});await json(root+"/validate",{method:"POST",body:JSON.stringify({fieldPath:f.fieldPath})});await refresh(true);}catch(error){status.className="warning";status.textContent=error.message;if(typeof error.residualGroup==="number"&&panel.__lb103ShowResidual){panel.__lb103ShowResidual(error.residualGroup);var invalid=panel.querySelector('[data-decision="'+error.residualId+'"]');if(invalid){invalid.focus();invalid.setAttribute("aria-invalid","true");}}button.disabled=false;}};return;}
