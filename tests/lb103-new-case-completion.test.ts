@@ -48,7 +48,7 @@ describe("LB103 nuevo expediente y selección física", () => {
         "lots.noDivisionJustification": {...completionRecord.fields["lots.noDivisionJustification"]!, value:genericLot},
         "economic.unitPrices": {...completionRecord.fields["economic.unitPrices"]!, value:[{...catalogue[0], technicalDescription:catalogue[0]!.description}, catalogue[1]]},
       }});
-      expect(reviewed.fields.find(field=>field.fieldPath==="lots.noDivisionJustification")?.ready).toBe(false);
+      expect(reviewed.fields.find(field=>field.fieldPath==="lots.noDivisionJustification")).toMatchObject({ready:false, proposedText:expect.stringContaining(NEW_SUPPLY_VALUES.object)});
       expect(reviewed.fields.find(field=>field.fieldPath==="economic.unitPrices")).toMatchObject({ready:false, help:expect.stringContaining("ART-001")});
       const before = evaluateLB103ServerValidatedPreflight(restored);
       expect(before.generationReady).toBe(true);
@@ -96,16 +96,18 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(context.contentIssue("economic.unitPrices", [...rows, {reference:"ART-012", description:"Auricular traductor electrónico", technicalDescription:"Auricular electrónico para traducción de voz."}])).toContain("ART-012");
   });
 
-  it("separa la propuesta genérica del campo editable y prepara un borrador con los hechos aportados", () => {
-    const script = LB103_AUTHORITATIVE_GENERATION_SCRIPT.replace('document.addEventListener("DOMContentLoaded"', 'globalThis.lotEditor=lotJustificationEditor;globalThis.lotDraft=buildLotJustification;document.addEventListener("DOMContentLoaded"');
+  it("presenta la propuesta del expediente directamente en el campo que se valida", () => {
+    const script = LB103_AUTHORITATIVE_GENERATION_SCRIPT.replace('document.addEventListener("DOMContentLoaded"', 'globalThis.lotEditor=lotJustificationEditor;globalThis.contentIssue=recoveryContentIssue;document.addEventListener("DOMContentLoaded"');
     const context: any = {document: {addEventListener: () => {}}};
     vm.runInNewContext(script, context);
     const previous = "Las prestaciones descritas conforman una unidad funcional orientada a un resultado común. Su ejecución separada dificultaría la coordinación técnica, la correcta ejecución del suministro y la atribución unitaria de responsabilidades, por lo que no procede la división en lotes.";
-    const html = context.lotEditor({value:previous});
-    expect(html).toContain('<textarea id="lb103DocumentValue" rows="7"></textarea>');
+    const proposal = "El contrato tiene por objeto el suministro de cartelería. [HECHO PENDIENTE DE CONTRASTAR]";
+    const html = context.lotEditor({value:previous, proposedText:proposal});
+    expect(html).toContain(proposal);
     expect(html).toContain("Ver la propuesta genérica anterior");
-    expect(() => context.lotDraft("Entrega conjunta", "Retraso de piezas", "")).toThrow(/tres respuestas/);
-    expect(context.lotDraft("Entrega conjunta", "Retraso de piezas", "Razón comprobada")).toBe("Entrega conjunta.\n\nRetraso de piezas.\n\nRazón comprobada.");
+    expect(html).not.toContain("lb103LotCoordination");
+    expect(context.contentIssue("lots.noDivisionJustification", proposal)).toContain("hecho pendiente");
+    expect(context.contentIssue("lots.noDivisionJustification", "Motivo del expediente ya acreditado.")).toBeUndefined();
   });
 
   it("abre la recuperación documental aunque la combinación de modelos siga pendiente",()=>{

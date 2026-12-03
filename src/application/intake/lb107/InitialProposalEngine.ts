@@ -1,3 +1,4 @@
+import { buildSupplyLotJustificationProposal } from "./SupplyLotJustification";
 import fs from "node:fs";
 import path from "node:path";
 import type { CPVEntry } from "../../../domain/cpv/CPVEntry";
@@ -278,7 +279,10 @@ export function createInitialProposal(description: string, catalog: readonly CPV
     needDraft,
     contractType: type,
     cpvCandidates: rankCpvs(sourceDescription, type.recommended, catalog),
-    lots: lotsProposal(description),
+    lots: {
+      ...lotsProposal(description),
+      ...(type.recommended === "SUPPLY" ? {noDivisionJustificationDraft: buildSupplyLotJustificationProposal(objectDraft)} : {}),
+    },
     legalBasisByDecision: {
       object: [LEGAL.object99],
       contractType: [LEGAL.type12, LEGAL.supply16, LEGAL.service17],

@@ -1,4 +1,4 @@
-import { GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
+import { buildSupplyLotJustificationProposal, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
 import { supplyAsaPcapRequiredFieldPaths } from "../intake/lb95/SupplyAsaGeneralPcapRenderer";
@@ -59,12 +59,23 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     const field = record.fields[fieldPath];
     let semanticReady = true;
     let contentHelp: string | undefined;
+    let proposedText: string | undefined;
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
       try { assertSupplyAsaAnnexIResidualDecisions(field.value); } catch { semanticReady = false; }
     }
-    if (fieldPath === "lots.noDivisionJustification" && typeof field?.value === "string") {
-      semanticReady = !GENERIC_SUPPLY_LOT_JUSTIFICATION.test(field.value.trim());
-      if (!semanticReady) contentHelp = "La motivación guardada es la propuesta genérica. " + SUPPLY_LOT_JUSTIFICATION_HELP;
+    if (fieldPath === "lots.noDivisionJustification") {
+      const current = typeof field?.value === "string" ? field.value.trim() : "";
+      const generic = GENERIC_SUPPLY_LOT_JUSTIFICATION.test(current);
+      const needsFact = current.includes(SUPPLY_LOT_DRAFT_PENDING);
+      semanticReady = Boolean(current) && !generic && !needsFact;
+      if (!current || generic) {
+        const validatedText = (key: string) => {
+          const item = record.fields[key];
+          return item?.status === "HUMAN_VALIDATED" && item.humanValidated && typeof item.value === "string" ? item.value : "";
+        };
+        proposedText = buildSupplyLotJustificationProposal(validatedText("object"), validatedText("need"));
+      }
+      if (!semanticReady) contentHelp = "Revise la propuesta. Si aparece un hecho pendiente de contrastar, sustituya ese apartado por el dato acreditado del expediente.";
     }
     if (fieldPath === "economic.unitPrices") {
       contentHelp = catalogueContentHelp(field?.value);
@@ -76,6 +87,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     return { fieldPath, label: definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
       contentIssue: contentHelp,
+      proposedText,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? definition.rows : undefined,
       legalDecision: lb106DecisionCardForField(fieldPath),
