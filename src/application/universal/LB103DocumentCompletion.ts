@@ -25,7 +25,7 @@ export const LB103_DOCUMENT_FIELDS = [
   { fieldPath: "lots.lots", label: "Relación y descripción de lotes", control: "TABLE" as const },
 ].filter((item, index, all) => all.findIndex(other => other.fieldPath === item.fieldPath) === index);
 
-function catalogueContentHelp(value: unknown): string | undefined {
+export function catalogueContentHelp(value: unknown): string | undefined {
   if (!Array.isArray(value) || value.length < 2) return undefined;
   const normalized = (item: unknown) => String(item ?? "").trim().toLocaleLowerCase("es-ES").replace(/[.!?]+$/, "");
   const missing: string[] = [];
@@ -64,6 +64,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     }
     if (fieldPath === "lots.noDivisionJustification" && typeof field?.value === "string") {
       semanticReady = !GENERIC_SUPPLY_LOT_JUSTIFICATION.test(field.value.trim());
+      if (!semanticReady) contentHelp = "La motivación guardada es la propuesta genérica. " + SUPPLY_LOT_JUSTIFICATION_HELP;
     }
     if (fieldPath === "economic.unitPrices") {
       contentHelp = catalogueContentHelp(field?.value);
@@ -74,6 +75,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
     return { fieldPath, label: definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
+      contentIssue: contentHelp,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? definition.rows : undefined,
       legalDecision: lb106DecisionCardForField(fieldPath),
@@ -81,7 +83,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
   });
   const matrixAudit = auditLb106DecisionMatrix(paths);
   const blockers = [
-    ...fields.filter(field => !field.ready).map(field => `${field.label}: pendiente de completar o validar.`),
+    ...fields.filter(field => !field.ready).map(field => `${field.label}: ${field.contentIssue ?? "pendiente de completar o validar."}`),
     ...matrixAudit.blockers,
   ];
   return { ready: blockers.length === 0, fields, matrixAudit, blockers };

@@ -86,6 +86,16 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(()=>context.testEuros("")).toThrow();
   });
 
+  it("advierte antes de guardar una corrección genérica y reconoce el catálogo revisado", () => {
+    const script = LB103_AUTHORITATIVE_GENERATION_SCRIPT.replace('document.addEventListener("DOMContentLoaded"', 'globalThis.contentIssue=recoveryContentIssue;document.addEventListener("DOMContentLoaded"');
+    const context: any = {document: {addEventListener: () => {}}};
+    vm.runInNewContext(script, context);
+    expect(context.contentIssue("lots.noDivisionJustification", "Las prestaciones descritas conforman una unidad funcional orientada a un resultado común. Su ejecución separada dificultaría la coordinación técnica, la correcta ejecución del suministro y la atribución unitaria de responsabilidades, por lo que no procede la división en lotes.")).toContain("Sustituya el texto genérico");
+    const rows = NEW_SUPPLY_VALUES["economic.unitPrices"] as Record<string, unknown>[];
+    expect(context.contentIssue("economic.unitPrices", rows)).toBeUndefined();
+    expect(context.contentIssue("economic.unitPrices", [...rows, {reference:"ART-012", description:"Auricular traductor electrónico", technicalDescription:"Auricular electrónico para traducción de voz."}])).toContain("ART-012");
+  });
+
   it("abre la recuperación documental aunque la combinación de modelos siga pendiente",()=>{
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).not.toContain("!result.packageReady){panel.innerHTML=\"\"");
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("Completar datos para los documentos");
