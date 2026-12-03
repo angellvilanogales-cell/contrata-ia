@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { LB107_INITIAL_PROPOSAL_SCRIPT } from "../src/interfaces/lb103/LB107InitialProposalScript";
 
@@ -70,4 +71,17 @@ describe("LB107 · interfaz del bloque inicial", () => {
     expect(LB107_INITIAL_PROPOSAL_SCRIPT).toContain("compatibleNoDivisionDraft");
     expect(LB107_INITIAL_PROPOSAL_SCRIPT).toContain("if(!p.lots.noDivisionJustificationDraft)");
   });
+  it("pregunta antes de confirmar el lote único e incorpora el hecho en la propuesta", () => {
+    const script = LB107_INITIAL_PROPOSAL_SCRIPT.replace('if(document.readyState==="loading")', 'globalThis.lotDraft=buildLotDraft;globalThis.completeLot=completeLotDraft;if(document.readyState==="loading")');
+    const context: any = {document: {readyState:"loading", addEventListener: () => {}}};
+    vm.runInNewContext(script, context);
+    expect(script.indexOf("lb107LotOperationalFact")).toBeLessThan(script.indexOf("Confirmar decisiones iniciales"));
+    expect(script).toContain("Puede haber entregas sucesivas en uno o varios lotes");
+    const marker = "[HECHO PENDIENTE DE CONTRASTAR]";
+    const pending = context.lotDraft("Suministro de material promocional", "", marker);
+    expect(context.completeLot(pending, " ")).toContain(marker);
+    expect(context.completeLot(pending, "Los pedidos combinan lotes por una necesidad específica")).toContain("Los pedidos combinan lotes por una necesidad específica.");
+    expect(context.completeLot(pending, "Hecho acreditado")).not.toContain(marker);
+  });
+
 });

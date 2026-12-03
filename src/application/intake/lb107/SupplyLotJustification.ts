@@ -4,7 +4,7 @@ export const SUPPLY_LOT_JUSTIFICATION_HELP = "Identifique qué prestaciones debe
 
 export const SUPPLY_LOT_DRAFT_PENDING = "[HECHO PENDIENTE DE CONTRASTAR]";
 
-export function buildSupplyLotJustificationProposal(object: string, need = ""): string {
+export function buildSupplyLotJustificationProposal(object: string, need = "", pendingMarker = SUPPLY_LOT_DRAFT_PENDING): string {
   const clean = (value: string) => value.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
   const scope = clean(object);
   const purpose = clean(need);
@@ -12,7 +12,16 @@ export function buildSupplyLotJustificationProposal(object: string, need = ""): 
   return [
     identifiedScope,
     purpose && purpose !== scope ? `La necesidad recogida en el expediente es «${purpose}».` : "",
-    "Se propone valorar la adjudicación conjunta para coordinar la ejecución de las prestaciones y evitar que el retraso o la entrega incompleta de una parte impida disponer del conjunto cuando deba utilizarse.",
-    `${SUPPLY_LOT_DRAFT_PENDING} Indique únicamente qué circunstancia del expediente impide resolver ese riesgo con un calendario común, una recepción coordinada u otra medida viable entre lotes. Si la decisión se basa en otro motivo, sustituya este párrafo por el motivo acreditado y su efecto en la ejecución.`,
+    "Se propone valorar la adjudicación conjunta para coordinar la ejecución de las prestaciones y asegurar que se atiendan las necesidades de suministro conforme se produzcan.",
+    `${pendingMarker} Indique únicamente qué circunstancia del expediente impide resolver ese riesgo con un calendario común, una recepción coordinada u otra medida viable entre lotes. Si la decisión se basa en otro motivo, sustituya este párrafo por el motivo acreditado y su efecto en la ejecución.`,
   ].filter(Boolean).join("\n\n");
+}
+
+export const SUPPLY_LOT_EARLY_QUESTION = "Antes de confirmar el lote único, ¿qué dificultad concreta causaría gestionar el suministro con varios adjudicatarios, aunque se coordinen sus pedidos y entregas?";
+
+export function completeSupplyLotJustificationProposal(draft: string, fact: string): string {
+  const clean = fact.trim();
+  if (!clean || clean.includes("[HECHO PENDIENTE DE CONTRASTAR]")) return draft;
+  const end = /[.!?]$/.test(clean) ? clean : `${clean}.`;
+  return draft.replace(/\[HECHO PENDIENTE DE CONTRASTAR\][^\n]*/, () => end);
 }
