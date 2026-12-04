@@ -1,3 +1,4 @@
+import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
 import { createHash } from "node:crypto";
 import type { UniversalSupplyAsaPlannedModificationDecision } from "../../../domain/expediente/UniversalExpedienteDomains";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
@@ -172,7 +173,12 @@ export function supplyAsaPcapRequiredFieldPaths(): readonly string[] {
 export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvidenceRecord; templateStore: UniversalEditableTemplateBinaryStore }): Promise<SupplyAsaGeneralPcapResult> {
   const blockers: string[] = [];
   try {
-    const values = JDA_SUPPLY_ASA_LB34_MAPPING_PROFILE.slots.map(slot => ({ slotId: slot.slotId, value: validated(input.record, slot.fieldKey), sourceFieldKey: slot.fieldKey }));
+    const values = JDA_SUPPLY_ASA_LB34_MAPPING_PROFILE.slots.map(slot => {
+      const current = validated(input.record, slot.fieldKey);
+      return { slotId: slot.slotId,
+        value: typeof current === "string" ? normalizeSupplyDocumentaryText(current) : current,
+        sourceFieldKey: slot.fieldKey };
+    });
     const funding = String(validated(input.record, "economic.fundingSource"));
     const asset = funding === "EU_FUNDS" ? {
       ...JDA_SUPPLY_ASA_LB34_EDITABLE_ASSET,
@@ -200,9 +206,10 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
         ? { totalAmount: new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(budget.value / 100) } : {}),
     };
     const completed = completeSupplyAsaAnnexIResidualFields(rendered.bytes, annex, {
-      title:String(validated(input.record,"object")),caseId:input.record.caseId,locality:locations[0].trim(),
+      title:normalizeSupplyDocumentaryText(String(validated(input.record,"object"))),caseId:input.record.caseId,locality:normalizeSupplyDocumentaryText(locations[0].trim()),
+      cpv:String(validated(input.record,"cpvMain")),
     }, funding === "EU_FUNDS" ? true : funding === "AUTOFINANCED" ? false : undefined,
-      payment.value);
+      payment.value, input.record);
     const residual = auditJdaSupplyAsaRenderedOdt(completed.bytes, true);
     if (!residual.ready) throw new Error(`Auditoría residual PCAP: ${residual.blockers.join(" ")}`);
     const bytes = completed.bytes;

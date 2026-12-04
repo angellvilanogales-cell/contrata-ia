@@ -4,6 +4,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   need: "PRUEBA SINTÉTICA: comprobar el recorrido completo de un expediente nuevo.",
   "administrative.contractingAuthority": "Órgano ficticio de prueba técnica",
   "administrative.pcapAnnexIResidualDecisions": {
+    spendingMode:"Ordinaria",dir3Manager:"T00000001",dir3Processor:"T00000002",dir3Accounting:"T00000003",
     objectSpecification: "Cien unidades de material de oficina según las prescripciones técnicas de la prueba.",
     allowVariants:"No",specialSecurityMeasures:"No",
     goodsAsPayment:"No",increaseUnits:"No",organizationRequirements:"No",criticalParts:"No",
@@ -76,7 +77,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   },
   "criteria.economicSolvency": "En esta simulación no se exige acreditar la solvencia económica.",
   "criteria.technicalSolvency": "En esta simulación no se exige acreditar la solvencia técnica.",
-  "criteria.awardCriteria": [{nombre: "Precio", ponderacion: 100, evaluableMedianteFormula: true}],
+  "criteria.awardCriteria": [{nombre: "Precio", ponderacion: 100, evaluableMedianteFormula: true, formulaOrMethod: "La menor oferta admisible obtiene 100 puntos y las demás reciben 100 × menor oferta / oferta evaluada."}],
   "criteria.singleCriterionMotivation": "Motivación de prueba del criterio único; requiere revisión en cualquier expediente real.",
   "technical.supplyVariant": "ORDINARY_GLOBAL_PRICE", "technical.technicalRequirements": "Requisitos sintéticos: cien unidades de material de oficina, entregadas en embalaje íntegro.",
   "technical.technicalPurpose": "Preparar juegos completos de material para los participantes de la actividad ficticia.",

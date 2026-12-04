@@ -32,7 +32,6 @@ function supplyCase(phase = "READY_FOR_DOCUMENT_GENERATION"): AdaptiveStoredCase
       "lots.divisionIntoLots": validated("lots.divisionIntoLots", true),
       procedure: validated("procedure", "ABIERTO_SIMPLIFICADO_ABREVIADO"),
       "economic.fundingSource": validated("economic.fundingSource", "AUTOFINANCED"),
-      "economic.needsBasedContractDa33": validated("economic.needsBasedContractDa33", true),
       "economic.legalEstimatedValueCents": validated("economic.legalEstimatedValueCents", 1500000),
     },
     createdAt: "2026-09-07T08:00:00.000Z",

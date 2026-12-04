@@ -11,7 +11,8 @@ describe("LB117 · interfaz",()=>{
   });
   it("usa terminología y reglas propias del suministro",()=>{
     for(const x of ["Al tratarse de un suministro","Cómo y dónde se entregarán los bienes","Entrega única","Lugar o puntos de entrega","albarán o documento equivalente","unidades, cantidad, calidad, estado y especificaciones","bienes defectuosos, no conformes o incompletos","Pago único tras la entrega completa de los bienes"]) expect(LB117_EXECUTION_RECEIPT_PAYMENT_SCRIPT).toContain(x);
-    expect(LB117_EXECUTION_RECEIPT_PAYMENT_SCRIPT).toContain('type==="SUPPLY"?"SINGLE":"PERIODIC"');
+    expect(LB117_EXECUTION_RECEIPT_PAYMENT_SCRIPT).toContain('type==="SUPPLY"&&!needs?"SINGLE":"PERIODIC"');
+    expect(LB117_EXECUTION_RECEIPT_PAYMENT_SCRIPT).toContain('needs&&mode==="SINGLE"');
   });
   it("permite revisar seis textos y muestra progreso al confirmar",()=>{
     const confirmedPaths=["administrative.contractManager","execution.contractManagerFunctions","execution.performanceMonitoringRegime","execution.receiptAndAcceptanceRegime","execution.invoiceSubmissionRegime","execution.paymentRegime"];

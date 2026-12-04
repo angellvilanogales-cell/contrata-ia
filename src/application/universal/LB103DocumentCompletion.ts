@@ -6,7 +6,7 @@ import { supplyAsaPcapRequiredFieldPaths } from "../intake/lb95/SupplyAsaGeneral
 import { UNIVERSAL_V1_UI_FIELD_MANIFEST } from "../intake/lb51/UniversalV1UiFieldManifest";
 import { SUPPLY_VERTICAL_FIELD_MANIFEST } from "../intake/lb93/SupplyVerticalFieldManifest";
 import { SUPPLY_ASA_PCAP_FIELD_MANIFEST } from "../intake/lb95/SupplyAsaPcapFieldManifest";
-import { assertSupplyAsaAnnexIResidualDecisions } from "../intake/lb95/SupplyAsaAnnexIResidualCompletion";
+import { assertSupplyAsaAnnexIResidualDecisions, supplyAsaAnnexIAdditionalIssues, supplyAsaFundingFormDecisions, supplyAsaPaymentFormDecisions } from "../intake/lb95/SupplyAsaAnnexIResidualCompletion";
 import {
   auditLb106DecisionMatrix,
   lb106DecisionCardForField,
@@ -48,6 +48,7 @@ export function catalogueContentHelp(value: unknown): string | undefined {
 export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord, savedCatalogue?: unknown) {
   const journey = evaluateSupplyUserJourney(record);
   const divided = record.fields["lots.divisionIntoLots"]?.value === true;
+  const needsBasedSupply = record.fields["economic.needsBasedContractDa33"]?.value === true;
   const paths = [...new Set([
     ...journey.stages.filter(stage => stage.id !== "DOCUMENTS" && stage.id !== "FINAL_REVIEW").flatMap(stage => stage.applicablePaths),
     ...supplyAsaPcapRequiredFieldPaths(),
@@ -61,6 +62,8 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     let semanticReady = true;
     let contentHelp: string | undefined;
     let proposedText: string | undefined;
+    const fundingEu = record.fields["economic.fundingSource"]?.value === "EU_FUNDS";
+    const additionalAnnexRows = fieldPath === "administrative.pcapAnnexIResidualDecisions" ? [...supplyAsaPaymentFormDecisions, ...(fundingEu ? supplyAsaFundingFormDecisions : [])] : [];
     let marketCatalogue: Parameters<typeof draftSupplyMarketNarrative>[0] | undefined;
     if (fieldPath === "economic.estimatedValueCalculationMethod" && typeof field?.value === "string") {
       const reason = supplyMarketNarrative(field.value);
@@ -79,7 +82,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
-      try { assertSupplyAsaAnnexIResidualDecisions(field.value); } catch { semanticReady = false; }
+      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu); semanticReady = !contentHelp; } catch { semanticReady = false; }
     }
     if (fieldPath === "lots.noDivisionJustification") {
       const current = typeof field?.value === "string" ? field.value.trim() : "";
@@ -106,6 +109,29 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
         contentHelp = "Revise el reparto: las anualidades deben sumar el presupuesto validado.";
       }
     }
+    if (fieldPath === "criteria.awardCriteria" && Array.isArray(field?.value) &&
+        Array.isArray(record.fields["economic.unitPrices"]?.value) &&
+        (record.fields["economic.unitPrices"]!.value as unknown[]).length > 1 &&
+        field.value.some(row => typeof row?.formulaOrMethod !== "string" || !row.formulaOrMethod.trim())) {
+      semanticReady = false;
+      contentHelp = "Recupere o indique la fórmula o método de cada criterio. Debe figurar en el Anexo I del PCAP.";
+    }
+    if (needsBasedSupply && fieldPath === "criteria.awardCriteria" && Array.isArray(field?.value) &&
+        field.value.length === 1 && /precio|coste/i.test(String(field.value[0]?.nombre ?? ""))) {
+      semanticReady = false;
+      contentHelp = "El suministro por necesidades prevé una modificación. Revise en el paso 3 los criterios de adjudicación: el precio o coste no puede ser el único criterio.";
+    }
+    if (needsBasedSupply && fieldPath === "execution.plannedModificationRegime" &&
+        typeof field?.value === "object" && field.value !== null &&
+        (field.value as { needsDa33?: { applicable?: boolean; maximumPercent?: number } }).needsDa33?.applicable !== true) {
+      semanticReady = false;
+      contentHelp = "Revise en el paso 5 la modificación prevista para las necesidades que superen la estimación inicial o revise la modalidad de suministro en el paso 2.";
+    }
+    if (fieldPath === "execution.performanceMonitoringRegime" && needsBasedSupply &&
+        /(?:una|en) [úu]nica entrega|entrega [úu]nica/i.test(String(field?.value ?? ""))) {
+      semanticReady = false;
+      contentHelp = "El presupuesto establece suministro por necesidades. Corrija la entrega única por un régimen de pedidos sucesivos o revise la modalidad en el paso 2.";
+    }
     if (fieldPath === "economic.unitPrices") {
       contentHelp = catalogueContentHelp(field?.value);
       semanticReady = !contentHelp;
@@ -118,7 +144,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       contentIssue: contentHelp,
       proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
-      rows: definition && "rows" in definition ? definition.rows : undefined,
+      rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows] : undefined,
       legalDecision: lb106DecisionCardForField(fieldPath),
       value: field?.value, status: field?.status ?? "PENDING", ready };
   });

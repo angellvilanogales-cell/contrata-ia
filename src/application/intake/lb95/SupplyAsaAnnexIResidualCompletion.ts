@@ -1,3 +1,5 @@
+import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
+import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
 import { createHash } from "node:crypto";
 import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -70,11 +72,35 @@ const additionalChoices: readonly SupplyAsaResidualDecisionDefinition[] = [
 ];
 export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices];
 
+export const supplyAsaFundingFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
+  { id: "euFundName", label: "Fondo y programa de financiación europea", control: "TEXT", pattern:/^Tipo de Fondo:/i },
+  { id: "euCofinancingPercent", label: "Porcentaje de cofinanciación acreditado", control: "TEXT", pattern:/^Porcentaje de Cofinanciación:/i },
+];
+export const supplyAsaPaymentFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
+  { id: "dir3Manager", label: "Código DIR3 del órgano gestor", control: "TEXT", pattern:/^De contratación \(Órgano Gestor\)/i },
+  { id: "dir3Processor", label: "Código DIR3 de la unidad tramitadora", control: "TEXT", pattern:/^De destino \(Unidad Tramitadora\)/i },
+  { id: "dir3Accounting", label: "Código DIR3 de la oficina contable", control: "TEXT", pattern:/^Centro contable \(Oficina Contable\)/i },
+  { id: "spendingMode", label: "Tramitación del gasto: ordinaria o anticipada", control: "TEXT", pattern:/^Tramitación del gasto:/i },
+];
+export function supplyAsaAnnexIAdditionalIssues(value:unknown, europeanFunding:boolean):string|undefined {
+  const row=(value??{}) as Record<string,unknown>;
+  if(europeanFunding) {
+    if(typeof row.euFundName!=="string"||!row.euFundName.trim()||/^(?:No procede|fondos europeos)$/i.test(row.euFundName.trim()))return "Identifique el fondo y el programa acreditados en la resolución de financiación.";
+    if(!/^\d{1,3}(?:[.,]\d+)?$/.test(String(row.euCofinancingPercent??""))||
+       Number(String(row.euCofinancingPercent).replace(",", "."))>100||Number(String(row.euCofinancingPercent).replace(",", "."))<=0)return "Indique el porcentaje acreditado de cofinanciación europea, sin el signo %.";
+  }
+  for(const field of supplyAsaPaymentFormDecisions.slice(0,3)) {
+    if(!/^[A-Z0-9]{9}$/i.test(String(row[field.id]??"")))return `${field.label}: indique el código oficial de nueve caracteres.`;
+  }
+  if(!/^(?:ordinaria|anticipada)$/i.test(String(row.spendingMode??"")))return "Confirme si la tramitación del gasto es ordinaria o anticipada.";
+  return undefined;
+}
+
 export type SupplyAsaAnnexIResidualDecisionValues = Readonly<Record<string,string>>;
 
 export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts value is SupplyAsaAnnexIResidualDecisionValues {
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("La cumplimentación residual del Anexo I debe ser una estructura de decisiones.");
-  const row=value as Record<string,unknown>;const expected=new Set(SUPPLY_ASA_ANNEX_I_FORM_DECISIONS.map(item=>item.id));
+  const row=value as Record<string,unknown>;const expected=new Set([...SUPPLY_ASA_ANNEX_I_FORM_DECISIONS,...supplyAsaFundingFormDecisions,...supplyAsaPaymentFormDecisions].map(item=>item.id));
   const unexpected=Object.keys(row).filter(key=>!expected.has(key));if(unexpected.length)throw new Error(`Decisiones residuales no reconocidas: ${unexpected.join(", ")}.`);
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
   for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
@@ -95,7 +121,7 @@ function annexStart(content:string,roman:string){const matches=topLevelParagraph
 function materialize(xml:string,current:string,value:string){const escaped=xmlEscape(value.trim());if(/Sí\s*\/\s*No/i.test(current)){const direct=xml.replace(/Sí\s*\/\s*No/i,()=>escaped);if(direct!==xml)return direct;const open=xml.indexOf(">");return `${xml.slice(0,open+1)}${xmlEscape(current.replace(/Sí\s*\/\s*No/i,()=>value.trim()))}</text:p>`;}const blank=xml.match(/_{3,}/)?.[0];if(blank)return xml.replace(blank,()=>escaped);const close=xml.lastIndexOf("</text:p>");if(close<0)throw new Error("Párrafo ODF sin cierre.");return `${xml.slice(0,close)} ${escaped}${xml.slice(close)}`;}
 function replaceContent(entries:readonly OdtZipEntry[],content:string){return entries.map(item=>item.name==="content.xml"?{...item,bytes:Buffer.from(content,"utf8")}:item);}
 
-export interface SupplyAsaAnnexIIdentity { title:string; caseId:string; locality:string; }
+export interface SupplyAsaAnnexIIdentity { title:string; caseId:string; locality:string; cpv?:string; }
 
 function completeAuthorityHeader(content:string,identity:SupplyAsaAnnexIIdentity){
   const start=annexStart(content,"I"),end=annexStart(content,"II");let section=content.slice(start,end);
@@ -154,7 +180,113 @@ function completePayment(section: string, regime: string): string {
   return section;
 }
 
-export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean, paymentRegime?: string){
+function replaceParagraph(section:string, pattern:RegExp, change:(xml:string)=>string):string {
+  const match=topLevelParagraphs(section).find(item=>pattern.test(visible(item.xml).trim()));
+  return match ? section.slice(0,match.start)+change(match.xml)+section.slice(match.end) : section;
+}
+
+function appendText(xml:string, value:string):string {
+  return xml.replace(/<\/text:p>$/, () => ` ${xmlEscape(value)}</text:p>`);
+}
+
+function completeDocumentDetails(content:string, record:UniversalEvidenceRecord, identity:SupplyAsaAnnexIIdentity):string {
+  const value=(key:string) => {
+    const field=record.fields[key];
+    return field?.status==="HUMAN_VALIDATED" && field.humanValidated ? field.value : undefined;
+  };
+  const formatted=(cents:number) => new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR",useGrouping:"always"}).format(cents/100);
+  const a=annexStart(content,"I"), b=annexStart(content,"II");
+  let cover=content.slice(0,a);
+  for(const [pattern,label] of [[/^Expediente:\s*$/i,identity.caseId],[/^T[ií]tulo:\s*$/i,identity.title],[/^Localidad de entrega:\s*$/i,identity.locality],[/^Código CPV:/i,identity.cpv]] as const) {
+    if(label) cover=replaceParagraph(cover,pattern,xml=>appendText(xml,label));
+  }
+  let annex=content.slice(a,b);
+  const residual=value("administrative.pcapAnnexIResidualDecisions") as SupplyAsaAnnexIResidualDecisionValues|undefined;
+  const european=value("economic.fundingSource")==="EU_FUNDS";
+  if(residual) {
+    for(const field of supplyAsaFundingFormDecisions) {
+      if(european&&residual[field.id])annex=replaceParagraph(annex,field.pattern,xml=>materialize(xml,visible(xml),residual[field.id]!));
+    }
+    const spendingMode=residual.spendingMode;
+    if(spendingMode)annex=replaceParagraph(annex,/^Tramitación del gasto:/i,xml=>`${xml.slice(0,xml.indexOf(">")+1)}Tramitación del gasto: ${xmlEscape(spendingMode.toLocaleLowerCase("es-ES"))}.</text:p>`);
+    annex=annex.replace(/<table:table-row\b[^>]*>[\s\S]*?<\/table:table-row>/g,xml=>{
+      const field=supplyAsaPaymentFormDecisions.slice(0,3).find(entry=>entry.pattern.test(visible(xml).trim()));
+      const code=field&&residual[field.id];
+      return code ? xml.replace(/(<table:table-cell\b[^>]*>)(?:(?!<table:table-cell\b)[\s\S])*?<\/table:table-cell>(\s*<\/table:table-row>)$/,(_all,open,end)=>`${open}<text:p>${xmlEscape(code.toUpperCase())}</text:p></table:table-cell>${end}`) : xml;
+    });
+  }
+  const costs=value("economic.pblCostBreakdown");
+  if(Array.isArray(costs) && costs.length && costs.every(row=>typeof row?.concept==="string"&&Number.isSafeInteger(row?.amountExVatCents))) {
+    annex=replaceParagraph(annex,/^Importe desglosado:/i,xml=>appendText(xml,costs.map(row=>`${row.concept} (${formatted(row.amountExVatCents)})`).join(", ")+"."));
+  }
+  const calculation=/^Método de cálculo:/i;
+  const detailed=value("economic.estimatedValueCalculationMethod");
+  if(typeof detailed==="string" && /Fuente o método de valoración declarado:/i.test(detailed)) {
+    const labels=[["economic.initialEstimatedValueBaseCents","periodo inicial"],["economic.extensionAmountExVatCents","prórrogas"],["economic.modificationAmountExVatCents","modificaciones previstas"],["economic.optionsAmountExVatCents","opciones"],["economic.otherEstimatedValueComponentsCents","otros conceptos"]] as const;
+    const amounts=labels.map(([key,label])=>({label,amount:value(key)}));
+    if(amounts.every(item=>typeof item.amount==="number"&&Number.isSafeInteger(item.amount))) {
+      annex=replaceParagraph(annex,calculation,xml=>`${xml.slice(0,xml.indexOf(">")+1)}Método de cálculo: ${xmlEscape(amounts.map(item=>`${item.label} (${formatted(item.amount as number)})`).join(", "))}, IVA excluido. El estudio económico figura en la memoria justificativa.</text:p>`);
+    }
+  }
+  const receipt=value("execution.receiptAndAcceptanceRegime");
+  if(typeof receipt==="string") {
+    const days=/en (?:el plazo de )?(\d+) días/i.exec(receipt)?.[1];
+    if(days) annex=replaceParagraph(annex,/^Plazo para aprobar los documentos que acrediten la conformidad/i,xml=>materialize(xml,visible(xml),`${days} días desde la entrega efectiva.`));
+  }
+  const criteria=value("criteria.awardCriteria");
+  if(Array.isArray(criteria) && criteria.length && criteria.every(row=>typeof row?.formulaOrMethod==="string"&&row.formulaOrMethod.trim())) {
+    const paragraphs=topLevelParagraphs(annex);
+    const heading=paragraphs.find(item=>/^7\.A\.\s*CRITERIOS DE ADJUDICACIÓN/iu.test(visible(item.xml).trim()));
+    const next=heading && paragraphs.filter(item=>item.start>=heading.end).slice(0,4);
+    const p=next?.find(item=>/^1\.\s*Proposición económica\.\s*$/i.test(visible(item.xml).trim()));
+    if(!p)throw new Error("No se localiza el epígrafe 7.A del Anexo I para incorporar las fórmulas validadas.");
+    const opening=p.xml.slice(0,p.xml.indexOf(">")+1);
+    const details=criteria.map(row=>`${opening}${xmlEscape(normalizeSupplyDocumentaryText(`${row.nombre} (${row.ponderacion} puntos). ${row.formulaOrMethod}`))}</text:p>`).join("");
+    const following=paragraphs.filter(item=>item.start>=p.end).slice(0,2);
+    const end=following.filter(item=>/^[23]\.\s*_{3,}$/.test(visible(item.xml).trim())).at(-1)?.end??p.end;
+    annex=annex.slice(0,p.start)+details+annex.slice(end);
+  }
+  content=cover+annex+content.slice(b);
+  const rows=value("economic.unitPrices"), regime=value("economic.priceDeterminationRegime");
+  if(!Array.isArray(rows)||rows.length<2||typeof regime!=="string"||!/(?:precios?|precio) unitari/i.test(regime))return content;
+  const offer=annexStart(content,"V"), next=annexStart(content,"VI");
+  let section=content.slice(offer,next);
+  section=replaceParagraph(section,/^T[IÍ]TULO:\s*_{3,}/i,xml=>materialize(xml,visible(xml),identity.title));
+  section=section.replace(/<table:table\s[^>]*>[\s\S]*?<\/table:table>/g,table=>{
+    if(!/Denominaci[oó]n(?: del)? art[íi]culo/i.test(visible(table)))return table;
+    const columns=table.match(/^([\s\S]*?)(?=<table:table-header-rows>|<table:table-row)/)?.[1];
+    if(!columns)throw new Error("No se ha podido localizar la tabla de proposición económica del Anexo V.");
+    const row=(cells:readonly string[])=>`<table:table-row>${cells.map(cell=>`<table:table-cell office:value-type="string"><text:p>${xmlEscape(cell)}</text:p></table:table-cell>`).join("")}</table:table-row>`;
+    return columns+`<table:table-header-rows>${row(["Referencia y artículo","Cantidad de licitación","Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"])}</table:table-header-rows>`+
+      rows.map((item,index)=>row([`${item.reference??item.referencia??index+1} · ${normalizeSupplyDocumentaryText(String(item.description??item.denominacion??""))}`,`${item.quantity??item.cantidad??""} ${item.unit??item.unidad??"ud."}`,"________","________"])).join("")+"</table:table>";
+  });
+  section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>`${xml.slice(0,xml.indexOf(">")+1)}La persona licitadora se compromete a realizar el suministro conforme al PCAP y al PPT. El importe de cada línea resulta de multiplicar la cantidad de licitación por el precio unitario ofertado. Importe total ofertado sin IVA: _______________________ euros (_______ €).</text:p>`);
+  return content.slice(0,offer)+section+content.slice(next);
+}
+
+function improveAnnualityWidth(content:string):string {
+  const table=[...content.matchAll(/<table:table\s[^>]*>[\s\S]*?<\/table:table>/g)]
+    .find(item=>/Año\s*Importe\s*Partida Presupuestaria/i.test(visible(item[0])));
+  if(!table)return content;
+  const cols=[...table[0].matchAll(/<table:table-column\b[^>]*table:style-name="([^"]+)"[^>]*\/>/g)];
+  const year=cols[0]?.[1], amount=cols[1]?.[1];
+  if(!year||!amount||year===amount)return content;
+  const style=(name:string)=>[...content.matchAll(/<style:style\b[^>]*>[\s\S]*?<\/style:style>/g)].find(match=>match[0].includes(`style:name="${name}"`)&&match[0].includes('style:family="table-column"'));
+  const yearStyle=style(year),amountStyle=style(amount);
+  const oldYear=Number(/style:column-width="([\d.]+)cm"/.exec(yearStyle?.[0]??"")?.[1]);
+  const oldAmount=Number(/style:column-width="([\d.]+)cm"/.exec(amountStyle?.[0]??"")?.[1]);
+  const delta=2.2-oldYear;
+  if(!yearStyle||!amountStyle||!(delta>0)||!(oldAmount-delta>=3))return content;
+  const clones=[[yearStyle[0],year,"CIAnnualityYear",2.2],[amountStyle[0],amount,"CIAnnualityAmount",oldAmount-delta]] as const;
+  const updated=clones.reduce((xml,[,old,name])=>xml.replace(`table:style-name="${old}"`,`table:style-name="${name}"`),table[0]);
+  const scoped=content.slice(0,table.index)+updated+content.slice(table.index+table[0].length);
+  return scoped.replace("</office:automatic-styles>",()=>clones.map(([xml,old,name,width])=>xml
+    .replace(`style:name="${old}"`,`style:name="${name}"`)
+    .replace(/style:column-width="[\d.]+cm"/,`style:column-width="${width.toFixed(3)}cm"`)
+    .replace(/\sstyle:rel-column-width="[^"]+"/g,"")).join("")+"</office:automatic-styles>");
+}
+
+export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean, paymentRegime?: string, record?:UniversalEvidenceRecord){
   assertSupplyAsaAnnexIResidualDecisions(value);let entries=readOdtZip(bytes);const style=computeOdtStyleFingerprint(entries);const contentEntry=entries.find(item=>item.name==="content.xml");if(!contentEntry)throw new Error("ODT inválido: falta content.xml.");let content=Buffer.from(contentEntry.bytes).toString("utf8");let cursor=annexStart(content,"I");
   for(const definition of SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS){const end=annexStart(content,"II");const section=content.slice(cursor,end);const found=topLevelParagraphs(section).find(item=>definition.pattern.test(visible(item.xml).trim())&&/(?:Sí\s*\/\s*No|_{3,}|:\s*$)/i.test(visible(item.xml).trim()));if(!found)throw new Error(`No se localiza de forma ordenada el campo residual ${definition.id}.`);const start=cursor+found.start;const next=materialize(found.xml,visible(found.xml).trim(),value[definition.id]!);content=content.slice(0,start)+next+content.slice(start+found.xml.length);cursor=start+next.length;}
   for(const choice of additionalChoices){
@@ -182,5 +314,5 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
     const start = annexStart(content, "I"), end = annexStart(content, "II");
     content = content.slice(0, start) + completePayment(content.slice(start, end), paymentRegime) + content.slice(end);
   }
-  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
+  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record)content=completeDocumentDetails(content,record,identity);entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveAnnualityWidth(content));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
 }

@@ -51,6 +51,14 @@ describe("LB103 nuevo expediente y selección física", () => {
       }});
       expect(reviewed.fields.find(field=>field.fieldPath==="lots.noDivisionJustification")).toMatchObject({ready:false, proposedText:expect.stringContaining(NEW_SUPPLY_VALUES.object)});
       expect(reviewed.fields.find(field=>field.fieldPath==="economic.unitPrices")).toMatchObject({ready:false, help:expect.stringContaining("ART-001")});
+      const needsBased = evaluateLB103DocumentCompletion({...completionRecord, fields:{
+        ...completionRecord.fields,
+        "economic.needsBasedContractDa33": {...completionRecord.fields["economic.needsBasedContractDa33"]!, value:true},
+        "execution.performanceMonitoringRegime": {...completionRecord.fields["execution.performanceMonitoringRegime"]!, value:"Los bienes se entregarán en una única entrega."},
+      }});
+      for (const fieldPath of ["criteria.awardCriteria", "execution.plannedModificationRegime", "execution.performanceMonitoringRegime"]) {
+        expect(needsBased.fields.find(field=>field.fieldPath===fieldPath)).toMatchObject({ready:false, contentIssue:expect.any(String)});
+      }
       const methodPath = "economic.estimatedValueCalculationMethod";
       const documentPath = "economic.valuationDocuments";
       const sufficiencyPath = "economic.valuationEvidenceSufficient";
