@@ -26,7 +26,7 @@ export const LB103_DOCUMENT_FIELDS = [
 ].filter((item, index, all) => all.findIndex(other => other.fieldPath === item.fieldPath) === index);
 
 export function catalogueContentHelp(value: unknown): string | undefined {
-  if (!Array.isArray(value) || value.length < 2) return undefined;
+  if (!Array.isArray(value)) return undefined;
   const normalized = (item: unknown) => String(item ?? "").trim().toLocaleLowerCase("es-ES").replace(/[.!?]+$/, "");
   const missing: string[] = [];
   const voice: string[] = [];
@@ -38,8 +38,8 @@ export function catalogueContentHelp(value: unknown): string | undefined {
     if (/auricular.*traduct/.test(name) && /^auricular(?: electrónico)? para traducción de voz$/.test(specification)) voice.push(reference);
   }
   return [
-    missing.length ? `Desarrolle la prescripción técnica de ${missing.join(", ")}. Indique las prestaciones mínimas verificables y, si procede, el método de comprobación específico y las condiciones de personalización.` : "",
-    voice.length ? `${voice.join(", ")}: concrete las funciones de traducción necesarias y la forma de comprobarlas. Indique qué idiomas y condiciones de uso son esenciales para este expediente.` : "",
+    missing.length ? `Queda pendiente validar la propuesta de prescripción técnica de ${missing.join(", ")}.` : "",
+    voice.length ? `Queda pendiente validar la propuesta de traducción de voz y su comprobación para ${voice.join(", ")}.` : "",
   ].filter(Boolean).join(" ") || undefined;
 }
 

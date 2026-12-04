@@ -119,8 +119,29 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(proposed.technicalDescription).toContain("inglés, portugués y español");
     expect(proposed.verification).toContain("prueba funcional");
     expect(context.catalogueRow(row)).toContain(proposed.technicalDescription);
-    expect(context.catalogueDraft({...row, verification:""}).technicalDescription).toBe(row.technicalDescription);
+    const withoutLanguageNote = context.catalogueDraft({...row, verification:""});
+    expect(withoutLanguageNote.technicalDescription).toContain("captar un enunciado oral");
+    expect(withoutLanguageNote.technicalDescription).not.toContain("inglés");
+    expect(withoutLanguageNote.verification).toContain("combinación de idiomas admitida");
     expect(context.catalogueDraft({...row, verification:"Verificar la función de traducción mediante una demostración."}).verification).toBe("Verificar la función de traducción mediante una demostración.");
+  });
+
+  it("presenta el pack de parasoles y el auricular listos para validar sin redactar", () => {
+    const script = LB103_AUTHORITATIVE_GENERATION_SCRIPT.replace('document.addEventListener("DOMContentLoaded"', 'globalThis.catalogueDraft=catalogueRowProposal;globalThis.catalogueRow=function(item){return rowHtml(tableColumns["economic.unitPrices"],item);};globalThis.checkCatalogue=catalogueIssue;document.addEventListener("DOMContentLoaded"');
+    const context: any = {document: {addEventListener: () => {}}};
+    vm.runInNewContext(script, context);
+    const rows = [
+      {reference:"ART-011", description:"Pack 2 parasoles con ventosas", technicalDescription:"Pack 2 parasoles con ventosas"},
+      {reference:"ART-012", description:"Auricular traductor electrónico", technicalDescription:"Auricular electrónico para traducción de voz.", verification:"al menos inglés, portugués, español."},
+    ];
+    expect(context.checkCatalogue(rows)).toContain("ART-011");
+    expect(context.checkCatalogue(rows)).toContain("ART-012");
+    const drafts = rows.map(row => ({...row, ...context.catalogueDraft(row)}));
+    expect(drafts[0].technicalDescription).toContain("Juego de dos parasoles");
+    expect(drafts[0].technicalDescription).toContain("ventosas incluidas");
+    expect(context.catalogueRow(rows[0])).toContain(drafts[0].verification);
+    expect(context.catalogueRow(rows[1])).toContain(drafts[1].technicalDescription);
+    expect(context.checkCatalogue(drafts)).toBeUndefined();
   });
 
   it("abre la recuperación documental aunque la combinación de modelos siga pendiente",()=>{
