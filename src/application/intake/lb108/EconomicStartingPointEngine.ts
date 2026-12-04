@@ -377,10 +377,6 @@ export function evaluateEconomicStartingPoint(input: EconomicStartingPointInput)
   if (guidedServiceCostResult && !selectedMethodologies.includes("COST_STUDY")) throw new Error("El estudio guiado requiere seleccionar la metodología Estudio de costes.");
   if (guidedServiceCostResult && guidedServiceCostResult.totalVatIncludedCents !== contractBudgetGross) throw new Error("El PBL indicado no coincide con el resultado del estudio de costes guiado.");
   const publicReferences = normalizedPublicReferences(input.publicReferences);
-  if (input.contractType === "SUPPLY" && strictEvidenceFlow && !publicReferences.length &&
-    /^(?:estudio|consulta|sondeo) de mercado[.\s]*$/i.test(input.valuationEvidence.trim())) {
-    throw new Error("Indique qué precios se han tomado de los documentos aportados y cómo se han aplicado a las unidades previstas en el catálogo.");
-  }
   const acquisitionMode = input.evidenceAcquisitionMode ?? (supportingDocuments.length && publicReferences.length ? "MIXED" : publicReferences.length ? "PUBLIC_REFERENCES" : strictEvidenceFlow ? "DOCUMENT_UPLOAD" : undefined);
   if (acquisitionMode === "DOCUMENT_UPLOAD" && supportingDocuments.length === 0) throw new Error("Debe incorporar al menos un documento que acredite la valoración antes de calcular y continuar.");
   if (acquisitionMode === "PUBLIC_REFERENCES" && publicReferences.length === 0) throw new Error("Debe registrar al menos una referencia pública trazable antes de calcular y continuar.");

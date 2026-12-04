@@ -51,6 +51,27 @@ describe("LB103 nuevo expediente y selección física", () => {
       }});
       expect(reviewed.fields.find(field=>field.fieldPath==="lots.noDivisionJustification")).toMatchObject({ready:false, proposedText:expect.stringContaining(NEW_SUPPLY_VALUES.object)});
       expect(reviewed.fields.find(field=>field.fieldPath==="economic.unitPrices")).toMatchObject({ready:false, help:expect.stringContaining("ART-001")});
+      const methodPath = "economic.estimatedValueCalculationMethod";
+      const documentPath = "economic.valuationDocuments";
+      const sufficiencyPath = "economic.valuationEvidenceSufficient";
+      const fieldsWithGenericStudy = {
+        ...completionRecord.fields,
+        [methodPath]: {...completionRecord.fields[methodPath]!, value:"Estudio de mercado"},
+      };
+      const priceDecision = (fields: typeof completionRecord.fields) =>
+        evaluateLB103DocumentCompletion({...completionRecord,fields}).fields.find(field=>field.fieldPath===methodPath);
+      expect(priceDecision(fieldsWithGenericStudy)).toMatchObject({ready:false});
+      const attachedStudy = {
+        ...completionRecord.fields[methodPath]!,
+        value:[{id:"study",fileName:"Estudio económico.pdf",sha256:"a".repeat(64),size:30}],
+      };
+      const withStudy = {
+        ...fieldsWithGenericStudy,
+        [documentPath]:attachedStudy,
+        [sufficiencyPath]:{...completionRecord.fields[methodPath]!,value:true},
+      };
+      expect(priceDecision(withStudy)).toMatchObject({ready:true});
+      expect(priceDecision({...withStudy,[documentPath]:{...attachedStudy,humanValidated:false}})).toMatchObject({ready:false});
       const before = evaluateLB103ServerValidatedPreflight(restored);
       expect(before.generationReady).toBe(true);
       const priceRevision = evaluateLB103DocumentCompletion({caseId:restored.caseId,fields:restored.universalEvidence??{},updatedAt:restored.updatedAt}).fields.find(field=>field.fieldPath==="economic.priceRevisionRegime");
@@ -152,6 +173,11 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(draft).toContain("Catálogo X: 2–3 €/pack");
     expect(draft).not.toContain(SUPPLY_MARKET_PENDING);
     expect(draftSupplyMarketNarrative(catalogue, [{reference:"ART-011", priceSource:"Catálogo X: sin precio"}])).toContain(SUPPLY_MARKET_PENDING);
+    const partial = draftSupplyMarketNarrative([...catalogue, {reference:"ART-005",description:"Mochila",unit:"ud",unitPriceCents:2000}],
+      [{reference:"ART-011", priceSource:"Catálogo X: 2–3 €/pack"}]);
+    expect(partial).toContain("importe para 1 de los 2 artículos");
+    expect(partial).toContain("no recoge un importe de comparación individual");
+    expect(partial).not.toContain(SUPPLY_MARKET_PENDING);
     const original = "Base sin IVA: 250 céntimos. Fuente o método de valoración declarado: Estudio de mercado. Metodologías estructuradas: QUOTES_OR_CATALOGUES.";
     const revised = withSupplyMarketNarrative(original, draft);
     expect(revised).toContain("Base sin IVA: 250 céntimos.");

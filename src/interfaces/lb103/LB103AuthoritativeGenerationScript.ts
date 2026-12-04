@@ -101,7 +101,7 @@ function parsed(type,raw){if(type==="optional")return String(raw||"").trim();if(
 var catalogueIssue=${catalogueContentHelp.toString()};
 function recoveryContentIssue(fieldPath,value){
  if(fieldPath==="economic.estimatedValueCalculationMethod"&&(marketIsGeneric(marketNarrative(value))||String(value).includes(marketPending))){
-  return "Falta acreditar algún precio. Revise las referencias pendientes en la propuesta o incorpore el Excel con las referencias completas.";
+  return "Aún no se han recuperado datos de comparación. Recupere el estudio económico del Excel o compruebe su vinculación en el paso 2.";
  }
  if(fieldPath==="lots.noDivisionJustification"&&(String(value).includes(${JSON.stringify(SUPPLY_LOT_DRAFT_PENDING)})||administrativeLotReason(String(value)))){
   return "Sustituya el apartado marcado como hecho pendiente por el dato acreditado antes de validar la motivación.";
@@ -152,7 +152,7 @@ var marketFile=document.getElementById("lb103MarketFile");if(marketFile)marketFi
  var status=document.getElementById("lb103MarketStatus");
  if(!count){status.textContent="El Excel no contiene referencias que coincidan con los artículos del expediente.";return;}
  document.getElementById("lb103DocumentValue").value=marketDraft(f.marketCatalogue,event.detail);
- status.textContent="Referencias recuperadas para "+count+" de "+f.marketCatalogue.length+" artículos. Revise la propuesta.";
+ status.textContent="Filas del estudio recuperadas: "+count+" de "+f.marketCatalogue.length+". Revise los datos de comparación y su alcance antes de validar.";
 });
 if(f.fieldPath==="administrative.pcapAnnexIResidualDecisions")setupResidualWizard(panel);document.getElementById("lb103SaveDocument").onclick=async function(){var button=this;var status=document.getElementById("lb103GenerationStatus");button.disabled=true;try{var value=readDocument(f,panel),issue=recoveryContentIssue(f.fieldPath,value);if(issue)throw new Error(issue);status.textContent="Guardando y comprobando la decisión…";var root="/api/adaptive/cases/"+encodeURIComponent(caseId())+"/universal-evidence";await json(root,{method:"PUT",body:JSON.stringify({fieldPath:f.fieldPath,value:value,sourceId:"ui:lb103:document-recovery",note:"Decisión documental propuesta por el sistema, revisada y validada expresamente por la persona responsable"})});await json(root+"/validate",{method:"POST",body:JSON.stringify({fieldPath:f.fieldPath})});await refresh(true);}catch(error){status.className="warning";status.textContent=error.message;if(typeof error.residualGroup==="number"&&panel.__lb103ShowResidual){panel.__lb103ShowResidual(error.residualGroup);var invalid=panel.querySelector('[data-decision="'+error.residualId+'"]');if(invalid){invalid.focus();invalid.setAttribute("aria-invalid","true");}}button.disabled=false;}};return;}
 if(!result.packageReady){var blocked=(result.documents||[]).filter(function(d){return d.status==="BLOCKED";});panel.innerHTML='<div class="card warning"><h2>Datos completos · modelo documental pendiente</h2><p>La combinación validada es <strong>'+esc(result.snapshot.contractType)+' · '+esc(result.snapshot.procedure)+' · '+esc(result.snapshot.financing)+'</strong>.</p><p>No se cambiará el procedimiento ni la financiación para forzar el uso de otra plantilla.</p><ul>'+blocked.map(function(d){return '<li><strong>'+esc(d.documentType)+':</strong> '+esc((d.blockers||[]).join(" · "))+'</li>';}).join("")+'</ul><p>Debe incorporarse y acreditarse el modelo correspondiente antes de generar.</p></div>';return;}

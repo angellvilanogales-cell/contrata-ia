@@ -1,4 +1,4 @@
-import { needsSupplyMarketEvidence, supplyMarketNarrative, SUPPLY_MARKET_PENDING } from "../lb108/SupplyMarketEvidence";
+import { needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../lb108/SupplyMarketEvidence";
 import type { PublicValuationReference, SupportingDocumentReference } from "../lb108/EconomicStartingPointEngine";
 import { readOdtZip } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -182,7 +182,8 @@ function valuationBasis(record: UniversalEvidenceRecord): string {
   const documents = (optionalValue(record, "economic.valuationDocuments") ?? []) as readonly SupportingDocumentReference[];
   const methods = (optionalValue(record, "economic.valuationMethodology") ?? []) as readonly string[];
   const generic = needsSupplyMarketEvidence(reason);
-  if (reason.includes(SUPPLY_MARKET_PENDING) || (generic && !references.length)) {
+  const studies = validatedSupplyMarketStudyNames(record);
+  if (reason.includes(SUPPLY_MARKET_PENDING) || (generic && !references.length && !studies.length)) {
     throw new Error("Paso 2 · Presupuesto: complete el estudio de mercado con los datos de precio utilizados y la forma en que se han seleccionado o ajustado para obtener los precios del catálogo.");
   }
   const sources = references.map(source =>
@@ -192,7 +193,8 @@ function valuationBasis(record: UniversalEvidenceRecord): string {
     methods.length ? `Método de valoración: ${methods.map(documentLabel).join("; ")}.` : "",
     generic ? "" : sentence(reason),
     ...sources,
-    documents.length ? "Los documentos que acreditan la valoración se incorporan al expediente." : "",
+    studies.length ? `La valoración económica se fundamenta en la documentación validada del expediente (${studies.join(", ")}). Los precios unitarios y las cantidades tomadas para el cálculo figuran en el catálogo.`
+      : documents.length ? "Los documentos que acreditan la valoración se incorporan al expediente." : "",
   ].filter(Boolean).join(" ");
 }
 
