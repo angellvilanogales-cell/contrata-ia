@@ -219,7 +219,7 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
   if(Array.isArray(costs) && costs.length && costs.every(row=>typeof row?.concept==="string"&&Number.isSafeInteger(row?.amountExVatCents))) {
     annex=replaceParagraph(annex,/^Importe desglosado:/i,xml=>appendText(xml,costs.map(row=>`${row.concept} (${formatted(row.amountExVatCents)})`).join(", ")+"."));
     const costHeading=annex.search(/Importe desglosado:/i);
-    const annualitiesHeading=annex.indexOf("Anualidades (IVA incluido)",costHeading);
+    const annualitiesHeading=annex.indexOf("Anualidades",costHeading);
     if(costHeading>=0 && annualitiesHeading>costHeading){
       const costSection=annex.slice(costHeading,annualitiesHeading).replace(/<text:p\b[^>]*>[\s\S]*?<\/text:p>/g, paragraph=>
         /^-\s*_+$/.test(visible(paragraph).trim()) ? "" : paragraph);
