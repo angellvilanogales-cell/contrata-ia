@@ -78,6 +78,9 @@ export async function generateLB103AuthoritativeSupplyPackage(input: {
   if (!preflight.packageReady || !preflight.documentarySelection) {
     blockers.push("La selección documental autoritativa no está preparada para generación.");
   }
+  if (preflight.catalogueBudget?.differs || preflight.catalogueBudget?.incompatibleVat) {
+    blockers.push("Confirme en el paso 2 el presupuesto calculado a partir del catálogo.");
+  }
   if (preflight.completion && !preflight.completion.ready) blockers.push(...preflight.completion.blockers);
 
   if (!isSha256(input.presentedSeals.snapshotSha256)) {

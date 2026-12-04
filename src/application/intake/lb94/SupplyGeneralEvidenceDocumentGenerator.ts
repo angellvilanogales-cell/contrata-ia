@@ -1,3 +1,4 @@
+import { sumSupplyCatalogueCents } from "../lb108/SupplyCatalogueBudget";
 import { needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../lb108/SupplyMarketEvidence";
 import type { PublicValuationReference, SupportingDocumentReference } from "../lb108/EconomicStartingPointEngine";
 import { readOdtZip } from "../lb23/OdtPackageCodec";
@@ -399,19 +400,13 @@ function supplyCatalogue(record: UniversalEvidenceRecord): readonly SupplyCatalo
 
 function catalogueEconomicTable(record: UniversalEvidenceRecord): SupplyGeneralTableValue {
   const rows = supplyCatalogue(record);
-  if (rows.length > 1) {
-    let subtotal = 0;
-    for (const row of rows) {
-      const amount = (row.quantity ?? 0) * (row.unitPriceCents ?? 0);
-      if ((row.quantity ?? 0) <= 0 || !Number.isSafeInteger(row.unitPriceCents) || amount <= 0 || !Number.isSafeInteger(amount)) {
-        throw new Error(`Relación de artículos, ${row.reference}: compruebe la cantidad positiva y el precio unitario sin IVA. El importe de la fila debe poder expresarse en céntimos.`);
-      }
-      subtotal += amount;
-    }
-    const pbl = number(record, "baseTenderBudgetCents");
-    if (subtotal !== pbl) {
-      throw new Error(`Presupuesto y relación de artículos: las cantidades por los precios unitarios suman ${euro(subtotal)} sin IVA y el PBL validado es ${euro(pbl)} sin IVA. Revise las cantidades y precios de la previsión inicial o rectifique el PBL y su justificación en el paso 2.`);
-    }
+  const subtotal = sumSupplyCatalogueCents(rows);
+  if (rows.length > 1 && subtotal === undefined) {
+    throw new Error("Relación de artículos: compruebe las cantidades y los precios unitarios sin IVA. Cada importe debe poder expresarse en céntimos.");
+  }
+  const pbl = number(record, "baseTenderBudgetCents");
+  if (subtotal !== undefined && subtotal !== pbl) {
+    throw new Error(`Presupuesto y relación de artículos: las cantidades por los precios unitarios suman ${euro(subtotal)} sin IVA y el PBL validado es ${euro(pbl)} sin IVA. Revise la propuesta en el paso 2.`);
   }
   return {
     kind: "ODT_TABLE",

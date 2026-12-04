@@ -1,3 +1,4 @@
+import { supplyCatalogueBudget } from "../intake/lb108/SupplyCatalogueBudget";
 import { createHash } from "node:crypto";
 import type { AdaptiveStoredCase } from "../../infrastructure/operations/lb7/AdaptiveCaseStore";
 import type { EvidenceField } from "../../domain/expediente/EvidenceField";
@@ -72,6 +73,7 @@ export interface LB103ServerValidatedPreflight {
   productionReady: false;
   generationReady: boolean;
   completion?: ReturnType<typeof evaluateLB103DocumentCompletion>;
+  catalogueBudget?: ReturnType<typeof supplyCatalogueBudget>;
 }
 
 const VALID_CONTRACT_TYPES = new Set(["SUPPLY", "SERVICE"]);
@@ -230,7 +232,10 @@ export function evaluateLB103ServerValidatedPreflight(caseValue: AdaptiveStoredC
   // Un servicio no debe quedar bloqueado por la ausencia de ese control ajeno:
   // su disponibilidad se decide por snapshot + terna documental acreditada.
   const verticalCompletionReady = snapshot?.contractType === "SUPPLY" ? completion?.ready === true : snapshot?.contractType === "SERVICE";
-  const generationReady = packageReady && verticalCompletionReady;
+  const catalogueBudget = supplyCatalogueBudget(evidence);
+  const pendingBudget = catalogueBudget?.differs || catalogueBudget?.incompatibleVat;
+  if (pendingBudget) blockers.push("Revise en el paso 2 la conciliación del presupuesto con el catálogo de suministro.");
+  const generationReady = packageReady && verticalCompletionReady && !pendingBudget;
   return {
     decisionState: snapshotReady ? "DECISIONES_VALIDADAS" : "DECISIONES_PENDIENTES",
     documentState: generationReady
@@ -247,6 +252,7 @@ export function evaluateLB103ServerValidatedPreflight(caseValue: AdaptiveStoredC
     humanAcceptanceStillRequired: true,
     productionReady: false,
     completion,
+    catalogueBudget,
     generationReady,
   };
 }

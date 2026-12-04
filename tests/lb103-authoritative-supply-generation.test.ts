@@ -33,7 +33,6 @@ function supplyCase(phase = "READY_FOR_DOCUMENT_GENERATION"): AdaptiveStoredCase
       procedure: validated("procedure", "ABIERTO_SIMPLIFICADO_ABREVIADO"),
       "economic.fundingSource": validated("economic.fundingSource", "AUTOFINANCED"),
       "economic.needsBasedContractDa33": validated("economic.needsBasedContractDa33", true),
-      baseTenderBudgetCents: validated("baseTenderBudgetCents", 1000000),
       "economic.legalEstimatedValueCents": validated("economic.legalEstimatedValueCents", 1500000),
     },
     createdAt: "2026-09-07T08:00:00.000Z",
@@ -64,6 +63,28 @@ function successfulPackage(caseId: string) {
 }
 
 describe("LB103 · generación Supply autoritativa sellada", () => {
+  it("propone la suma de las partidas y bloquea la generación hasta conciliar el PBL", async () => {
+    const original = supplyCase();
+    const evidence = {
+      ...original.universalEvidence,
+      "economic.unitPrices": validated("economic.unitPrices", [
+        {reference:"ART-001",description:"Consumibles",technicalDescription:"Papel A4",quantity:25,unitPriceCents:126600},
+      ]),
+      baseTenderBudgetCents: validated("baseTenderBudgetCents", 4545455),
+      "economic.vatPercent": validated("economic.vatPercent", 21),
+      "economic.initialPblVatIncludedCents": validated("economic.initialPblVatIncludedCents", 5500000),
+    };
+    const caseValue = {...original,universalEvidence:evidence};
+    const pf = evaluateLB103ServerValidatedPreflight(caseValue);
+    expect(pf.catalogueBudget).toMatchObject({net:3165000,gross:3829650,previousGross:5500000,differs:true});
+    expect(pf.generationReady).toBe(false);
+    const result = await generateLB103AuthoritativeSupplyPackage({
+      caseValue,presentedSeals:{snapshotSha256:pf.snapshot!.sha256,documentarySelectionSha256:pf.documentarySelection!.sha256},
+      templateStore:fakeStore,generator:async () => {throw new Error("No debe generar antes de conciliar");},
+    });
+    expect(result.blockers.join(" ")).toContain("presupuesto calculado a partir del catálogo");
+  });
+
   it("invoca una sola vez el generador atómico existente cuando ambos sellos coinciden", async () => {
     const caseValue = supplyCase();
     const preflight = evaluateLB103ServerValidatedPreflight(caseValue);

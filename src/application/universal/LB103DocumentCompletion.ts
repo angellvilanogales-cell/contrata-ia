@@ -97,6 +97,15 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       }
       if (!semanticReady) contentHelp = "Revise la propuesta. Si aparece un hecho pendiente de contrastar, sustituya ese apartado por el dato acreditado del expediente.";
     }
+    if (fieldPath === "economic.annualityBudgetRows" && Array.isArray(field?.value) && field.value.length > 0) {
+      const rows = field.value as { amountCents: number; vatIncluded: boolean }[];
+      const sameBasis = rows.every(row => row?.vatIncluded === rows[0]?.vatIncluded && Number.isSafeInteger(row?.amountCents));
+      const budget = record.fields[rows[0]?.vatIncluded ? "economic.initialPblVatIncludedCents" : "baseTenderBudgetCents"];
+      if (sameBasis && typeof budget?.value === "number" && rows.reduce((total, row) => total + row.amountCents, 0) !== budget.value) {
+        semanticReady = false;
+        contentHelp = "Revise el reparto: las anualidades deben sumar el presupuesto validado.";
+      }
+    }
     if (fieldPath === "economic.unitPrices") {
       contentHelp = catalogueContentHelp(field?.value);
       semanticReady = !contentHelp;
