@@ -119,7 +119,7 @@ function isUnresolved(line: string): boolean {
   return colon >= 0 && line.slice(colon + 1).trim().length === 0;
 }
 
-export function auditJdaSupplyAsaAnexoIText(anexoIText: string): AnexoIResidualAuditResult {
+export function auditJdaSupplyAsaAnexoIText(anexoIText: string, requirePayment = false): AnexoIResidualAuditResult {
   const lines = anexoIText
     .split(/\r?\n/)
     .map(line => line.trim())
@@ -127,7 +127,9 @@ export function auditJdaSupplyAsaAnexoIText(anexoIText: string): AnexoIResidualA
   const findings: AnexoIResidualFinding[] = [];
 
   for (const line of lines) {
-    if (!isAuthorityField(line) || !isUnresolved(line)) continue;
+    const globallyUnresolvedChoice = /Sí\s*\/\s*No/i.test(line);
+    const paymentField = requirePayment && /^(?:Pago Único\s*\/\s*Pagos parciales|En caso de pagos parciales, periodicidad):/i.test(line);
+    if (!(globallyUnresolvedChoice || ((paymentField || isAuthorityField(line)) && isUnresolved(line)))) continue;
     findings.push({
       id: `anexo-i-residual-${findings.length + 1}`,
       severity: "BLOCKING",
@@ -144,12 +146,12 @@ export function auditJdaSupplyAsaAnexoIText(anexoIText: string): AnexoIResidualA
   };
 }
 
-export function auditJdaSupplyAsaRenderedOdt(bytes: Uint8Array): AnexoIResidualAuditResult {
+export function auditJdaSupplyAsaRenderedOdt(bytes: Uint8Array, requirePayment = false): AnexoIResidualAuditResult {
   const entries = readOdtZip(bytes);
   const content = entries.find(entry => entry.name === "content.xml");
   if (!content) throw new Error("ODT inválido: falta content.xml para auditoría del Anexo I.");
   const contentXml = Buffer.from(content.bytes).toString("utf8");
-  return auditJdaSupplyAsaAnexoIText(extractContractingAuthorityAnexoIText(contentXml));
+  return auditJdaSupplyAsaAnexoIText(extractContractingAuthorityAnexoIText(contentXml), requirePayment);
 }
 
 export const FERRETERIA_FIRST_REAL_RENDER_AUDIT = {
