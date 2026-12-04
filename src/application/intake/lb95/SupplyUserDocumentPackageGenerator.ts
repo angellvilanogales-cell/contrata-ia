@@ -36,7 +36,13 @@ function crossAudit(record:UniversalEvidenceRecord,pcap:Uint8Array,memory:Uint8A
  for(const marker of pptGeneric)if(marker&&texts.PPT.toLocaleLowerCase("es-ES").includes(marker.toLocaleLowerCase("es-ES")))blockers.push(`PPT: contiene una prescripción genérica insuficiente: «${marker}».`);
  try{const residual=auditJdaSupplyAsaRenderedOdt(pcap, true);for(const finding of residual.blockers)blockers.push(`PCAP: ${finding}`);}catch(error){blockers.push(`PCAP: no ha podido auditarse materialmente el Anexo I (${error instanceof Error?error.message:String(error)}).`);}
   for(const marker of ["TÍTULO DEL CONTRATO: _______","EXPEDIENTE: _______","LOCALIDAD: _______"])if(texts.PCAP.includes(marker))blockers.push(`PCAP: permanece sin cumplimentar un dato del órgano de contratación: «${marker}».`);
- const base=euro(record.fields.baseTenderBudgetCents?.value),total=euro(record.fields["economic.initialPblVatIncludedCents"]?.value);if(base&&total&&base!==total&&new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+".{0,40}IVA incluido","i").test(texts.PCAP))blockers.push(`PCAP: el importe ${base} corresponde al PBL sin IVA y no puede identificarse como IVA incluido.`);
+ const base=euro(record.fields.baseTenderBudgetCents?.value);
+ const total=euro(record.fields["economic.initialPblVatIncludedCents"]?.value);
+ if(base&&total&&base!==total){
+  const amount=base.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const amountWithVat=new RegExp(String.raw`(?<![\d.])${amount}\s*(?:(?:€|euros?)\s*)?\(?\s*IVA incluido\b|\bIVA incluido\s*\)?\s*:\s*${amount}(?![\d.,])`,"i");
+  if(amountWithVat.test(texts.PCAP))blockers.push(`PCAP: el importe ${base} corresponde al PBL sin IVA y no puede identificarse como IVA incluido.`);
+ }
  for(const [kind,bytes] of [["PCAP",pcap],["MEMORIA",memory],["PPT",ppt]] as const){const dense=denseTableCells(bytes,kind==="PCAP");if(dense.length)blockers.push(`${kind}: contiene ${dense.length} celdas con texto excesivamente denso; el catálogo debe distribuirse en filas y columnas legibles.`);}
  const references=catalogueReferences(record);if(references.length>1){for(const reference of references){if(!texts.MEMORIA.includes(normalizeSupplyDocumentaryText(reference)))blockers.push(`MEMORIA: falta la referencia tabular ${reference}.`);if(!texts.PPT.includes(reference))blockers.push(`PPT: falta la referencia tabular ${reference}.`);}}
  const descriptions=catalogueDescriptions(record);if(descriptions.length>2&&descriptions.filter(description=>description.length>2&&object.toLocaleLowerCase("es-ES").includes(description.toLocaleLowerCase("es-ES"))).length>=3)blockers.push("OBJETO: reproduce una lista de artículos. Debe expresar la prestación de forma sintética y remitir el desglose al catálogo tabular de la Memoria y del PPT.");
