@@ -1,3 +1,4 @@
+import { draftSupplyMarketNarrative, supplyMarketNarrative, withSupplyMarketNarrative, SUPPLY_MARKET_PENDING } from "../src/application/intake/lb108/SupplyMarketEvidence";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -142,6 +143,20 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(context.catalogueRow(rows[0])).toContain(drafts[0].verification);
     expect(context.catalogueRow(rows[1])).toContain(drafts[1].technicalDescription);
     expect(context.checkCatalogue(drafts)).toBeUndefined();
+  });
+
+  it("propone la justificación con los precios del expediente y señala comparaciones sin precio", () => {
+    const catalogue = [{reference:"ART-011", description:"Pack de parasoles", unit:"pack", unitPriceCents:250}];
+    const draft = draftSupplyMarketNarrative(catalogue, [{reference:"ART-011", priceSource:"Catálogo X: 2–3 €/pack"}]);
+    expect(draft).toContain("2,50");
+    expect(draft).toContain("Catálogo X: 2–3 €/pack");
+    expect(draft).not.toContain(SUPPLY_MARKET_PENDING);
+    expect(draftSupplyMarketNarrative(catalogue, [{reference:"ART-011", priceSource:"Catálogo X: sin precio"}])).toContain(SUPPLY_MARKET_PENDING);
+    const original = "Base sin IVA: 250 céntimos. Fuente o método de valoración declarado: Estudio de mercado. Metodologías estructuradas: QUOTES_OR_CATALOGUES.";
+    const revised = withSupplyMarketNarrative(original, draft);
+    expect(revised).toContain("Base sin IVA: 250 céntimos.");
+    expect(revised).toContain("Metodologías estructuradas: QUOTES_OR_CATALOGUES.");
+    expect(supplyMarketNarrative(revised)).toBe(draft);
   });
 
   it("abre la recuperación documental aunque la combinación de modelos siga pendiente",()=>{

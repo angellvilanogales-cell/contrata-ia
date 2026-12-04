@@ -1,3 +1,4 @@
+import { draftSupplyMarketNarrative, needsSupplyMarketEvidence, supplyMarketNarrative, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
 import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
@@ -60,6 +61,20 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     let semanticReady = true;
     let contentHelp: string | undefined;
     let proposedText: string | undefined;
+    let marketCatalogue: Parameters<typeof draftSupplyMarketNarrative>[0] | undefined;
+    if (fieldPath === "economic.estimatedValueCalculationMethod" && typeof field?.value === "string") {
+      const reason = supplyMarketNarrative(field.value);
+      const references = record.fields["economic.valuationPublicReferences"];
+      const hasReferences = references?.status === "HUMAN_VALIDATED" && references.humanValidated &&
+        Array.isArray(references.value) && references.value.length > 0;
+      semanticReady = !reason.includes(SUPPLY_MARKET_PENDING) && (hasReferences || !needsSupplyMarketEvidence(reason));
+      if (!semanticReady) {
+        const catalogue = record.fields["economic.unitPrices"];
+        marketCatalogue = Array.isArray(catalogue?.value) ? catalogue.value.filter(row => row?.reference && row?.description && row?.unit && Number.isSafeInteger(row?.unitPriceCents)) : [];
+        proposedText = needsSupplyMarketEvidence(reason) ? draftSupplyMarketNarrative(marketCatalogue) : reason;
+        contentHelp = "Revise la propuesta de justificación del precio. Puede recuperar las referencias del Excel del catálogo conservando las cantidades y precios del expediente.";
+      }
+    }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
       try { assertSupplyAsaAnnexIResidualDecisions(field.value); } catch { semanticReady = false; }
     }
@@ -86,10 +101,10 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
     const ready = semanticReady && field?.status === "HUMAN_VALIDATED" && field.humanValidated === true &&
       Boolean(field.humanValidation?.by && field.humanValidation.at) && field.value !== undefined && field.value !== null &&
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
-    return { fieldPath, label: definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
+    return { fieldPath, label: marketCatalogue ? "Justificación del precio a partir de las referencias de mercado" : definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
       contentIssue: contentHelp,
-      proposedText,
+      proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? definition.rows : undefined,
       legalDecision: lb106DecisionCardForField(fieldPath),

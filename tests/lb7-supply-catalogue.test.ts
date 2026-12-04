@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { SUPPLY_CATALOGUE_SCRIPT } from "../src/interfaces/lb7/SupplyCatalogueScript";
 
@@ -33,7 +34,25 @@ describe("LB-7 supply catalogue branch", () => {
     expect(SUPPLY_CATALOGUE_SCRIPT).toContain("parseXlsx");
     expect(SUPPLY_CATALOGUE_SCRIPT).toContain("xl/worksheets/sheet1.xml");
     expect(SUPPLY_CATALOGUE_SCRIPT).toContain("xl/sharedStrings.xml");
-    expect(SUPPLY_CATALOGUE_SCRIPT).toContain('fromMatrix(matrix,"XLSX")');
+    expect(SUPPLY_CATALOGUE_SCRIPT).toContain('fromMatrix(xlsxMatrix(sheet,shared),"XLSX")');
+  });
+
+  it("reads prices from the named worksheet by article reference", () => {
+    const script = SUPPLY_CATALOGUE_SCRIPT.replace("var storageKey=", "globalThis.priceReferences=xlsxPriceReferences;var storageKey=");
+    const context: any = {document: {getElementById: () => ({addEventListener: () => {}}), addEventListener: () => {}}};
+    vm.runInNewContext(script.slice(0, script.indexOf("var observer=new MutationObserver")) + "})();", context);
+    const cell = (column: string, row: number, value: string) => `<c r="${column}${row}" t="inlineStr"><is><t>${value}</t></is></c>`;
+    const sheet = ["Referencia", "Precio histórico 2022–2024", "Referencia de mercado 2026 aportada", "Precio propuesto sin IVA"]
+      .map((value, i) => cell("ABCD"[i]!, 1, value)).join("");
+    const row = ["ART-011", "Sin comparable", "2–3 €/pack", "2,50"]
+      .map((value, i) => cell("ABCD"[i]!, 2, value)).join("");
+    const refs = context.priceReferences({
+      "xl/workbook.xml": '<x:sheet name="Referencias de precio" r:id="rId3"/>',
+      "xl/_rels/workbook.xml.rels": '<Relationship Id="rId3" Target="/xl/worksheets/sheet3.xml"/>',
+      "xl/worksheets/sheet3.xml": `<row>${sheet}</row><row>${row}</row>`,
+    }, []);
+    expect(refs[0]).toMatchObject({reference:"ART-011", historicalPriceReference:"Sin comparable", priceSource:"2–3 €/pack"});
+    expect(refs[0]).not.toHaveProperty("unitPriceCents");
   });
 
   it("separates contractual catalogue data from price evidence", () => {

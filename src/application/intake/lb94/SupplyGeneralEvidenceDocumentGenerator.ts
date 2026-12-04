@@ -1,3 +1,4 @@
+import { needsSupplyMarketEvidence, supplyMarketNarrative, SUPPLY_MARKET_PENDING } from "../lb108/SupplyMarketEvidence";
 import type { PublicValuationReference, SupportingDocumentReference } from "../lb108/EconomicStartingPointEngine";
 import { readOdtZip } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -176,13 +177,12 @@ function sentence(value: string): string {
 
 function valuationBasis(record: UniversalEvidenceRecord): string {
   const calculation = text(record, "economic.estimatedValueCalculationMethod");
-  // Saved versions of the economic step include a narrative between labelled sections.
-  const reason = /Fuente o método de valoración declarado:\s*([\s\S]*?)(?=\s*Metodologías estructuradas:|$)/i.exec(calculation)?.[1]?.trim() ?? "";
+  const reason = supplyMarketNarrative(calculation);
   const references = (optionalValue(record, "economic.valuationPublicReferences") ?? []) as readonly PublicValuationReference[];
   const documents = (optionalValue(record, "economic.valuationDocuments") ?? []) as readonly SupportingDocumentReference[];
   const methods = (optionalValue(record, "economic.valuationMethodology") ?? []) as readonly string[];
-  const generic = /^(?:estudio|consulta|sondeo) de mercado[.\s]*$/i.test(reason || calculation);
-  if (generic && !references.length) {
+  const generic = needsSupplyMarketEvidence(reason);
+  if (reason.includes(SUPPLY_MARKET_PENDING) || (generic && !references.length)) {
     throw new Error("Paso 2 · Presupuesto: complete el estudio de mercado con los datos de precio utilizados y la forma en que se han seleccionado o ajustado para obtener los precios del catálogo.");
   }
   const sources = references.map(source =>
@@ -190,7 +190,7 @@ function valuationBasis(record: UniversalEvidenceRecord): string {
   );
   return [
     methods.length ? `Método de valoración: ${methods.map(documentLabel).join("; ")}.` : "",
-    generic ? "" : sentence(reason || calculation),
+    generic ? "" : sentence(reason),
     ...sources,
     documents.length ? "Los documentos que acreditan la valoración se incorporan al expediente." : "",
   ].filter(Boolean).join(" ");

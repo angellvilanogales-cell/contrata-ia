@@ -13,7 +13,7 @@ function readAnswers(){var a=readJson(sessionStorage,answersKey);if(Object.keys(
 function saveAnswers(a,kind){var raw=JSON.stringify(a);sessionStorage.setItem(answersKey,raw);localStorage.setItem(answersKey,raw);document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:kind||"supply"}}));}
 function readCatalogue(){var c=readJson(sessionStorage,storageKey);if(Array.isArray(c.items)&&c.items.length)return c;c=readJson(localStorage,storageKey);if(Array.isArray(c.items)&&c.items.length){sessionStorage.setItem(storageKey,JSON.stringify(c));return c;}return {};}
 function saveCatalogue(c){var raw=JSON.stringify(c);sessionStorage.setItem(storageKey,raw);localStorage.setItem(storageKey,raw);document.dispatchEvent(new CustomEvent("contrata-ia:catalogue-saved"));document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"supply-catalogue"}}));}
-function evidenceRows(c){return (c.items||[]).map(function(item,index){var q=parseNumber(item.cantidad),p=parseNumber(item.precio);return {reference:String(item.referencia||("ART-"+String(index+1).padStart(3,"0"))),description:String(item.denominacion||""),technicalDescription:String(item.descripcion||""),unit:String(item.unidad||"unidad"),quantity:Number.isFinite(q)?q:null,unitPriceCents:Number.isFinite(p)?Math.round(p*100):null,vatPercent:Number.isFinite(parseNumber(item.iva))?parseNumber(item.iva):null,lot:String(item.lote||"Lote único"),cpv:String(item.cpv||""),material:String(item.material||""),dimensions:String(item.dimensiones||""),personalization:String(item.personalizacion||""),packaging:String(item.embalaje||""),deliveryPlace:String(item.lugarEntrega||""),deliveryDeadline:String(item.plazoEntrega||""),priceSource:String(item.fuentePrecio||""),priceSourceDate:String(item.fechaFuente||""),verification:String(item.observaciones||"")};});}
+function evidenceRows(c){var sources=new Map((c.priceReferences||[]).map(function(x){return[x.reference,x];}));return (c.items||[]).map(function(item,index){var q=parseNumber(item.cantidad),p=parseNumber(item.precio);var ref=String(item.referencia||("ART-"+String(index+1).padStart(3,"0"))),source=sources.get(ref.trim().toUpperCase())||{};return {reference:ref,description:String(item.denominacion||""),technicalDescription:String(item.descripcion||""),unit:String(item.unidad||"unidad"),quantity:Number.isFinite(q)?q:null,unitPriceCents:Number.isFinite(p)?Math.round(p*100):null,vatPercent:Number.isFinite(parseNumber(item.iva))?parseNumber(item.iva):null,lot:String(item.lote||"Lote único"),cpv:String(item.cpv||""),material:String(item.material||""),dimensions:String(item.dimensiones||""),personalization:String(item.personalizacion||""),packaging:String(item.embalaje||""),deliveryPlace:String(item.lugarEntrega||""),deliveryDeadline:String(item.plazoEntrega||""),priceSource:String(source.priceSource||item.fuentePrecio||""),priceSourceDate:String(source.priceSourceDate||item.fechaFuente||""),historicalPriceReference:source.historicalPriceReference||"",priceAdjustment:source.priceAdjustment||"",verification:String(item.observaciones||"")};});}
 async function persistCatalogueEvidence(c){var id=localStorage.getItem(caseKey)||"";if(!id||!Array.isArray(c.items)||!c.items.length)return;var root="/api/adaptive/cases/"+encodeURIComponent(id)+"/universal-evidence",response=await fetch(root,{method:"PUT",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({fieldPath:"economic.unitPrices",value:evidenceRows(c),sourceId:"ui:supply-catalogue:"+(c.sourceSha256||"manual"),note:"Catálogo estructurado importado desde "+(c.sourceFileName||c.sourceFormat||"tabla")+"; requiere revisión y validación humana antes de generar"})}),body=await response.json().catch(function(){return {};});if(!response.ok)throw new Error(body.error||"No se pudo vincular el catálogo al expediente.");c.evidenceLinked=true;saveCatalogue(c);}
 async function sha256(file){if(!crypto||!crypto.subtle)return "NO_DISPONIBLE";var digest=await crypto.subtle.digest("SHA-256",await file.arrayBuffer());return Array.from(new Uint8Array(digest)).map(function(x){return x.toString(16).padStart(2,"0");}).join("");}
 function splitLine(line){var out=[],cur="",quoted=false;for(var i=0;i<line.length;i++){var ch=line[i];if(ch==='"'){if(quoted&&line[i+1]==='"'){cur+='"';i++;}else quoted=!quoted;}else if(ch===';'&&!quoted){out.push(cur);cur="";}else cur+=ch;}out.push(cur);return out;}
@@ -37,7 +37,56 @@ async function odsContentXml(file){var d=new Uint8Array(await file.arrayBuffer()
 async function zipEntries(file){var d=new Uint8Array(await file.arrayBuffer());if(d.length<22||d[0]!==80||d[1]!==75)throw new Error("El archivo no tiene una estructura ZIP válida.");var e=-1;for(var i=d.length-22;i>=Math.max(0,d.length-65557);i--){if(u32(d,i)===0x06054b50){e=i;break;}}if(e<0)throw new Error("No se pudo localizar el índice interno de la hoja.");var count=u16(d,e+10),off=u32(d,e+16),p=off,out={};for(var n=0;n<count;n++){if(u32(d,p)!==0x02014b50)break;var method=u16(d,p+10),cs=u32(d,p+20),fn=u16(d,p+28),ex=u16(d,p+30),co=u16(d,p+32),lo=u32(d,p+42),name=new TextDecoder().decode(d.slice(p+46,p+46+fn)),lfn=u16(d,lo+26),lex=u16(d,lo+28),start=lo+30+lfn+lex,comp=d.slice(start,start+cs),raw=method===0?comp:method===8?await inflateRaw(comp):null;if(raw)out[name]=new TextDecoder("utf-8").decode(raw);p+=46+fn+ex+co;}return out;}
 function xmlText(value){return String(value||"").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'");}
 function columnNumber(reference){var letters=String(reference||"").match(/^[A-Z]+/i),n=0;if(!letters)return 0;for(var i=0;i<letters[0].length;i++)n=n*26+letters[0].toUpperCase().charCodeAt(i)-64;return n-1;}
-async function parseXlsx(file){var entries=await zipEntries(file),sheet=entries["xl/worksheets/sheet1.xml"];if(!sheet)throw new Error("El XLSX no contiene una primera hoja legible.");var shared=[];(entries["xl/sharedStrings.xml"]||"").replace(/<si\b[\s\S]*?<\/si>/g,function(si){var parts=[],m;var re=/<t\b[^>]*>([\s\S]*?)<\/t>/g;while((m=re.exec(si)))parts.push(xmlText(m[1]));shared.push(parts.join(""));return si;});var matrix=[];sheet.replace(/<row\b[\s\S]*?<\/row>/g,function(row){var values=[],m;var re=/<c\b([^>]*)>([\s\S]*?)<\/c>/g;while((m=re.exec(row))){var attrs=m[1],body=m[2],ref=/\br="([^"]+)"/.exec(attrs),type=/\bt="([^"]+)"/.exec(attrs),value=/<v>([\s\S]*?)<\/v>/.exec(body),inline=/<is\b[\s\S]*?<t\b[^>]*>([\s\S]*?)<\/t>[\s\S]*?<\/is>/.exec(body),raw=inline?xmlText(inline[1]):value?xmlText(value[1]):"";if(type&&type[1]==="s")raw=shared[Number(raw)]||"";values[columnNumber(ref&&ref[1])]=raw;}if(values.some(function(x){return String(x||"").trim();}))matrix.push(values);return row;});return fromMatrix(matrix,"XLSX");}
+function localXlsxTags(xml){return xml.replace(/<(\/?)[\w.-]+:(?=[\w.-]+[\s/>])/g,"<$1");}
+function xlsxSharedStrings(entries){var shared=[];localXlsxTags(entries["xl/sharedStrings.xml"]||"").replace(/<si\b[\s\S]*?<\/si>/g,function(si){var parts=[],m;var re=/<t\b[^>]*>([\s\S]*?)<\/t>/g;while((m=re.exec(si)))parts.push(xmlText(m[1]));shared.push(parts.join(""));return si;});return shared;}
+function xlsxMatrix(sheet,shared){var matrix=[];localXlsxTags(sheet).replace(/<row\b[\s\S]*?<\/row>/g,function(row){var values=[],m;var re=/<c\b([^>]*)>([\s\S]*?)<\/c>/g;while((m=re.exec(row))){var attrs=m[1],body=m[2],ref=/\br="([^"]+)"/.exec(attrs),type=/\bt="([^"]+)"/.exec(attrs),value=/<v>([\s\S]*?)<\/v>/.exec(body),inline=/<is\b[\s\S]*?<t\b[^>]*>([\s\S]*?)<\/t>[\s\S]*?<\/is>/.exec(body),raw=inline?xmlText(inline[1]):value?xmlText(value[1]):"";if(type&&type[1]==="s")raw=shared[Number(raw)]||"";values[columnNumber(ref&&ref[1])]=raw;}if(values.some(function(x){return String(x||"").trim();}))matrix.push(values);return row;});return matrix;}
+function xlsxPriceReferences(entries,shared){
+ var sheetId="",target="",workbook=entries["xl/workbook.xml"]||"",relations=entries["xl/_rels/workbook.xml.rels"]||"";
+ localXlsxTags(workbook).replace(/<sheet\s[^>]*>/g,function(node){
+  if(norm(xmlText((/\bname="([^"]*)"/.exec(node)||[])[1]))==="referencias de precio")sheetId=(/\br:id="([^"]*)"/.exec(node)||[])[1]||"";
+  return node;
+ });
+ if(!sheetId)return [];
+ localXlsxTags(relations).replace(/<Relationship\s[^>]*>/g,function(node){
+  if((/\bId="([^"]*)"/.exec(node)||[])[1]===sheetId)target=(/\bTarget="([^"]*)"/.exec(node)||[])[1]||"";
+  return node;
+ });
+ var key=target.startsWith("/")?target.slice(1):"xl/"+target;
+ if(!entries[key])return [];
+ var matrix=xlsxMatrix(entries[key],shared),headers=(matrix.shift()||[]).map(norm);
+ var column=function(pattern){return headers.findIndex(function(h){return pattern.test(h);});};
+ var reference=column(/^referencia$/),history=column(/precio historico/),market=column(/referencia de mercado|fuente del precio/),date=column(/fecha.*fuente/),adjustment=column(/criterio|ajuste/);
+ if(reference<0||(history<0&&market<0))return [];
+ var byId=new Map();
+ matrix.forEach(function(row){
+  var ref=String(row[reference]||"").trim().toUpperCase();
+  if(!ref)return;
+  if(byId.has(ref))throw new Error("Referencia de precio duplicada: "+ref+".");
+  byId.set(ref,{reference:ref,historicalPriceReference:row[history]||"",priceSource:row[market]||"",priceSourceDate:row[date]||"",priceAdjustment:row[adjustment]||""});
+ });
+ return Array.from(byId.values());
+}
+async function parseXlsx(file){
+ var entries=await zipEntries(file),sheet=entries["xl/worksheets/sheet1.xml"];
+ if(!sheet)throw new Error("El XLSX no contiene una primera hoja legible.");
+ var shared=xlsxSharedStrings(entries),result=fromMatrix(xlsxMatrix(sheet,shared),"XLSX");
+ result.priceReferences=xlsxPriceReferences(entries,shared);
+ return result;
+}
+document.addEventListener("change",async function(event){
+ var input=event.target;
+ if(!input||input.id!=="lb103MarketFile"||!input.files||!input.files[0])return;
+ var status=document.getElementById("lb103MarketStatus"),file=input.files[0],activeCase=localStorage.getItem(caseKey);
+ input.disabled=true;
+ status.textContent="Leyendo las referencias de precio…";
+ try{
+  var entries=await zipEntries(file),references=xlsxPriceReferences(entries,xlsxSharedStrings(entries));
+  if(!input.isConnected||localStorage.getItem(caseKey)!==activeCase)return;
+  if(!references.length)throw new Error("El Excel debe incluir la hoja «Referencias de precio», con la referencia del artículo y los precios comparados.");
+  input.dispatchEvent(new CustomEvent("contrata-ia:market-references",{bubbles:true,detail:references}));
+ }catch(error){status.textContent=error.message;}
+ finally{input.disabled=false;input.value="";}
+});
 function cellText(cell){var ps=cell.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:text:1.0","p"),out=[];for(var i=0;i<ps.length;i++)out.push(ps[i].textContent||"");return out.join(" ").trim();}
 function parseOdsXml(xml){var doc=new DOMParser().parseFromString(xml,"application/xml");if(doc.getElementsByTagName("parsererror").length)throw new Error("No se pudo interpretar el contenido XML del ODS.");var ns="urn:oasis:names:tc:opendocument:xmlns:table:1.0",rows=doc.getElementsByTagNameNS(ns,"table-row"),matrix=[];for(var r=0;r<rows.length;r++){var cells=rows[r].getElementsByTagNameNS(ns,"table-cell"),vals=[];for(var c=0;c<cells.length;c++){var rep=Number(cells[c].getAttributeNS(ns,"number-columns-repeated")||"1"),txt=cellText(cells[c]);for(var k=0;k<Math.min(rep,80);k++)vals.push(txt);}while(vals.length&&vals[vals.length-1]==="")vals.pop();if(vals.some(function(x){return x!=="";}))matrix.push(vals);}return fromMatrix(matrix,"ODS");}
 async function parseFile(file){var name=String(file.name||"").toLocaleLowerCase("es-ES");if(name.endsWith(".xlsx"))return parseXlsx(file);if(name.endsWith(".ods"))return parseOdsXml(await odsContentXml(file));if(name.endsWith(".csv")||file.type==="text/csv"||!file.type)return parseCsv(await file.text());throw new Error("Formato no admitido. Utilice XLSX, ODS o CSV.");}
