@@ -110,6 +110,19 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(context.contentIssue("lots.noDivisionJustification", "Motivo del expediente ya acreditado.")).toBeUndefined();
   });
 
+  it("prepara la ficha del auricular con los idiomas aportados y una prueba de recepción", () => {
+    const script = LB103_AUTHORITATIVE_GENERATION_SCRIPT.replace('document.addEventListener("DOMContentLoaded"', 'globalThis.catalogueDraft=catalogueRowProposal;globalThis.catalogueRow=function(item){return rowHtml(tableColumns["economic.unitPrices"],item);};document.addEventListener("DOMContentLoaded"');
+    const context: any = {document: {addEventListener: () => {}}};
+    vm.runInNewContext(script, context);
+    const row = {reference:"ART-012", description:"Auricular traductor electrónico", technicalDescription:"Auricular electrónico para traducción de voz.", verification:"al menos inglés, portugués, español.", quantity:200, unitPriceCents:2500};
+    const proposed = context.catalogueDraft(row);
+    expect(proposed.technicalDescription).toContain("inglés, portugués y español");
+    expect(proposed.verification).toContain("prueba funcional");
+    expect(context.catalogueRow(row)).toContain(proposed.technicalDescription);
+    expect(context.catalogueDraft({...row, verification:""}).technicalDescription).toBe(row.technicalDescription);
+    expect(context.catalogueDraft({...row, verification:"Verificar la función de traducción mediante una demostración."}).verification).toBe("Verificar la función de traducción mediante una demostración.");
+  });
+
   it("abre la recuperación documental aunque la combinación de modelos siga pendiente",()=>{
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).not.toContain("!result.packageReady){panel.innerHTML=\"\"");
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("Completar datos para los documentos");
