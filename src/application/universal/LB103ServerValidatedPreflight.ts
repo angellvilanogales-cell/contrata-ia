@@ -223,7 +223,7 @@ export function evaluateLB103ServerValidatedPreflight(caseValue: AdaptiveStoredC
     .flatMap(item => item.blockers.map(blocker => `${item.documentType}: ${blocker}`));
   blockers.push(...documentBlockers);
 
-  const completion = snapshot?.contractType === "SUPPLY" ? evaluateLB103DocumentCompletion({caseId: caseValue.caseId, fields: evidence, updatedAt: caseValue.updatedAt}) : undefined;
+  const completion = snapshot?.contractType === "SUPPLY" ? evaluateLB103DocumentCompletion({caseId: caseValue.caseId, fields: evidence, updatedAt: caseValue.updatedAt}, caseValue.supplyCatalogue) : undefined;
   const snapshotReady = Boolean(snapshot);
   const packageReady = snapshotReady && documents.every(item => item.status === "GENERAL_EDITABLE_SELECTED");
   // LB103DocumentCompletion comprueba campos físicos propios del vertical Supply.

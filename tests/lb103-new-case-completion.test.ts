@@ -61,6 +61,15 @@ describe("LB103 nuevo expediente y selección física", () => {
       const priceDecision = (fields: typeof completionRecord.fields) =>
         evaluateLB103DocumentCompletion({...completionRecord,fields}).fields.find(field=>field.fieldPath===methodPath);
       expect(priceDecision(fieldsWithGenericStudy)).toMatchObject({ready:false});
+      const restoredStudy = evaluateLB103ServerValidatedPreflight({
+        ...restored, universalEvidence:fieldsWithGenericStudy,
+        supplyCatalogue:{
+          items:[{referencia:catalogue[0]!.reference,denominacion:catalogue[0]!.description}],
+          priceReferences:[{reference:catalogue[0]!.reference,priceSource:"Tarifa histórica: 5 €/ud"}],
+        },
+      }).completion?.fields.find(field=>field.fieldPath===methodPath);
+      expect(restoredStudy).toMatchObject({ready:false, proposedText:expect.stringContaining("Tarifa histórica: 5 €/ud")});
+      expect(restoredStudy?.proposedText).not.toContain(SUPPLY_MARKET_PENDING);
       const attachedStudy = {
         ...completionRecord.fields[methodPath]!,
         value:[{id:"study",fileName:"Estudio económico.pdf",sha256:"a".repeat(64),size:30}],
@@ -172,7 +181,9 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(draft).toContain("2,50");
     expect(draft).toContain("Catálogo X: 2–3 €/pack");
     expect(draft).not.toContain(SUPPLY_MARKET_PENDING);
-    expect(draftSupplyMarketNarrative(catalogue, [{reference:"ART-011", priceSource:"Catálogo X: sin precio"}])).toContain(SUPPLY_MARKET_PENDING);
+    const missingStudy = draftSupplyMarketNarrative(catalogue, [{reference:"ART-011", priceSource:"Catálogo X: sin precio"}]);
+    expect(missingStudy).toContain(SUPPLY_MARKET_PENDING);
+    expect(missingStudy).not.toContain("Precio propuesto");
     const partial = draftSupplyMarketNarrative([...catalogue, {reference:"ART-005",description:"Mochila",unit:"ud",unitPriceCents:2000}],
       [{reference:"ART-011", priceSource:"Catálogo X: 2–3 €/pack"}]);
     expect(partial).toContain("importe para 1 de los 2 artículos");

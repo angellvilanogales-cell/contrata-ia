@@ -1,4 +1,4 @@
-import { draftSupplyMarketNarrative, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
+import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
 import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
@@ -45,7 +45,7 @@ export function catalogueContentHelp(value: unknown): string | undefined {
 }
 
 /** Completion is distinct from compatible template selection. No missing decision is inferred. */
-export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord) {
+export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord, savedCatalogue?: unknown) {
   const journey = evaluateSupplyUserJourney(record);
   const divided = record.fields["lots.divisionIntoLots"]?.value === true;
   const paths = [...new Set([
@@ -72,8 +72,10 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord)
       if (!semanticReady) {
         const catalogue = record.fields["economic.unitPrices"];
         marketCatalogue = Array.isArray(catalogue?.value) ? catalogue.value.filter(row => row?.reference && row?.description && row?.unit && Number.isSafeInteger(row?.unitPriceCents)) : [];
-        proposedText = needsSupplyMarketEvidence(reason) ? draftSupplyMarketNarrative(marketCatalogue) : reason;
-        contentHelp = "El estudio económico es la base de la justificación. Si quedó guardado en un Excel anterior, recupere sus datos aquí para revisar la propuesta.";
+        proposedText = needsSupplyMarketEvidence(reason) ? draftSupplyMarketNarrative(marketCatalogue, savedCataloguePriceReferences(savedCatalogue, marketCatalogue)) : reason;
+        contentHelp = proposedText.includes(SUPPLY_MARKET_PENDING)
+          ? "El expediente conserva los importes del catálogo. Seleccione el Excel original del estudio para incorporar sus referencias a la justificación y continuar."
+          : "Se han recuperado los datos de comparación guardados en el expediente. Revise la propuesta y valide la justificación.";
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
