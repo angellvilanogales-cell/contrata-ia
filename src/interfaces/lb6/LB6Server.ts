@@ -1,3 +1,5 @@
+import { confirmSupplyNeedsModification } from "../../application/intake/lb115/SupplyNeedsModificationRecovery";
+import { declareUniversalUiEvidence, validateUniversalUiEvidence } from "../../application/intake/lb53/UniversalUiEvidenceDraft";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { LB6_QUESTIONS } from "../../application/intake/lb6/IntakeEngine";
@@ -128,6 +130,20 @@ export function createLB6Server(): http.Server {
         if (request.method === "GET" && parts.length === 4) { requireRole(request, "VIEWER"); sendJson(response, 200, adaptiveCases.get(caseId)); return; }
         if (request.method === "PUT" && parts.length === 4) { requireRole(request, "OPERATOR"); const body = await readJson(request); const value = adaptiveCases.save(caseId, adaptiveAnswers(body.answers), body.supplyCatalogue); await persistAdaptiveCase(value); sendJson(response, 200, value); return; }
         if (request.method === "GET" && parts[4] === "lb103-preflight" && parts.length === 5) { requireRole(request, "VIEWER"); sendJson(response, 200, evaluateLB103ServerValidatedPreflight(adaptiveCases.get(caseId))); return; }
+        if (request.method === "POST" && parts[4] === "lb103-da33-modification" && parts.length === 5) {
+          const actor = requireRole(request, "REVIEWER");
+          const body = await readJson(request);
+          const current = adaptiveCases.get(caseId);
+          const changes = confirmSupplyNeedsModification({caseId, updatedAt:current.updatedAt, fields:current.universalEvidence??{}}, body.percent, body.seal);
+          const evidence = { ...current.universalEvidence };
+          for (const [fieldPath, value] of Object.entries(changes)) {
+            const field = declareUniversalUiEvidence({fieldPath,value,sourceId:"ui:lb103:da33-modification",note:"Cláusula y efecto económico de la modificación confirmados conjuntamente."},actor.id);
+            evidence[fieldPath] = validateUniversalUiEvidence(field,actor.id);
+          }
+          await persistAdaptiveCase(adaptiveCases.save(caseId,current.answers,undefined,evidence));
+          sendJson(response,200,{caseId});
+          return;
+        }
         if (request.method === "GET" && parts[4] === "universal-evidence" && parts.length === 5) { requireRole(request, "VIEWER"); sendJson(response, 200, { caseId, evidence: universalEvidenceCases.list(caseId) }); return; }
         if (request.method === "PUT" && parts[4] === "universal-evidence" && parts.length === 5) { const actor = requireRole(request, "OPERATOR"); const body = await readJson(request); const mutation: UniversalUiDraftMutation = { fieldPath: String(body.fieldPath ?? ""), value: body.value, ...(body.sourceId ? { sourceId: String(body.sourceId) } : {}), ...(body.note ? { note: String(body.note) } : {}) }; const result = universalEvidenceCases.declare(caseId, mutation, actor.id); await persistAdaptiveCase(adaptiveCases.get(caseId)); sendJson(response, 200, result); return; }
         if (request.method === "POST" && parts[4] === "universal-evidence" && parts[5] === "validate" && parts.length === 6) { const actor = requireRole(request, "REVIEWER"); const body = await readJson(request); const result = universalEvidenceCases.validate(caseId, String(body.fieldPath ?? ""), actor.id); await persistAdaptiveCase(adaptiveCases.get(caseId)); sendJson(response, 200, result); return; }

@@ -139,6 +139,29 @@ var editingCatalogue=editingCatalogueCase===result.snapshot.caseId&&completion?.
 panel.toggleAttribute("data-catalogue-edit",Boolean(editingCatalogue));
 if(editingCatalogue){panel.style.display="";pending=[editingCatalogue];}
 if(pending&&pending.length){var f=Object.assign({},pending[0],{value:proposedValue(pending[0])});
+if(f.modificationProposal&&f.status!=="SOURCE_CONFLICT"){
+ var proposal=f.modificationProposal;
+ panel.innerHTML='<section class="card"><h2>Modificación por mayores necesidades</h2><p>'+esc(f.contentIssue)+'</p><p><strong>Base sin IVA:</strong> '+esc(amount(proposal.base))+' €.</p><label>Porcentaje máximo propuesto (%) <input id="lb103Da33Percent" type="number" min="1" max="20" step="1" value="'+esc(proposal.percent)+'"></label><p class="muted">El porcentaje es editable. Compruebe que el límite cubre la previsión de necesidades adicionales.</p><ul>'+proposal.limits.map(function(rule){return '<li>'+esc(rule)+'.</li>';}).join("")+'</ul><p>'+esc(proposal.procedure)+'</p><p id="lb103Da33Amounts" class="info" role="status"></p>'+legalCard(f)+'<button id="lb103Da33Confirm" type="button">Validar la modificación y el valor estimado</button><p id="lb103GenerationStatus" role="status"></p></section>';
+ var percent=document.getElementById("lb103Da33Percent"), confirm=document.getElementById("lb103Da33Confirm"), totals=document.getElementById("lb103Da33Amounts"), status=document.getElementById("lb103GenerationStatus");
+ function updateTotals(){
+  var pct=Number(percent.value), reserve=Math.round(proposal.base*pct/100), estimated=proposal.previousEstimated-proposal.previousAmount+reserve;
+  var valid=percent.validity.valid&&pct>0&&reserve>0, exceeds=proposal.limit!==null&&estimated>=proposal.limit;
+  confirm.disabled=!valid||exceeds;
+  totals.textContent=!valid?"Indique un porcentaje válido, superior a 0 y de hasta el 20 %.":"Importe máximo de la modificación sin IVA: "+amount(reserve)+" €. Valor estimado sin IVA: "+amount(proposal.previousEstimated)+" € → "+amount(estimated)+" €."+(exceeds?" El nuevo importe exige revisar el procedimiento abreviado o reducir el porcentaje.":"");
+  totals.className=exceeds?"warning":"info";
+ }
+ percent.addEventListener("input",updateTotals);
+ confirm.onclick=async function(){
+  confirm.disabled=true;
+  status.textContent="Guardando la modificación y el valor estimado…";
+  try{
+   await json("/api/adaptive/cases/"+encodeURIComponent(result.snapshot.caseId)+"/lb103-da33-modification",{method:"POST",body:JSON.stringify({percent:Number(percent.value),seal:proposal.seal})});
+   await refresh(true);
+  }catch(error){status.className="warning";status.textContent=error.message;updateTotals();}
+ };
+ updateTotals();
+ return;
+}
 if(f.awardCriteriaReviewRequired){
  panel.innerHTML='<div class="card"><h2>Revisión de los criterios de adjudicación</h2><p class="warning">'+esc(f.contentIssue)+'</p><button id="lb103OpenAwardProposal" type="button">Abrir propuesta de criterios</button><p id="lb103GenerationStatus" role="status"></p>'+legalCard(f)+'</div>';
  document.getElementById("lb103OpenAwardProposal").onclick=function(){

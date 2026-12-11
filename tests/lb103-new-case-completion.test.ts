@@ -1,3 +1,4 @@
+import { confirmSupplyNeedsModification } from "../src/application/intake/lb115/SupplyNeedsModificationRecovery";
 import { draftSupplyMarketNarrative, supplyMarketNarrative, withSupplyMarketNarrative, SUPPLY_MARKET_PENDING } from "../src/application/intake/lb108/SupplyMarketEvidence";
 import fs from "node:fs";
 import os from "node:os";
@@ -59,6 +60,22 @@ describe("LB103 nuevo expediente y selección física", () => {
       for (const fieldPath of ["criteria.awardCriteria", "execution.plannedModificationRegime", "execution.performanceMonitoringRegime"]) {
         expect(needsBased.fields.find(field=>field.fieldPath===fieldPath)).toMatchObject({ready:false, contentIssue:expect.any(String)});
       }
+      const modificationField=needsBased.fields.find(field=>field.fieldPath==="execution.plannedModificationRegime");
+      expect(modificationField?.modificationProposal).toMatchObject({base:100000,previousEstimated:100000,percent:10});
+      const modificationRecord={...completionRecord,fields:{
+        ...completionRecord.fields,
+        "economic.needsBasedContractDa33": {...completionRecord.fields["economic.needsBasedContractDa33"]!,value:true},
+      }};
+      const seal=modificationField?.modificationProposal?.seal;
+      const changes=confirmSupplyNeedsModification(modificationRecord,10,seal);
+      expect(changes).toMatchObject({
+        modificationPercent:10,
+        "economic.modificationAmountExVatCents":10000,
+        "economic.legalEstimatedValueCents":110000,
+        "execution.plannedModificationRegime":{needsDa33:{applicable:true,maximumPercent:10}},
+      });
+      expect(()=>confirmSupplyNeedsModification(modificationRecord,21,seal)).toThrow(/entre el 1 % y el 20 %/);
+      expect(()=>confirmSupplyNeedsModification(modificationRecord,10,"obsoleto")).toThrow(/han cambiado/);
       expect(needsBased.fields.find(field=>field.fieldPath==="criteria.awardCriteria")).toMatchObject({awardCriteriaReviewRequired:true});
       expect(needsBased.fields.find(field=>field.fieldPath==="criteria.abnormallyLowTenderParameters")).toMatchObject({awardCriteriaReviewRequired:true});
       const reviewedAward = evaluateLB103DocumentCompletion({...completionRecord,fields:{

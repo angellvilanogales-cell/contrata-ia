@@ -1,3 +1,4 @@
+import { supplyNeedsModificationProposal } from "../intake/lb115/SupplyNeedsModificationRecovery";
 import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
 import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
@@ -130,11 +131,24 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       awardCriteriaReviewRequired = true;
       contentHelp = "Revise los parámetros de ofertas anormalmente bajas para la oferta en su conjunto. Abra la propuesta de adjudicación para validarlos con los criterios.";
     }
-    if (needsBasedSupply && fieldPath === "execution.plannedModificationRegime" &&
-        typeof field?.value === "object" && field.value !== null &&
-        (field.value as { needsDa33?: { applicable?: boolean; maximumPercent?: number } }).needsDa33?.applicable !== true) {
+    const modification = fieldPath === "execution.plannedModificationRegime" && needsBasedSupply
+      ? field?.value as { needsDa33?: { applicable?: boolean; maximumPercent?: number } } | string | undefined
+      : undefined;
+    let modificationProposal: ReturnType<typeof supplyNeedsModificationProposal>;
+    const modificationBase = record.fields["baseTenderBudgetCents"]?.value;
+    const modificationAmount = record.fields["economic.modificationAmountExVatCents"]?.value;
+    const modificationPercent = typeof modification === "object" ? modification?.needsDa33?.maximumPercent : undefined;
+    const modificationMismatch = typeof modification === "object" &&
+      typeof modificationBase === "number" && typeof modificationAmount === "number" && typeof modificationPercent === "number" &&
+      Math.round(modificationBase * modificationPercent / 100) !== modificationAmount;
+
+    if (fieldPath === "execution.plannedModificationRegime" && needsBasedSupply && typeof modification !== "string" &&
+        (modification?.needsDa33?.applicable !== true || !(Number(modification.needsDa33.maximumPercent) > 0) || modificationMismatch)) {
       semanticReady = false;
-      contentHelp = "Revise en el paso 5 la modificación prevista para las necesidades que superen la estimación inicial o revise la modalidad de suministro en el paso 2.";
+      modificationProposal = supplyNeedsModificationProposal(record);
+      contentHelp = modificationProposal
+        ? "El suministro por necesidades requiere prever cómo se tramitarán los incrementos de unidades. Revise la propuesta y su efecto en el valor estimado."
+        : "Revise en Condiciones contractuales la modificación por mayores necesidades o compruebe en Presupuesto la modalidad y los importes validados.";
     }
     if (fieldPath === "execution.performanceMonitoringRegime" && needsBasedSupply &&
         /(?:una|en) [úu]nica entrega|entrega [úu]nica/i.test(String(field?.value ?? ""))) {
@@ -150,7 +164,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
     return { fieldPath, label: marketCatalogue ? "Justificación del precio a partir de las referencias de mercado" : definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
-      contentIssue: contentHelp, awardCriteriaReviewRequired,
+      contentIssue: contentHelp, awardCriteriaReviewRequired, modificationProposal,
       proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows] : undefined,
