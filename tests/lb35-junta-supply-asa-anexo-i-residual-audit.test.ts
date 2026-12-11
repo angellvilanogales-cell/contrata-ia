@@ -6,6 +6,12 @@ import {
 } from "../src/application/intake/lb35/JuntaSupplyAsaAnexoIResidualAudit";
 
 describe("LB35 - auditoría residual posterior al render real del Anexo I", () => {
+  it("comprueba la modalidad y la periodicidad del pago en la generación guiada", () => {
+    const unresolved = "Pago Único /Pagos parciales: _______\nEn caso de pagos parciales, periodicidad: _______";
+    expect(auditJdaSupplyAsaAnexoIText(unresolved, true).blockers).toHaveLength(2);
+    const resolved = "Pago Único /Pagos parciales: Pago único\nEn caso de pagos parciales, periodicidad: No procede";
+    expect(auditJdaSupplyAsaAnexoIText(resolved, true).ready).toBe(true);
+  });
   it("bloquea decisiones del órgano de contratación que siguen como Sí/No o placeholder", () => {
     const result = auditJdaSupplyAsaAnexoIText(`
 ANEXO I
