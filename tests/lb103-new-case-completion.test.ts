@@ -61,6 +61,21 @@ describe("LB103 nuevo expediente y selección física", () => {
       }
       expect(needsBased.fields.find(field=>field.fieldPath==="criteria.awardCriteria")).toMatchObject({awardCriteriaReviewRequired:true});
       expect(needsBased.fields.find(field=>field.fieldPath==="criteria.abnormallyLowTenderParameters")).toMatchObject({awardCriteriaReviewRequired:true});
+      const reviewedAward = evaluateLB103DocumentCompletion({...completionRecord,fields:{
+        ...completionRecord.fields,
+        "economic.needsBasedContractDa33": {...completionRecord.fields["economic.needsBasedContractDa33"]!,value:true},
+        "execution.plannedModificationRegime": {...completionRecord.fields["execution.plannedModificationRegime"]!,value:{
+          ...NEW_SUPPLY_VALUES["execution.plannedModificationRegime"] as object,
+          needsDa33:{applicable:true,maximumPercent:10,limits:["Solo unidades adicionales de las referencias incluidas."]},
+        }},
+        "criteria.awardCriteria": {...completionRecord.fields["criteria.awardCriteria"]!,value:[
+          {nombre:"Precio",ponderacion:90,evaluableMedianteFormula:true,formulaOrMethod:"P = 90 × menor importe admisible / importe de la oferta."},
+          {nombre:"Reducción del plazo de entrega por pedido",ponderacion:10,evaluableMedianteFormula:true,formulaOrMethod:"P = 10 × mínimo (reducción ofertada, 20) / 20."},
+        ]},
+        "criteria.abnormallyLowTenderParameters": {...completionRecord.fields["criteria.awardCriteria"]!,value:"Baja respecto a la media superior al 20 % y al menos 8 puntos en el criterio de plazo."},
+      }});
+      expect(reviewedAward.blockers).toEqual([]);
+      expect(reviewedAward.ready).toBe(true);
       const methodPath = "economic.estimatedValueCalculationMethod";
       const documentPath = "economic.valuationDocuments";
       const sufficiencyPath = "economic.valuationEvidenceSufficient";
