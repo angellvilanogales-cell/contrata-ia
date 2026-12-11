@@ -132,6 +132,19 @@ const euOtherLimits: UniversalTemplateValueFormatter = (value, fieldKey) => {
     : `<text:p text:style-name="P203"><text:span text:style-name="Fuente_20_de_20_párrafo_20_predeter."><text:span text:style-name="T1915">-<text:tab/></text:span></text:span><text:span text:style-name="Fuente_20_de_20_párrafo_20_predeter."><text:span text:style-name="T1314">${xmlEscape(line)}</text:span></text:span></text:p>`).join("");
 };
 
+const singleCostCriterion: UniversalTemplateValueFormatter = (value, fieldKey) => {
+  if (!Array.isArray(value) || value.length <= 1) {
+    return JDA_SUPPLY_ASA_LB34_RENDERER_CONFIGURATION.formattersBySlotId!["pcap.anexoI.7.criterios"]!(value, fieldKey);
+  }
+  if (value.some(row => typeof row?.nombre !== "string" || !row.nombre.trim() ||
+    !Number.isInteger(row.ponderacion) || row.ponderacion <= 0 ||
+    row.evaluableMedianteFormula !== true || typeof row.formulaOrMethod !== "string" || !row.formulaOrMethod.trim()) ||
+    value.reduce((sum, row) => sum + row.ponderacion, 0) !== 100) {
+    throw new Error(`${fieldKey}: los criterios deben sumar 100 puntos y disponer de una fórmula validada para el procedimiento abreviado.`);
+  }
+  return "No";
+};
+
 export const JDA_SUPPLY_ASA_LB95_RENDERER_CONFIGURATION: UniversalOdtRendererConfiguration = {
   bindingsByTemplateId: {
     ...JDA_SUPPLY_ASA_LB34_RENDERER_CONFIGURATION.bindingsByTemplateId,
@@ -139,6 +152,7 @@ export const JDA_SUPPLY_ASA_LB95_RENDERER_CONFIGURATION: UniversalOdtRendererCon
   },
   formattersBySlotId: {
     ...JDA_SUPPLY_ASA_LB34_RENDERER_CONFIGURATION.formattersBySlotId,
+    "pcap.anexoI.7.criterios": singleCostCriterion,
     "pcap.anexoI.14.estabilidad.porcentaje": stabilityPercent,
     "pcap.anexoI.14.da33.causa": da33Cause,
     "pcap.anexoI.14.da33.limites": da33Limits,

@@ -23,6 +23,14 @@ describe("LB111 · criterios de adjudicación",()=>{
     expect(()=>evaluateAwardCriteria({...base,criteria:[{...price,evaluation:"JUDGMENT"}]})).toThrow(/solo admite criterios.*fórmulas/);
     expect(()=>evaluateAwardCriteria({...base,intellectualService:true})).toThrow(/51 puntos de calidad/);
   });
+  it("exige pluralidad para el suministro por necesidades aunque el catálogo esté definido",()=>{
+    expect(()=>evaluateAwardCriteria({...base,needsBasedSupply:true})).toThrow(/145.3.f/);
+    const delivery={...price,name:"Reducción del plazo de entrega",kind:"QUALITY" as const,weight:10};
+    const proposed={...base,needsBasedSupply:true,criteria:[{...price,weight:90},delivery]};
+    expect(()=>evaluateAwardCriteria(proposed)).toThrow(/únicamente|solo pueden/);
+    const reviewed=evaluateAwardCriteria({...proposed,abnormalityRegime:"CUSTOM_OBJECTIVE_PARAMETERS",abnormalityParameters:"Se consideran conjuntamente el precio y la reducción ofertada."});
+    expect(reviewed.normalizedCriteria.map(row=>row.ponderacion)).toEqual([90,10]);
+  });
   it("valida pluralidad, parámetros propios de anormalidad y desempate específico",()=>{
     const r=evaluateAwardCriteria({...base,procedure:"ABIERTO_SIMPLIFICADO",technicallyImprovableOrComplex:true,criteria:[{...price,weight:75},{name:"Calidad técnica",weight:25,kind:"QUALITY",evaluation:"JUDGMENT",formulaOrMethod:"Valoración por subcriterios descritos",objectLinkReason:"Afecta a la calidad de ejecución"}],singleCriterionMotivation:undefined,abnormalityRegime:"CUSTOM_OBJECTIVE_PARAMETERS",abnormalityParameters:"Umbral conjunto definido matemáticamente en el PCAP.",tieBreakRegime:"SPECIFIC_OBJECT_LINKED",tieBreakCriteria:"Medida social vinculada al personal adscrito."});
     expect(r.formulaWeight).toBe(75);expect(r.judgmentWeight).toBe(25);

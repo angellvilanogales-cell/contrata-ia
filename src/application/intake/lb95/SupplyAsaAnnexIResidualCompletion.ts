@@ -249,9 +249,21 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
     if(!p)throw new Error("No se localiza el epígrafe 7.A del Anexo I para incorporar las fórmulas validadas.");
     const opening=p.xml.slice(0,p.xml.indexOf(">")+1);
     const details=criteria.map(row=>`${opening}${xmlEscape(normalizeSupplyDocumentaryText(`${row.nombre} (${row.ponderacion} puntos). ${row.formulaOrMethod}`))}</text:p>`).join("");
-    const following=paragraphs.filter(item=>item.start>=p.end).slice(0,2);
-    const end=following.filter(item=>/^[23]\.\s*_{3,}$/.test(visible(item.xml).trim())).at(-1)?.end??p.end;
-    annex=annex.slice(0,p.start)+details+annex.slice(end);
+    const abnormalityHeading=paragraphs.find(item=>item.start>=p.end&&/^7\.B\.\s*PARÁMETROS OBJETIVOS/iu.test(visible(item.xml).trim()));
+    const end=abnormalityHeading?.start??p.end;
+    let remaining=annex.slice(p.end,end);
+    const placeholders=paragraphs.filter(item=>item.start>=p.end&&item.end<=end&&/^[23]\.\s*_{3,}$/.test(visible(item.xml).trim()));
+    for (const placeholder of placeholders.reverse()) {
+      remaining=remaining.slice(0,placeholder.start-p.end)+remaining.slice(placeholder.end-p.end);
+    }
+    annex=annex.slice(0,p.start)+details+remaining+annex.slice(end);
+  }
+  const abnormality=value("criteria.abnormallyLowTenderParameters");
+  if(typeof abnormality==="string"&&abnormality.trim()){
+    annex=replaceParagraph(annex,/^7\.B\.\s*PARÁMETROS OBJETIVOS/iu,xml=>{
+      const text=xmlEscape(normalizeSupplyDocumentaryText(abnormality));
+      return xml.replace(/_{3,}(?![\s\S]*_{3,})/,()=>text);
+    });
   }
   content=cover+annex+content.slice(b);
   const rows=value("economic.unitPrices"), regime=value("economic.priceDeterminationRegime");
@@ -268,6 +280,12 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
       rows.map((item,index)=>row([`${item.reference??item.referencia??index+1} · ${normalizeSupplyDocumentaryText(String(item.description??item.denominacion??""))}`,`${item.quantity??item.cantidad??""} ${item.unit??item.unidad??"ud."}`,"________","________"])).join("")+"</table:table>";
   });
   section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>`${xml.slice(0,xml.indexOf(">")+1)}La persona licitadora se compromete a realizar el suministro conforme al PCAP y al PPT. El importe de cada línea resulta de multiplicar la cantidad de licitación por el precio unitario ofertado. Importe total ofertado sin IVA: _______________________ euros (_______ €).</text:p>`);
+  if(Array.isArray(criteria)&&criteria.some(row=>row.nombre==="Reducción del plazo de entrega por pedido")){
+    section=replaceParagraph(section,/^La persona licitadora se compromete a realizar el suministro/i,xml=>{
+      const opening=xml.slice(0,xml.indexOf(">")+1);
+      return xml+opening+"Reducción ofertada del plazo máximo de entrega por pedido (indique un porcentaje entero o 0 si no ofrece mejora): _______ %.</text:p>";
+    });
+  }
   return content.slice(0,offer)+section+content.slice(next);
 }
 

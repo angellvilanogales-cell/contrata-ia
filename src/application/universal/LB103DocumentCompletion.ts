@@ -55,6 +55,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     "administrative.pcapAnnexIResidualDecisions",
     "execution.performanceMonitoringRegime",
     "economic.unitPrices",
+    ...(needsBasedSupply ? ["criteria.abnormallyLowTenderParameters"] : []),
   ])].filter(path => path !== "lots.noDivisionJustification" || !divided);
   const fields = paths.map(fieldPath => {
     const definition = LB103_DOCUMENT_FIELDS.find(item => item.fieldPath === fieldPath);
@@ -62,6 +63,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     let semanticReady = true;
     let contentHelp: string | undefined;
     let proposedText: string | undefined;
+    let awardCriteriaReviewRequired = false;
     const fundingEu = record.fields["economic.fundingSource"]?.value === "EU_FUNDS";
     const additionalAnnexRows = fieldPath === "administrative.pcapAnnexIResidualDecisions" ? [...supplyAsaPaymentFormDecisions, ...(fundingEu ? supplyAsaFundingFormDecisions : [])] : [];
     let marketCatalogue: Parameters<typeof draftSupplyMarketNarrative>[0] | undefined;
@@ -117,9 +119,16 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       contentHelp = "Recupere o indique la fórmula o método de cada criterio. Debe figurar en el Anexo I del PCAP.";
     }
     if (needsBasedSupply && fieldPath === "criteria.awardCriteria" && Array.isArray(field?.value) &&
-        field.value.length === 1 && /precio|coste/i.test(String(field.value[0]?.nombre ?? ""))) {
+        field.value.length === 1) {
       semanticReady = false;
-      contentHelp = "El suministro por necesidades prevé una modificación. Revise en el paso 3 los criterios de adjudicación: el precio o coste no puede ser el único criterio.";
+      awardCriteriaReviewRequired = true;
+      contentHelp = "Este suministro por necesidades prevé una modificación y requiere varios criterios de adjudicación. Abra la propuesta para revisar los criterios, sus fórmulas y los parámetros de ofertas anormalmente bajas.";
+    }
+    if (needsBasedSupply && fieldPath === "criteria.abnormallyLowTenderParameters" &&
+        (typeof field?.value !== "string" || !field.value.trim() || /art[íi]culo 85 RGLCAP/i.test(field.value))) {
+      semanticReady = false;
+      awardCriteriaReviewRequired = true;
+      contentHelp = "Revise los parámetros de ofertas anormalmente bajas para la oferta en su conjunto. Abra la propuesta de adjudicación para validarlos con los criterios.";
     }
     if (needsBasedSupply && fieldPath === "execution.plannedModificationRegime" &&
         typeof field?.value === "object" && field.value !== null &&
@@ -141,7 +150,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
     return { fieldPath, label: marketCatalogue ? "Justificación del precio a partir de las referencias de mercado" : definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
-      contentIssue: contentHelp,
+      contentIssue: contentHelp, awardCriteriaReviewRequired,
       proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows] : undefined,

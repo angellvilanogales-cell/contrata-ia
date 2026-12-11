@@ -9,6 +9,7 @@ export interface AwardCriteriaInput {
   annexIvService?: boolean;
   laborIntensiveOrSpecialService: boolean;
   technicallyImprovableOrComplex: boolean;
+  needsBasedSupply?: boolean;
   criteria: readonly AwardCriterionInput[];
   singleCriterionMotivation?: string;
   abnormalityRegime: "RGLCAP_ART85_PRICE_ONLY" | "CUSTOM_OBJECTIVE_PARAMETERS";
@@ -69,6 +70,9 @@ export function evaluateAwardCriteria(input:AwardCriteriaInput):AwardCriteriaRes
   if((input.annexIvService||input.intellectualService)&&qualityWeight<51)throw new Error(`Los servicios del anexo IV y las prestaciones intelectuales requieren al menos 51 puntos de calidad (art. 145.4 LCSP); actualmente hay ${qualityWeight}. La calidad también puede medirse por fórmulas.`);
   if(costCount===0)throw new Error("Debe existir al menos un criterio relacionado con el precio o los costes.");
   const pluralityRequired=input.annexIvService||input.intellectualService||input.laborIntensiveOrSpecialService||input.technicallyImprovableOrComplex;
+  if(input.contractType==="SUPPLY"&&input.needsBasedSupply&&normalized.length===1){
+    throw new Error("El suministro por necesidades requiere más de un criterio de adjudicación (artículo 145.3.f LCSP).");
+  }
   if(pluralityRequired&&normalized.length===1)throw new Error("Las características declaradas obligan a utilizar más de un criterio de adjudicación.");
   if(input.procedure==="ABIERTO_SIMPLIFICADO_ABREVIADO"&&judgmentWeight>0)throw new Error("El abierto simplificado abreviado solo admite criterios evaluables mediante fórmulas.");
   const maxJudgment=input.intellectualService?45:25;

@@ -59,6 +59,8 @@ describe("LB103 nuevo expediente y selección física", () => {
       for (const fieldPath of ["criteria.awardCriteria", "execution.plannedModificationRegime", "execution.performanceMonitoringRegime"]) {
         expect(needsBased.fields.find(field=>field.fieldPath===fieldPath)).toMatchObject({ready:false, contentIssue:expect.any(String)});
       }
+      expect(needsBased.fields.find(field=>field.fieldPath==="criteria.awardCriteria")).toMatchObject({awardCriteriaReviewRequired:true});
+      expect(needsBased.fields.find(field=>field.fieldPath==="criteria.abnormallyLowTenderParameters")).toMatchObject({awardCriteriaReviewRequired:true});
       const methodPath = "economic.estimatedValueCalculationMethod";
       const documentPath = "economic.valuationDocuments";
       const sufficiencyPath = "economic.valuationEvidenceSufficient";
@@ -113,6 +115,23 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(result.ready).toBe(false);
     expect(result).toMatchObject({synthetic:true,countsAsHumanAcceptance:false,productionReady:false});
     expect(result.blockers.join(" ")).toContain("no disponible");
+  });
+
+  it("abre la revisión de adjudicación sin volver a guardar el criterio incompatible",()=>{
+    const script=LB103_AUTHORITATIVE_GENERATION_SCRIPT.replace('document.addEventListener("DOMContentLoaded"','globalThis.show=render;document.addEventListener("DOMContentLoaded"');
+    const panel={innerHTML:"",toggleAttribute:vi.fn()};
+    const button={onclick:()=>{}};
+    const dispatchEvent=vi.fn((event:{detail:{opened:boolean}})=>{event.detail.opened=true;});
+    const context:any={
+      CustomEvent:class {constructor(public type:string,public options:{detail:unknown}){} get detail(){return this.options.detail;}},
+      document:{querySelector:()=>({}),getElementById:(id:string)=>id==="lb103OpenAwardProposal"?button:panel,addEventListener:()=>{},dispatchEvent},
+    };
+    vm.runInNewContext(script,context);
+    context.show({snapshotReady:true,snapshot:{caseId:"EXP-1"},documentarySelection:{},completion:{fields:[{fieldPath:"criteria.awardCriteria",awardCriteriaReviewRequired:true,contentIssue:"Se requieren varios criterios.",ready:false}]}});
+    expect(panel.innerHTML).toContain("Abrir propuesta de criterios");
+    expect(panel.innerHTML).not.toContain("lb103SaveDocument");
+    button.onclick();
+    expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({type:"contrata-ia:review-supply-award",detail:{caseId:"EXP-1",opened:true}}));
   });
 
   it("el script documental es JavaScript ejecutable y conserva importes españoles sin redondeos",()=>{
