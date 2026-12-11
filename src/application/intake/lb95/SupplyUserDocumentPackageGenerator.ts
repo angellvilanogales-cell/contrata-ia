@@ -21,12 +21,23 @@ function denseTableCells(bytes:Uint8Array,pcap=false):string[]{const characterLi
 function catalogueReferences(record:UniversalEvidenceRecord):string[]{const rows=record.fields["economic.unitPrices"]?.value;if(!Array.isArray(rows))return[];return rows.map((item,index)=>item&&typeof item==="object"&&!Array.isArray(item)?String((item as Record<string,unknown>).reference??(item as Record<string,unknown>).referencia??`ART-${String(index+1).padStart(3,"0")}`):"").filter(Boolean);}
 function catalogueDescriptions(record:UniversalEvidenceRecord):string[]{const rows=record.fields["economic.unitPrices"]?.value;if(!Array.isArray(rows))return[];return rows.map(item=>item&&typeof item==="object"&&!Array.isArray(item)?String((item as Record<string,unknown>).description??(item as Record<string,unknown>).denominacion??"").trim():"").filter(Boolean);}
 function normalized(value:unknown):string{return String(value??"").replace(/\s+/g," ").trim();}
-function euro(cents:unknown):string{if(typeof cents!=="number"||!Number.isSafeInteger(cents))return"";return new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);}
+function euroPattern(cents: unknown): string {
+ if (typeof cents !== "number" || !Number.isSafeInteger(cents)) return "";
+ const formatted=new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:"always"}).format(cents/100);
+ return formatted.replaceAll(".",String.raw`\.?`);
+}
 function crossAudit(record:UniversalEvidenceRecord,pcap:Uint8Array,memory:Uint8Array,ppt:Uint8Array,templateId:string):string[]{
  const blockers:string[]=[];const texts={PCAP:textOf(pcap),MEMORIA:textOf(memory),PPT:textOf(ppt)};const object=normalized(normalizeSupplyDocumentaryText(String(record.fields.object?.value??""))),cpv=normalized(record.fields.cpvMain?.value);
  if(!object)blockers.push("Auditoría cruzada: falta objeto validado.");else for(const [kind,text] of Object.entries(texts))if(!text.includes(object))blockers.push(`${kind}: el objeto validado no aparece materializado.`);
  if(cpv){if(!texts.PCAP.includes(cpv))blockers.push("PCAP: el CPV validado no aparece materializado.");if(!texts.MEMORIA.includes(cpv))blockers.push("MEMORIA: el CPV validado no aparece materializado.");}
- for(const [path,label] of [["baseTenderBudgetCents","PBL"],["economic.legalEstimatedValueCents","VE"]] as const){const formatted=euro(record.fields[path]?.value);if(!formatted){blockers.push(`Auditoría cruzada: falta ${label} numérico validado.`);continue;}if(!texts.PCAP.includes(formatted))blockers.push(`PCAP: no contiene ${label} ${formatted}.`);if(!texts.MEMORIA.includes(formatted))blockers.push(`MEMORIA: no contiene ${label} ${formatted}.`);}
+ for (const [path,label] of [["baseTenderBudgetCents","PBL"],["economic.legalEstimatedValueCents","VE"]] as const) {
+  const pattern=euroPattern(record.fields[path]?.value);
+  if (!pattern) {blockers.push(`Auditoría cruzada: falta ${label} numérico validado.`);continue;}
+  const monetaryAmount=new RegExp(String.raw`(?<![\d.])${pattern}(?!\d)`);
+  for (const kind of ["PCAP","MEMORIA"] as const) {
+   if (!monetaryAmount.test(texts[kind])) blockers.push(`${kind}: no contiene el importe validado del ${label}.`);
+  }
+ }
  const funding=String(record.fields["economic.fundingSource"]?.value??"");const expectedEu=funding==="EU_FUNDS";if(templateId.includes("EU_FUNDS")!==expectedEu)blockers.push("PCAP: el modelo oficial no coincide con la financiación validada.");
   for(const [kind,text] of Object.entries(texts)){for(const marker of ["Modo ejemplo","se presupone aportada","provisionalmente","debe comprobar y validar","sin convertir este plazo legal en una fecha de pago inventada","decisiones jurídicas validadas en el expediente","Servicio erues","mercahdaising","por la cantidad de por la cantidad de"]){if(text.toLocaleLowerCase("es-ES").includes(marker.toLocaleLowerCase("es-ES")))blockers.push(`${kind}: contiene lenguaje interno, provisional o una errata no admisible: «${marker}».`);}}
  for(const token of ["AUTOFINANCED","EU_FUNDS","QUOTES_OR_CATALOGUES","ORDINARY_GLOBAL_PRICE","ABIERTO_SIMPLIFICADO_ABREVIADO"]){if(texts.MEMORIA.includes(token)||texts.PPT.includes(token))blockers.push(`Auditoría documental: el código interno ${token} debe transformarse a una denominación en español.`);}
@@ -36,12 +47,11 @@ function crossAudit(record:UniversalEvidenceRecord,pcap:Uint8Array,memory:Uint8A
  for(const marker of pptGeneric)if(marker&&texts.PPT.toLocaleLowerCase("es-ES").includes(marker.toLocaleLowerCase("es-ES")))blockers.push(`PPT: contiene una prescripción genérica insuficiente: «${marker}».`);
  try{const residual=auditJdaSupplyAsaRenderedOdt(pcap, true);for(const finding of residual.blockers)blockers.push(`PCAP: ${finding}`);}catch(error){blockers.push(`PCAP: no ha podido auditarse materialmente el Anexo I (${error instanceof Error?error.message:String(error)}).`);}
   for(const marker of ["TÍTULO DEL CONTRATO: _______","EXPEDIENTE: _______","LOCALIDAD: _______"])if(texts.PCAP.includes(marker))blockers.push(`PCAP: permanece sin cumplimentar un dato del órgano de contratación: «${marker}».`);
- const base=euro(record.fields.baseTenderBudgetCents?.value);
- const total=euro(record.fields["economic.initialPblVatIncludedCents"]?.value);
+ const base=euroPattern(record.fields.baseTenderBudgetCents?.value);
+ const total=euroPattern(record.fields["economic.initialPblVatIncludedCents"]?.value);
  if(base&&total&&base!==total){
-  const amount=base.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-  const amountWithVat=new RegExp(String.raw`(?<![\d.])${amount}\s*(?:(?:€|euros?)\s*)?\(?\s*IVA incluido\b|\bIVA incluido\s*\)?\s*:\s*${amount}(?![\d.,])`,"i");
-  if(amountWithVat.test(texts.PCAP))blockers.push(`PCAP: el importe ${base} corresponde al PBL sin IVA y no puede identificarse como IVA incluido.`);
+  const amountWithVat=new RegExp(String.raw`(?<![\d.])${base}\s*(?:(?:€|euros?)\s*)?\(?\s*IVA incluido\b|\bIVA incluido\s*\)?\s*:\s*${base}(?![\d.,])`,"i");
+  if(amountWithVat.test(texts.PCAP))blockers.push(`PCAP: el PBL sin IVA figura identificado como un importe con IVA incluido.`);
  }
  for(const [kind,bytes] of [["PCAP",pcap],["MEMORIA",memory],["PPT",ppt]] as const){const dense=denseTableCells(bytes,kind==="PCAP");if(dense.length)blockers.push(`${kind}: contiene ${dense.length} celdas con texto excesivamente denso; el catálogo debe distribuirse en filas y columnas legibles.`);}
  const references=catalogueReferences(record);if(references.length>1){for(const reference of references){if(!texts.MEMORIA.includes(normalizeSupplyDocumentaryText(reference)))blockers.push(`MEMORIA: falta la referencia tabular ${reference}.`);if(!texts.PPT.includes(reference))blockers.push(`PPT: falta la referencia tabular ${reference}.`);}}
