@@ -52,7 +52,7 @@ export async function renderServiceGeneralEditableTemplate(input: {
     if (occurrences !== 1) throw new Error(`El slot ${slot} aparece ${occurrences} veces en ${input.kind}; se exige una única ancla física.`);
     const value = values.get(slot) ?? "";
     if (!value.trim()) throw new Error(`El slot obligatorio ${slot} no puede materializarse vacío.`);
-    content = content.replace(token, xmlEscape(value));
+    content = content.replace(token, () => xmlEscape(value));
     applied.push(slot);
   }
   if (/\{\{[A-Za-z0-9.]+\}\}/.test(content)) throw new Error(`El render ${input.kind} deja slots Service pendientes.`);
