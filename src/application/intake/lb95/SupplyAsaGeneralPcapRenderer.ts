@@ -1,3 +1,6 @@
+import { JDA_SUPPLY_ASA_2026 } from "../../../domain/documentModel/JdaSupplyAsaOctober2026Model";
+import { readOdtZip } from "../lb23/OdtPackageCodec";
+import { bindOctober2026Pcap } from "./JdaSupplyAsaOctober2026";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
 import { createHash } from "node:crypto";
 import type { UniversalSupplyAsaPlannedModificationDecision } from "../../../domain/expediente/UniversalExpedienteDomains";
@@ -194,14 +197,19 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
         sourceFieldKey: slot.fieldKey };
     });
     const funding = String(validated(input.record, "economic.fundingSource"));
-    const asset = funding === "EU_FUNDS" ? {
-      ...JDA_SUPPLY_ASA_LB34_EDITABLE_ASSET,
-      templateId: EU_FUNDS_TEMPLATE_ID,
-      sourceId: "jda:cccp:pcap:supply:asa:eu-funds:2025-12-17:odt",
-      contentHash: "sha256:0b6ec38663e874ef54e2182951cee48cf18a6d5945e0405930b513c4d52969f7",
-      styleFingerprint: "sha256:8a85db38c2f7a067003527b5e8b7da3987b8b6038dab9dcc450206445032b5f0",
-    } : JDA_SUPPLY_ASA_LB34_EDITABLE_ASSET;
-    const renderer = new UniversalOdtProductionRenderer(input.templateStore, JDA_SUPPLY_ASA_LB95_RENDERER_CONFIGURATION);
+    const model=funding==="EU_FUNDS"?JDA_SUPPLY_ASA_2026.EU_FUNDS:funding==="AUTOFINANCED"?JDA_SUPPLY_ASA_2026.AUTOFINANCED:undefined;
+    if(!model)throw new Error("Confirme la financiación antes de seleccionar el modelo oficial de suministro.");
+    const source=await input.templateStore.get(model.templateId);
+    if(!source || createHash("sha256").update(source.bytes).digest("hex")!==model.sha256)throw new Error("El ODT oficial de octubre de 2026 no está disponible con la huella registrada.");
+    const part=readOdtZip(source.bytes).find(x=>x.name==="content.xml");
+    if(!part)throw new Error("El ODT oficial no contiene content.xml.");
+    const old = funding==="EU_FUNDS"?euBindings:JDA_SUPPLY_ASA_LB34_PHYSICAL_BINDINGS;
+    const available={...JDA_SUPPLY_ASA_LB95_RENDERER_CONFIGURATION.formattersBySlotId, ...(funding==="EU_FUNDS"?JDA_SUPPLY_ASA_LB95_RENDERER_CONFIGURATION.formattersByTemplateId?.[EU_FUNDS_TEMPLATE_ID]:{})};
+    const october=bindOctober2026Pcap(Buffer.from(part.bytes).toString("utf8"),old,available);
+    const asset={...JDA_SUPPLY_ASA_LB34_EDITABLE_ASSET,templateId:model.templateId,sourceId:model.sourceId,contentHash:`sha256:${model.sha256}`,styleFingerprint:model.styleFingerprint};
+    const renderer=new UniversalOdtProductionRenderer({async get(id){return id===model.templateId?source:null;}},{
+      bindingsByTemplateId:{[model.templateId]:october.bindings},formattersBySlotId:{...available,...october.bySlot},
+    });
     const rendered = await renderer.render({ asset, values });
     const locations=validated(input.record,"technical.executionLocations");
     if(!Array.isArray(locations)||!locations.length||typeof locations[0]!=="string"||!locations[0].trim())throw new Error("technical.executionLocations: falta una localidad o lugar concreto para el encabezado del Anexo I.");
@@ -217,7 +225,7 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
       ...(warranty?.humanValidated && warranty.status === "HUMAN_VALIDATED" && typeof warranty.value === "string" && warranty.value.trim()
         ? { warrantyTerm: warranty.value.trim() } : {}),
       ...(budget?.humanValidated && budget.status === "HUMAN_VALIDATED" && typeof budget.value === "number" && Number.isSafeInteger(budget.value)
-        ? { totalAmount: new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(budget.value / 100) } : {}),
+        ? { totalAmount: new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping:"always" }).format(budget.value / 100) } : {}),
     };
     const completed = completeSupplyAsaAnnexIResidualFields(rendered.bytes, annex, {
       title:normalizeSupplyDocumentaryText(String(validated(input.record,"object"))),caseId:input.record.caseId,locality:normalizeSupplyDocumentaryText(locations[0].trim()),

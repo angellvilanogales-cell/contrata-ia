@@ -168,7 +168,7 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
     try {
       security.applySecurityHeaders(response);
       if (request.method === "GET" && url.pathname === "/api/lb103/new-case-selftest") {
-        const store = createHttpPersistedTemplateAssetStoreFromEnv();
+        const store = createHttpPersistedUniversalTemplateAssetStoreFromEnv();
         if (!store) { sendJson(response, 503, {ready:false, synthetic:true, productionReady:false, blockers:["Persistencia de plantillas no configurada."]}); return; }
         const result = await runLB103NewCaseSelfTest(store);
         sendJson(response, result.ready ? 200 : 503, result);
@@ -263,7 +263,7 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
       }
       if (request.method === "POST" && url.pathname === "/api/lb119/data-protection-security") { security.require(security.authenticate(request), "VIEWER"); const body=await readJson(request); sendJson(response,200,evaluateDataProtectionSecurity(body as unknown as DataProtectionSecurityInput)); return; }
       if (request.method === "GET" && url.pathname === "/api/lb105/normalized-synthetic-package") {
-        const store = createHttpPersistedTemplateAssetStoreFromEnv();
+        const store = createHttpPersistedUniversalTemplateAssetStoreFromEnv();
         if (!store) { sendJson(response, 503, {ready:false, synthetic:true, productionReady:false, blockers:["Persistencia de plantillas no configurada."]}); return; }
         const result = await runLB103NewCaseSelfTest(store, { includePackageBytes: true });
         const packageBytes = "packageBytes" in result ? result.packageBytes : undefined;
@@ -386,6 +386,7 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         const result = await generateLB103AuthoritativeSupplyPackage({caseValue,presentedSeals:{snapshotSha256:body.snapshotSha256??"",documentarySelectionSha256:body.documentarySelectionSha256??""},templateStore});
         if (!result.ready || !result.package) { sendJson(response,409,{error:"El consentimiento D20 ha sido bloqueado.",blockers:result.blockers,productionReady:false}); return; }
         const preview=createLB120DocumentPreview(result.preflight,result.package);
+        if(preview.finalizationBlockers.length){sendJson(response,409,{error:"La aceptación final no está habilitada.",blockers:preview.finalizationBlockers,productionReady:false});return;}
         sendJson(response,200,{record:createLB120FinalConsent(preview,body,actor.id),humanValidationRequired:true,productionReady:false}); return;
       }
 

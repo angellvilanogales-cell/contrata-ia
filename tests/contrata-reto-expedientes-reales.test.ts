@@ -5,13 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readOdtZip } from "../src/application/intake/lb23/OdtPackageCodec";
-import { LB94_SUPPLY_GENERAL_RUNTIME_ASSETS } from "../src/application/intake/lb94/HttpPersistedTemplateAssetStore";
+import { LB103_SUPPLY_CURRENT_RUNTIME_ASSETS } from "../src/application/intake/lb94/HttpPersistedTemplateAssetStore";
 import { generateStrictServicePilotPackage } from "../src/application/intake/lb102/StrictServicePilotPackageGenerator";
 import { UniversalEvidenceCaseService } from "../src/application/intake/lb53/UniversalEvidenceCaseService";
 import { type EvidenceField } from "../src/domain/expediente/EvidenceField";
 import { AdaptiveCaseStore } from "../src/infrastructure/operations/lb7/AdaptiveCaseStore";
 import { createLB103AuthoritativeServer } from "../src/interfaces/lb103/LB103AuthoritativeServer";
-import { FIRM, MIXED, NEEDS, NEEDS_NO_MOD, NEEDS_SYNC, SERVICE_OPEN, SOFTWARE, strictCleaningVariant } from "./fixtures/contrata-reto-real-variants";
+import { FIRM, MIXED, NEEDS, NEEDS_EU, NEEDS_NO_MOD, NEEDS_SYNC, SERVICE_OPEN, SOFTWARE, strictCleaningVariant } from "./fixtures/contrata-reto-real-variants";
 import { SERVICE_STRICT_ASSETS } from "./fixtures/lb102-service-strict-assets";
 
 const assets = process.env.CONTRATA_RETO_ASSETS;
@@ -58,8 +58,8 @@ beforeAll(async()=>{
   vi.stubEnv("CONTRATA_IA_AUTH_REQUIRED","0");
   if(assets) {
     const payloads=new Map<string,object>();
-    for(const d of LB94_SUPPLY_GENERAL_RUNTIME_ASSETS) {
-      const file=d.kind==="PCAP"?(d.templateId.includes("EU_FUNDS")?"pcap-eu-old.odt":"pcap-self-old.odt"):
+    for(const d of LB103_SUPPLY_CURRENT_RUNTIME_ASSETS) {
+      const file=d.kind==="PCAP"?(d.templateId.includes("EU_FUNDS")?"pcap-eu.odt":"pcap-self.odt"):
         d.templateId.includes("LB105-SUPPLY-CANONICAL")?d.kind+".odt":null;
       if(!file) continue;
       const bytes=readFileSync(path.join(assets,file));
@@ -115,6 +115,21 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     expect(result.blockers.join(" ")).toMatch(reason);
   });
 
+  it("no permite cerrar una DA 33.ª con la modalidad técnica de cantidades firmes",async()=>{
+    const test=putTestCase(NEEDS.id,NEEDS.values);
+    const control=await (await request(test.caseId,"lb103-preflight")).json();
+    stats[NEEDS.id]={generationReady:control.generationReady,blockers:control.completion?.blockers};
+    expect(control.generationReady).toBe(false);
+    expect(control.completion.fields.find((f:{fieldPath:string})=>f.fieldPath==="technical.supplyVariant")).toMatchObject({ready:false});
+  });
+
+  it("avisa de un pago ambiguo antes de intentar renderizar el PCAP",async()=>{
+    const test=putTestCase("pago-pendiente",{...FIRM.values,"execution.paymentRegime":"Se procederá al abono tras las verificaciones."});
+    const control=await (await request(test.caseId,"lb103-preflight")).json();
+    expect(control.generationReady).toBe(false);
+    expect(control.completion.fields.find((f:{fieldPath:string})=>f.fieldPath==="execution.paymentRegime")).toMatchObject({ready:false});
+  });
+
   it("mide si se puede tramitar suministro por necesidades sin modificación prevista",async()=>{
     const test=putTestCase(NEEDS_NO_MOD.id,NEEDS_NO_MOD.values);
     const result=await (await request(test.caseId,"lb103-preflight")).json();
@@ -139,19 +154,8 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     expect(documents.some(d=>d.text.includes("control de vectores trimestral"))).toBe(true);
   });
 
-  it.skipIf(!assets).each([FIRM,NEEDS,NEEDS_SYNC])("materializa y comprueba la variante física $id",async c=>{
+  it.skipIf(!assets).each([FIRM,NEEDS_SYNC, NEEDS_EU])("materializa y comprueba la variante física $id",async c=>{
     const test=putTestCase(c.id,c.values);
-    const raw=await (await request(test.caseId,"lb103-preflight")).json();
-    expect(raw.generationReady).toBe(true);
-    const rawPreview=await request(test.caseId,"lb120-preview",{snapshotSha256:raw.snapshot.sha256,documentarySelectionSha256:raw.documentarySelection.sha256});
-    const rawError=await rawPreview.json();
-    stats[c.id]={initialPreflightReady:raw.generationReady,initialPreviewStatus:rawPreview.status,initialBlockers:rawError.blockers};
-    expect(rawPreview.status).toBe(409);
-    expect(rawError.blockers.join(" ")).toMatch(/modalidad de pago y su descripción/);
-    const evidence = new UniversalEvidenceCaseService(store);
-    const fieldPath="execution.paymentRegime";
-    evidence.declare(test.caseId,{fieldPath,value:"Pagos parciales: "+String(c.values[fieldPath]),sourceId:"REGIMEN_NORMALIZADO_PRUEBA"},"OPERADOR_SIMULADO");
-    evidence.validate(test.caseId,fieldPath,"OPERADOR_SIMULADO");
     const pre=await (await request(test.caseId,"lb103-preflight")).json();
     stats[c.id]={...stats[c.id] as object,preflight:pre};
     expect(pre.generationReady,JSON.stringify(pre.completion?.fields.filter((f:{ready:boolean})=>!f.ready))).toBe(true);
@@ -201,17 +205,15 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
         pptText.includes("Suministro ordinario con cantidades determinadas y precio global"),
     };
     stats[c.id]={
-      initialPreflightReady:raw.generationReady,initialPreviewStatus:rawPreview.status,initialBlockers:rawError.blockers,
       budget:{net:c.net,vat:c.tax,gross:c.gross,ve:c.values["economic.legalEstimatedValueCents"]},previewStatus:200,reviewStatus:200,
       finalStatus:200,sameBytes:bytes.equals(finalBytes),sha256:hash(bytes),documentChecks,originalResidue,editorialChecks,
     };
     expect(report.documents).toHaveLength(3);
+    expect(preview.documents.find((d:{kind:string})=>d.kind==="PCAP").provenance).toContain("2026-10-16");
     expect(report.documents.every(d=>d.text.includes(c.title))).toBe(true);
     expect(hash(bytes)).toBe(preview.packageSha256);
     expect(finalBytes.equals(bytes)).toBe(true);
-    if(c.id===FIRM.id) expect(editorialChecks).toMatchObject({annexIItemRows:false,annexVItemRows:false,annexVTitleFilled:false,annexVWorksResidue:true,annexVDuplicateText:true});
-    if(c.id===NEEDS.id) expect(editorialChecks).toMatchObject({annexVItemRows:true,contradictorySupplyMode:true});
-    if(c.id===NEEDS_SYNC.id) expect(editorialChecks).toMatchObject({annexVItemRows:true,contradictorySupplyMode:false});
+    expect(editorialChecks).toEqual({annexIItemRows:true,annexVItemRows:true,annexVTitleFilled:true,annexVWorksResidue:false,annexVDuplicateText:false,contradictorySupplyMode:false});
     for(const document of preview.documents)expect(report.documents.find(item=>item.name===document.fileName)?.sha256).toBe(document.sha256);
   },30000);
 });

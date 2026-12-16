@@ -1,4 +1,5 @@
-import { HttpPersistedTemplateAssetStore, LB94_SUPPLY_GENERAL_RUNTIME_ASSETS, type PersistedTemplateAssetDescriptor } from "../lb94/HttpPersistedTemplateAssetStore";
+import { JDA_SUPPLY_ASA_2026 } from "../../../domain/documentModel/JdaSupplyAsaOctober2026Model";
+import { HttpPersistedTemplateAssetStore, LB103_SUPPLY_CURRENT_RUNTIME_ASSETS, type PersistedTemplateAssetDescriptor } from "../lb94/HttpPersistedTemplateAssetStore";
 import type { UniversalEditableTemplateBinaryStore } from "../lb23/UniversalOdtProductionRenderer";
 import { JdaOfficialPcapRemoteFallbackStore } from "../lb102/JdaOfficialPcapRemoteFallbackStore";
 import { SERVICE_GENERAL_TEMPLATE_MANIFEST } from "./ServiceGeneralTemplateManifest";
@@ -40,16 +41,13 @@ export function createHttpPersistedUniversalTemplateAssetStoreFromEnv(): Univers
   const token = process.env.CONTRATA_IA_PERSISTENCE_TOKEN?.trim();
   if (!endpoint || !token) return null;
   const assets = [
-    ...LB94_SUPPLY_GENERAL_RUNTIME_ASSETS,
+    ...LB103_SUPPLY_CURRENT_RUNTIME_ASSETS,
     ...LB96_SERVICE_GENERAL_RUNTIME_ASSETS,
   ];
   const persisted = new HttpPersistedTemplateAssetStore(endpoint, token, assets);
-  const official = assets.find(asset => asset.templateId === JDA_SUPPLY_ASA_EU_FUNDS_PCAP_TEMPLATE_ID);
-  if (!official) throw new Error("El manifiesto runtime no contiene el PCAP oficial ASA de suministro financiado con fondos europeos.");
-  return new JdaOfficialPcapRemoteFallbackStore(
-    persisted,
-    official,
-    JDA_SUPPLY_ASA_EU_FUNDS_PCAP_SOURCE_URL,
-    "el PCAP oficial Junta de Suministro · procedimiento abierto simplificado abreviado · fondos europeos",
-  );
+  return Object.values(JDA_SUPPLY_ASA_2026).reduce<UniversalEditableTemplateBinaryStore>((store, model) => {
+    const official=assets.find(asset=>asset.templateId===model.templateId);
+    if(!official)throw new Error("Falta en el inventario el PCAP oficial Junta de octubre de 2026.");
+    return new JdaOfficialPcapRemoteFallbackStore(store,official,model.url,"el PCAP oficial Junta de suministro abreviado de octubre de 2026");
+  }, persisted);
 }

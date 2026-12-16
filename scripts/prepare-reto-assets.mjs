@@ -5,10 +5,10 @@ import path from "node:path";
 const output = process.argv[2];
 if (!output) throw new Error("Uso: node scripts/prepare-reto-assets.mjs DIRECTORIO");
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const junta = "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/";
+const junta = "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/10/";
 const filenames = {
-  "pcap-self-old.odt": ["2025_12_17_pcap_suministro_abierto_simplificado_abreviado_autofinanciada.odt", "45e1e6b16ec41d77206d3ef385c70f87c9120bb0ccce4e43d9a24d245812cadc"],
-  "pcap-eu-old.odt": ["2025_12_17_pcap_suministro_abierto_simplificado_abreviado_ffee.odt", "0b6ec38663e874ef54e2182951cee48cf18a6d5945e0405930b513c4d52969f7"],
+  "pcap-self.odt": ["2026_10_16_pcap_suministro_abierto_simplificado_abreviado_autofinanciada.odt", "8aed9c7e4c3c3e9e86a9fd4b5cd0ad9bbb574bfb6e2e1e393d756c063f96de24"],
+  "pcap-eu.odt": ["2026_10_16_pcap_suministro_abierto_simplificado_abreviado_ffee.odt", "e5d1008efe1a44a827476f6d7c92d2a7d1d670e01ac16350fbb5447e9c947db9"],
 };
 const candidateHashes = {
   MEMORIA: "66742bee04da4703832bc41d36d107035c4acd47122a35e2ccb75f0896aa01e2",

@@ -1,3 +1,4 @@
+import { JDA_SUPPLY_ASA_2026 } from "../../../domain/documentModel/JdaSupplyAsaOctober2026Model";
 import { createHash } from "node:crypto";
 import type { UniversalEditableTemplateBinarySource, UniversalEditableTemplateBinaryStore } from "../lb23/UniversalOdtProductionRenderer";
 import { SUPPLY_GENERAL_DERIVED_ASSET_MANIFEST } from "./SupplyGeneralDerivedAssetManifest";
@@ -25,6 +26,12 @@ export const LB94_SUPPLY_GENERAL_RUNTIME_ASSETS: readonly PersistedTemplateAsset
   {kind:"PCAP",templateId:"JDA-PCAP-SUPPLY-ASA-EU_FUNDS-2025-12-17",sourceId:"jda:cccp:pcap:supply:asa:eu-funds:2025-12-17:odt",sha256:"0b6ec38663e874ef54e2182951cee48cf18a6d5945e0405930b513c4d52969f7",styleFingerprint:"sha256:8a85db38c2f7a067003527b5e8b7da3987b8b6038dab9dcc450206445032b5f0",provenanceRole:"OFFICIAL_MODEL"},
   ...SUPPLY_GENERAL_DERIVED_ASSET_MANIFEST.map(item=>({kind:item.kind,templateId:item.templateId,sourceId:item.templateId,sha256:item.sha256,styleFingerprint:item.styleFingerprint,provenanceRole:item.provenanceRole})),
 ] as const;
+/** Current authoritative route; older assets remain available to historical regression packages. */
+export const LB103_SUPPLY_CURRENT_RUNTIME_ASSETS: readonly PersistedTemplateAssetDescriptor[] = [
+  ...Object.values(JDA_SUPPLY_ASA_2026).map(({templateId,sourceId,sha256,styleFingerprint})=>({kind:"PCAP" as const,templateId,sourceId,sha256,styleFingerprint,provenanceRole:"OFFICIAL_MODEL" as const})),
+  ...LB94_SUPPLY_GENERAL_RUNTIME_ASSETS.filter(asset=>asset.kind!=="PCAP"),
+];
+
 export const LB94_SUPPLY_LEGACY_DERIVED_ASSETS: readonly PersistedTemplateAssetDescriptor[] = [
   {kind:"MEMORIA",templateId:"contrata-ia:supply:memory:general:LB94-SUPPLY-GENERAL-ODT-V2",sourceId:"contrata-ia:supply:memory:general:LB94-SUPPLY-GENERAL-ODT-V2",sha256:"b032748897f02858d3cce3d3671e4185ef984e8ced68a0c2f5988c6527f7016f",styleFingerprint:"sha256:60bdf03935c18ee8c925e3184fc7bc864db873ffc7d32154098885b47e78448d",provenanceRole:"CONTRATA_IA_DERIVED_GENERAL_TEMPLATE"},
   {kind:"PPT",templateId:"contrata-ia:supply:ppt:general:LB94-SUPPLY-GENERAL-ODT-V2",sourceId:"contrata-ia:supply:ppt:general:LB94-SUPPLY-GENERAL-ODT-V2",sha256:"6c73d9671a1f8cfe816239d13ead9aaa415acca730d298a4148e770ea947feca",styleFingerprint:"sha256:1e8ec6bc5f26597714507c21d702b4f0a2c244e70f2ff0be9121166b6eb5f552",provenanceRole:"CONTRATA_IA_DERIVED_GENERAL_TEMPLATE"},

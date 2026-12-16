@@ -1,3 +1,4 @@
+import { JDA_SUPPLY_ASA_2026 } from "../../domain/documentModel/JdaSupplyAsaOctober2026Model";
 import {
   auditLb106DecisionMatrix,
   LB106_DECISION_MATRIX_VERSION,
@@ -24,7 +25,7 @@ export function evaluateLB106VirginPilotReadiness() {
     },
     documents: {
       pcap: {
-        templateId: "JDA-PCAP-SUPPLY-ASA-AUTOFINANCED-2025-12-17",
+        templateId: JDA_SUPPLY_ASA_2026.AUTOFINANCED.templateId,
         policy: "MODELO_OFICIAL_INMUTABLE_SOLO_DESTINOS_AUTORIZADOS",
       },
       memory: {

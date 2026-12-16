@@ -32,6 +32,7 @@ export interface LB120DocumentPreview {
   readonly documentarySelectionSha256: string;
   readonly packageSha256: string;
   readonly documents: readonly { kind: "PCAP" | "MEMORIA" | "PPT"; fileName: string; sha256: string; provenance: string }[];
+  readonly finalizationBlockers: readonly string[];
   readonly crossDocumentAuditReady: true;
   readonly blockers: readonly string[];
   readonly humanConsentRequired: true;
@@ -92,6 +93,9 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
     throw new Error("El expediente no está preparado para la conclusión documental.");
   }
   requireReadyPackage(pkg);
+  const pcap = pkg.manifest.documents.find(document => document.kind === "PCAP");
+  const finalizationBlockers = pcap?.provenance.startsWith("OFFICIAL_MODEL:") ? []
+    : ["El PCAP de revisión procede de una plantilla derivada. Falta integrar el modelo oficial aplicable para la aceptación final."];
   return {
     schemaVersion: "LB120-PREVIEW-1",
     caseId: preflight.snapshot.caseId,
@@ -99,6 +103,7 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
     documentarySelectionSha256: preflight.documentarySelection.sha256,
     packageSha256: pkg.sha256,
     documents: pkg.manifest.documents.map(document => ({ kind: document.kind, fileName: document.fileName, sha256: document.sha256, provenance: document.provenance })),
+    finalizationBlockers,
     crossDocumentAuditReady: true,
     blockers: [],
     humanConsentRequired: true,
@@ -107,6 +112,7 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
 }
 
 export function createLB120FinalConsent(preview: LB120DocumentPreview, input: LB120ConsentInput, reviewerId: string, consentedAt = new Date().toISOString()): LB120FinalConsentRecord {
+  if (preview.finalizationBlockers.length) throw new Error(preview.finalizationBlockers.join(" "));
   if (!reviewerId.trim()) throw new Error("El consentimiento final exige identidad nominativa.");
   if (input.snapshotSha256 !== preview.snapshotSha256 || input.documentarySelectionSha256 !== preview.documentarySelectionSha256 || input.packageSha256 !== preview.packageSha256) {
     throw new Error("Las huellas consentidas no coinciden con la vista previa reconstruida por el servidor.");
@@ -145,9 +151,9 @@ export function assertLB120ConsentRecord(value: unknown, actorId: string): asser
 }
 
 export function validateLB120FinalConsent(field: EvidenceField<unknown> | undefined, preview: LB120DocumentPreview): readonly string[] {
-  const blockers: string[] = [];
+  const blockers: string[] = [...preview.finalizationBlockers];
   if (!field || field.key !== LB120_CONSENT_FIELD || field.status !== "HUMAN_VALIDATED" || !field.humanValidated || !field.humanValidation) {
-    return ["Falta el consentimiento final D20 validado humanamente."];
+    return [...blockers, "Falta el consentimiento final D20 validado humanamente."];
   }
   const record = field.value;
   try { assertLB120ConsentRecord(record, field.humanValidation.by); }

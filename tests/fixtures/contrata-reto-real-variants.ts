@@ -32,6 +32,7 @@ function priced(id:string, title:string, rows:Row[], changes: Record<string, unk
     "economic.initialVatAmountCents":tax, "economic.initialPblVatIncludedCents":gross,
     "economic.legalEstimatedValueCents":net, "economic.unitPrices":rows,
     "economic.annualityBudgetRows":[{year:2027,amountCents:gross,vatIncluded:true,budgetApplication:"APLICACIÓN SIMULADA"}],
+    "economic.pblCostBreakdown":[{concept:"Coste directo de bienes y entrega",amountExVatCents:Math.round(net*0.85)},{concept:"Costes indirectos de gestión",amountExVatCents:net-Math.round(net*0.85)}],
     ...changes,
     "administrative.pcapAnnexIResidualDecisions": {
       ...formTest, ...((changes["administrative.pcapAnnexIResidualDecisions"] ?? {}) as object),
@@ -47,7 +48,11 @@ const ferreteriaRows:Row[] = [
 const ferreteria = {
   cpvMain:"44316400-2", need:"En la simulación se reponen consumibles de fijación para mantenimiento ordinario.",
   "technical.technicalPurpose":"Reponer existencias de fijación y disponer de piezas compatibles en el almacén de mantenimiento.",
-  "technical.technicalRequirements":"Se comprobarán la compatibilidad de tacos y tornillos, las dimensiones indicadas en la ficha y la cantidad por envase de cada referencia.",
+  "technical.technicalRequirements":"Los tacos y tornillos de FERR-01 deberán ser compatibles entre sí. Las arandelas de FERR-02 deberán ser aptas para tornillo M6. La cantidad por envase será la indicada en la tabla.",
+  "technical.verificationMethods":"Por cada referencia se cotejará el albarán con el pedido y se revisará una muestra. Se anotarán la referencia, las unidades de envase, las dimensiones comprobadas y las incidencias.",
+  "technical.accessibilityRegime":"Las etiquetas y fichas deberán identificar de forma legible las referencias, medidas y contenido por envase. No se condiciona la oferta a una marca concreta.",
+  "technical.equivalenceRegime":"Se admiten productos de características equivalentes si acreditan las prestaciones y dimensiones exigidas.",
+  "execution.contractManagerFunctions":"La unidad supervisará las entregas y dejará constancia de la conformidad o las incidencias de cada remesa.",
   "lots.noDivisionJustification":"El supuesto prevé preparar kits de reposición que requieren piezas compatibles; una referencia pendiente impide entregar los kits completos al personal de mantenimiento.",
 };
 export const FIRM = priced("ferreteria-cerrado","Suministro de consumibles de fijación para un centro de mantenimiento simulado",ferreteriaRows,{
@@ -74,6 +79,13 @@ NEEDS.values["economic.modificationAmountExVatCents"]=Math.round(NEEDS.net*0.10)
 NEEDS.values["economic.legalEstimatedValueCents"]=NEEDS.net+Number(NEEDS.values["economic.modificationAmountExVatCents"]);
 export const NEEDS_SYNC={...NEEDS,id:"ferreteria-da33-coherente",values:{
   ...NEEDS.values,"technical.supplyVariant":"CATALOGUE_NEEDS","technical.hasSuccessiveOrders":true,
+}};
+export const NEEDS_EU={...NEEDS_SYNC,id:"ferreteria-da33-cofinanciado",values:{
+  ...NEEDS_SYNC.values,"economic.fundingSource":"EU_FUNDS",
+  "administrative.pcapAnnexIResidualDecisions":{
+    ...NEEDS_SYNC.values["administrative.pcapAnnexIResidualDecisions"] as object,
+    euFundName:"FEDER 2021–2027 · supuesto de prueba",euCofinancingPercent:"60",
+  },
 }};
 export const NEEDS_NO_MOD={...NEEDS,id:"ferreteria-da33-sin-modificacion",values:{
   ...NEEDS.values,"execution.plannedModificationRegime":modifications,
