@@ -386,6 +386,7 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         const result = await generateLB103AuthoritativeSupplyPackage({caseValue,presentedSeals:{snapshotSha256:body.snapshotSha256??"",documentarySelectionSha256:body.documentarySelectionSha256??""},templateStore});
         if (!result.ready || !result.package) { sendJson(response,409,{error:"El consentimiento D20 ha sido bloqueado.",blockers:result.blockers,productionReady:false}); return; }
         const preview=createLB120DocumentPreview(result.preflight,result.package);
+        if(preview.finalizationBlockers.length){sendJson(response,409,{error:"La aceptación final no está habilitada.",blockers:preview.finalizationBlockers,productionReady:false});return;}
         sendJson(response,200,{record:createLB120FinalConsent(preview,body,actor.id),humanValidationRequired:true,productionReady:false}); return;
       }
 

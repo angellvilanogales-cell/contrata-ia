@@ -77,11 +77,17 @@ describe("LB103 · runtime HTTP autoritativo", () => {
 
       const economicScript = await fetch(`${base}/lb108-economic-starting-point.js`);
       expect(economicScript.status).toBe(200);
-      expect(await economicScript.text()).toContain("Crédito máximo disponible");
+      const economicUi = await economicScript.text();
+      expect(economicUi).toContain("Crédito máximo disponible");
+      expect(economicUi).not.toContain("applyDemoEconomicDefaults");
+      expect(() => new Function(economicUi)).not.toThrow();
 
       const procedureScript = await fetch(`${base}/lb109-procedure-processing.js`);
       expect(procedureScript.status).toBe(200);
-      expect(await procedureScript.text()).toContain("Procedimiento y tramitación");
+      const procedureUi = await procedureScript.text();
+      expect(procedureUi).toContain("Procedimiento y tramitación");
+      expect(procedureUi).toContain("Cobertura documental del aplicativo");
+      expect(() => new Function(procedureUi)).not.toThrow();
 
       const solvencyScript = await fetch(`${base}/lb110-capacity-solvency.js`);
       expect(solvencyScript.status).toBe(200);
