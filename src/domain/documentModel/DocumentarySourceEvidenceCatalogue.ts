@@ -1,3 +1,4 @@
+import { JDA_SUPPLY_ASA_2026 } from "./JdaSupplyAsaOctober2026Model";
 import { DocumentType } from "./DocumentType";
 import { TipoProcedimiento } from "../procedimiento/TipoProcedimiento";
 import { UniversalTargetContractType } from "../capabilities/UniversalContractCoverage";
@@ -55,13 +56,13 @@ export const DOCUMENTARY_SOURCE_EVIDENCE: readonly DocumentarySourceEvidence[] =
     editableBinaryVerified: true,
     generalizable: true,
     sourceTitle: "Modelo PCAP suministro abierto simplificado abreviado - presentación electrónica - autofinanciación",
-    sha256: "45e1e6b16ec41d77206d3ef385c70f87c9120bb0ccce4e43d9a24d245812cadc",
+    sha256: JDA_SUPPLY_ASA_2026.AUTOFINANCED.sha256,
     provenanceRole: "OFFICIAL_MODEL",
     officialModelClaimed: true,
     humanValidationRequired: true,
     observations: [
       "Modelo general recomendado por la Comisión Consultiva; activo general físicamente verificado.",
-      "Identidad física runtime: JDA-PCAP-SUPPLY-ASA-AUTOFINANCED-2025-12-17.",
+      "Identidad física runtime: JDA-PCAP-SUPPLY-ASA-AUTOFINANCED-2026-10-16.",
     ],
   },
   {
@@ -76,14 +77,14 @@ export const DOCUMENTARY_SOURCE_EVIDENCE: readonly DocumentarySourceEvidence[] =
     editableBinaryVerified: true,
     generalizable: true,
     sourceTitle: "Modelo PCAP suministro abierto simplificado abreviado - presentación electrónica - fondos europeos",
-    sha256: "0b6ec38663e874ef54e2182951cee48cf18a6d5945e0405930b513c4d52969f7",
+    sha256: JDA_SUPPLY_ASA_2026.EU_FUNDS.sha256,
     provenanceRole: "OFFICIAL_MODEL",
     officialModelClaimed: true,
     humanValidationRequired: true,
     observations: [
       "Modelo oficial específico para expedientes financiados con fondos europeos; activo físico verificado.",
-      "Identidad física runtime: JDA-PCAP-SUPPLY-ASA-EU_FUNDS-2025-12-17.",
-      "Binario oficial revalidado el 29/09/2026 contra la URL publicada por la Junta: ODT de suministro, procedimiento abierto simplificado abreviado y fondos europeos.",
+      "Identidad física runtime: JDA-PCAP-SUPPLY-ASA-EU_FUNDS-2026-10-16.",
+      "Binario oficial de 16/10/2026 verificado contra la URL publicada por la Junta: ODT de suministro, procedimiento abierto simplificado abreviado y fondos europeos.",
     ],
   },
   {

@@ -90,6 +90,9 @@ describe("LB103 nuevo expediente y selección física", () => {
           {nombre:"Reducción del plazo de entrega por pedido",ponderacion:10,evaluableMedianteFormula:true,formulaOrMethod:"P = 10 × mínimo (reducción ofertada, 20) / 20."},
         ]},
         "criteria.abnormallyLowTenderParameters": {...completionRecord.fields["criteria.awardCriteria"]!,value:"Baja respecto a la media superior al 20 % y al menos 8 puntos en el criterio de plazo."},
+        "technical.supplyVariant": {...completionRecord.fields["technical.supplyVariant"]!, value:"CATALOGUE_NEEDS"},
+        "technical.hasSuccessiveOrders": {...completionRecord.fields["technical.supplyVariant"]!, key:"technical.hasSuccessiveOrders", value:true},
+        "economic.priceDeterminationRegime": {...completionRecord.fields["economic.priceDeterminationRegime"]!, value:"Precios unitarios por referencia."},
       }});
       expect(reviewedAward.blockers).toEqual([]);
       expect(reviewedAward.ready).toBe(true);
@@ -138,7 +141,7 @@ describe("LB103 nuevo expediente y selección física", () => {
       expect(rejected.ready).toBe(false); expect(generator).not.toHaveBeenCalled();
       const physical = selectedLB103TemplateStore({get:async()=>({templateId:"wrong",sourceId:"wrong",bytes:Buffer.from("wrong")})},after.documentarySelection!);
       await expect(physical.get("unselected-template")).rejects.toThrow(/ajena/);
-      await expect(physical.get("JDA-PCAP-SUPPLY-ASA-AUTOFINANCED-2025-12-17")).rejects.toThrow(/no coincide/);
+      await expect(physical.get("JDA-PCAP-SUPPLY-ASA-AUTOFINANCED-2026-10-16")).rejects.toThrow(/no coincide/);
     } finally { fs.rmSync(root,{recursive:true,force:true}); }
   });
 

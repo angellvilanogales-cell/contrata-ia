@@ -107,7 +107,7 @@ describe("LB103 · snapshot servidor y preflight documental", () => {
     expect(pcap).toMatchObject({
       status: "GENERAL_EDITABLE_SELECTED",
       selectedSourceId: "JDA-SUPPLY-ASA-PCAP-GENERAL-ODT",
-      selectedSourceSha256: "45e1e6b16ec41d77206d3ef385c70f87c9120bb0ccce4e43d9a24d245812cadc",
+      selectedSourceSha256: "8aed9c7e4c3c3e9e86a9fd4b5cd0ad9bbb574bfb6e2e1e393d756c063f96de24",
       selectedProvenanceRole: "OFFICIAL_MODEL",
       officialModelClaimed: true,
     });
@@ -141,7 +141,7 @@ describe("LB103 · snapshot servidor y preflight documental", () => {
       "contrata-ia:supply:ppt:general:LB105-SUPPLY-CANONICAL-ODT-V1",
     ]);
     expect(result.documents[1]).toMatchObject({
-      selectedSourceSha256: "0b6ec38663e874ef54e2182951cee48cf18a6d5945e0405930b513c4d52969f7",
+      selectedSourceSha256: "e5d1008efe1a44a827476f6d7c92d2a7d1d670e01ac16350fbb5447e9c947db9",
       selectedProvenanceRole: "OFFICIAL_MODEL",
       officialModelClaimed: true,
     });

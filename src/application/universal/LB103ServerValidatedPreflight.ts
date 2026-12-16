@@ -4,10 +4,9 @@ import type { AdaptiveStoredCase } from "../../infrastructure/operations/lb7/Ada
 import type { EvidenceField } from "../../domain/expediente/EvidenceField";
 import { isPromotableEvidenceField } from "../../domain/expediente/EvidenceField";
 import { DocumentType } from "../../domain/documentModel/DocumentType";
-import { selectUniversalDocumentSource } from "../../domain/documentModel/UniversalDocumentSourceSelector";
 import type { DocumentaryProvenanceRole, FinancingProfile } from "../../domain/documentModel/DocumentarySourceEvidenceCatalogue";
 import { TipoProcedimiento } from "../../domain/procedimiento/TipoProcedimiento";
-import type { UniversalTargetContractType } from "../../domain/capabilities/UniversalContractCoverage";
+import { LB103_DOCUMENT_TYPES, selectLB103DocumentarySources, supportsLB103DocumentaryContractType } from "./LB103DocumentaryCoverage";
 import { UNIVERSAL_GUIDED_UI_MANIFEST, type UniversalGuidedUiDecision } from "../../interfaces/lb103/UniversalGuidedUiManifest";
 import { evaluateLB103DocumentCompletion } from "./LB103DocumentCompletion";
 
@@ -76,7 +75,6 @@ export interface LB103ServerValidatedPreflight {
   catalogueBudget?: ReturnType<typeof supplyCatalogueBudget>;
 }
 
-const VALID_CONTRACT_TYPES = new Set(["SUPPLY", "SERVICE"]);
 const VALID_FINANCING = new Set<FinancingProfile>(["AUTOFINANCED", "EU_FUNDS", "OTHER", "UNKNOWN"]);
 const VALID_PROCEDURES = new Set<string>(Object.values(TipoProcedimiento));
 
@@ -146,7 +144,7 @@ export function evaluateLB103ServerValidatedPreflight(caseValue: AdaptiveStoredC
   try {
     const contractTypeField = requireValidatedField(evidence, "contractType");
     const contractType = String(contractTypeField.value);
-    if (!VALID_CONTRACT_TYPES.has(contractType)) throw new Error(`Tipo contractual LB103 no soportado: ${contractType}.`);
+    if (!supportsLB103DocumentaryContractType(contractType)) throw new Error(`Tipo contractual LB103 no soportado: ${contractType}.`);
     const localContractType = guidedState(caseValue).contractType;
     if (localContractType && localContractType !== contractType) throw new Error("El tipo contractual validado no coincide con el estado guiado persistido.");
 
@@ -180,18 +178,9 @@ export function evaluateLB103ServerValidatedPreflight(caseValue: AdaptiveStoredC
     blockers.push(error instanceof Error ? error.message : "No se pudo construir el snapshot validado en servidor.");
   }
 
-  const documentTypes = [DocumentType.MEMORY, DocumentType.PCAP, DocumentType.PPT] as const;
+  const documentTypes = LB103_DOCUMENT_TYPES;
   const documents: LB103DocumentPreflightRow[] = snapshot
-    ? documentTypes.map(documentType => {
-        const selection = selectUniversalDocumentSource({
-          contractType: snapshot!.contractType as UniversalTargetContractType,
-          documentType,
-          procedure: snapshot!.procedure,
-          // La financiación determina el PCAP oficial. Memoria y PPT son
-          // documentos sustantivos del contrato y conservan su modelo general.
-          financing: documentType === DocumentType.PCAP ? snapshot!.financing : undefined,
-          technicalFamily: documentType === DocumentType.PCAP ? "GENERAL_ADMINISTRATIVE" : undefined,
-        });
+    ? selectLB103DocumentarySources(snapshot.contractType, snapshot.procedure, snapshot.financing).map(({ documentType, selection }) => {
         const ready = selection.status === "GENERAL_EDITABLE_SELECTED";
         return {
           documentType,

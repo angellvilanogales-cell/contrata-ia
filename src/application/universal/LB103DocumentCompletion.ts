@@ -1,3 +1,4 @@
+import { parseSupplyPaymentRegime, supplyVariantIssue } from "../intake/lb95/SupplyAsaDocumentConsistency";
 import { supplyNeedsModificationProposal } from "../intake/lb115/SupplyNeedsModificationRecovery";
 import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
 import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
@@ -55,6 +56,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     ...supplyAsaPcapRequiredFieldPaths(),
     "administrative.pcapAnnexIResidualDecisions",
     "execution.performanceMonitoringRegime",
+    "execution.paymentRegime",
     "economic.unitPrices",
     ...(needsBasedSupply ? ["criteria.abnormallyLowTenderParameters"] : []),
   ])].filter(path => path !== "lots.noDivisionJustification" || !divided);
@@ -86,6 +88,14 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
       try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu); semanticReady = !contentHelp; } catch { semanticReady = false; }
+    }
+    if (fieldPath === "execution.paymentRegime" && !parseSupplyPaymentRegime(field?.value)) {
+      semanticReady = false;
+      contentHelp = "Confirme la modalidad (pago único o abonos parciales) y describa cuándo se paga cada entrega.";
+    }
+    if (fieldPath === "technical.supplyVariant") {
+      const issue = supplyVariantIssue(record);
+      if (issue) { semanticReady = false; contentHelp = issue; }
     }
     if (fieldPath === "lots.noDivisionJustification") {
       const current = typeof field?.value === "string" ? field.value.trim() : "";

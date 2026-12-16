@@ -1,3 +1,4 @@
+import { auditSupplyAsaMaterializedCatalogue } from "./SupplyAsaAnnexIResidualCompletion";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
 import { createHash } from "node:crypto";
 import type { UniversalEditableTemplateBinaryStore } from "../lb23/UniversalOdtProductionRenderer";
@@ -45,6 +46,7 @@ function crossAudit(record:UniversalEvidenceRecord,pcap:Uint8Array,memory:Uint8A
  for(const marker of memoryGeneric)if(texts.MEMORIA.toLocaleLowerCase("es-ES").includes(marker.toLocaleLowerCase("es-ES")))blockers.push(`MEMORIA: contiene una remisión o expresión interna que debe sustituirse por la justificación material: «${marker}».`);
  const pptGeneric=["Ejecutar "+object+", conforme al alcance","conforme al expediente validado","formarán parte de las obligaciones de ejecución"];
  for(const marker of pptGeneric)if(marker&&texts.PPT.toLocaleLowerCase("es-ES").includes(marker.toLocaleLowerCase("es-ES")))blockers.push(`PPT: contiene una prescripción genérica insuficiente: «${marker}».`);
+ try{blockers.push(...auditSupplyAsaMaterializedCatalogue(pcap,record));}catch(error){blockers.push(error instanceof Error?error.message:String(error));}
  try{const residual=auditJdaSupplyAsaRenderedOdt(pcap, true);for(const finding of residual.blockers)blockers.push(`PCAP: ${finding}`);}catch(error){blockers.push(`PCAP: no ha podido auditarse materialmente el Anexo I (${error instanceof Error?error.message:String(error)}).`);}
   for(const marker of ["TÍTULO DEL CONTRATO: _______","EXPEDIENTE: _______","LOCALIDAD: _______"])if(texts.PCAP.includes(marker))blockers.push(`PCAP: permanece sin cumplimentar un dato del órgano de contratación: «${marker}».`);
  const base=euroPattern(record.fields.baseTenderBudgetCents?.value);

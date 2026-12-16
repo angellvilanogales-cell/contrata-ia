@@ -1,3 +1,4 @@
+import { parseSupplyPaymentRegime } from "./SupplyAsaDocumentConsistency";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
 import { createHash } from "node:crypto";
@@ -142,7 +143,7 @@ function completeAuthorityHeader(content:string,identity:SupplyAsaAnnexIIdentity
 
 function completeRepeatedAuthorityIdentity(content:string,identity:SupplyAsaAnnexIIdentity){
   const replacements:{pattern:RegExp;value:string;label:string}[]=[
-    {pattern:/^TÍTULO DEL CONTRATO\s*:\s*_{3,}/i,value:identity.title,label:"Título del contrato"},
+    {pattern:/^T[IÍ]TULO(?: DEL CONTRATO)?\s*:\s*_{3,}/i,value:identity.title,label:"Título del contrato"},
     {pattern:/^EXPEDIENTE\s*:\s*_{3,}/i,value:identity.caseId,label:"Expediente"},
     {pattern:/^LOCALIDAD\s*:\s*_{3,}/i,value:identity.locality,label:"Localidad"},
   ];
@@ -165,10 +166,10 @@ const paymentFields = [
 ] as const;
 
 function completePayment(section: string, regime: string): string {
-  const match = /^(Pago único|Pago sucesivo|Pagos parciales)\s*:\s*(.+)$/is.exec(regime.trim());
-  if (!match) throw new Error("Paso 5 · Ejecución: valide la modalidad de pago y su descripción antes de preparar el PCAP.");
-  const single = /^Pago único$/i.test(match[1]!);
-  const values = [single ? "Pago único" : "Pagos parciales", single ? "No procede" : match[2]!];
+  const payment = parseSupplyPaymentRegime(regime);
+  if (!payment) throw new Error("Paso 5 · Ejecución: valide la modalidad de pago y su descripción antes de preparar el PCAP.");
+  const single = payment.mode === "SINGLE";
+  const values = [single ? "Pago único" : "Pagos parciales", single ? "No procede" : payment.description];
   for (const [index, pattern] of paymentFields.entries()) {
     const paragraph = topLevelParagraphs(section).find(item => pattern.test(visible(item.xml).trim()));
     if (!paragraph || !/_{3,}/.test(visible(paragraph.xml))) {
@@ -187,6 +188,61 @@ function replaceParagraph(section:string, pattern:RegExp, change:(xml:string)=>s
 
 function appendText(xml:string, value:string):string {
   return xml.replace(/<\/text:p>$/, () => ` ${xmlEscape(value)}</text:p>`);
+}
+
+const odtTablePattern = /<table:table\s[^>]*>[\s\S]*?<\/table:table>/g;
+const odtRowPattern = /<table:table-row\b[^>]*>[\s\S]*?<\/table:table-row>/g;
+const odtCellPattern = /<table:table-cell\b[^>]*>[\s\S]*?<\/table:table-cell>/g;
+
+function rewriteCells(row: string, values: readonly string[]): string {
+  let index = 0;
+  const changed = row.replace(odtCellPattern, cell => {
+    const value = values[index++];
+    if (value === undefined) throw new Error("La tabla del modelo no tiene las cuatro columnas esperadas.");
+    const paragraph = /<text:p\b([^>]*?)(?:\s*\/>|>[\s\S]*?<\/text:p>)/.exec(cell);
+    if (!paragraph) throw new Error("La tabla oficial no contiene un párrafo editable en una de sus celdas.");
+    const target = paragraph.index;
+    return cell.slice(0,target) + `<text:p${paragraph[1]}>${xmlEscape(value)}</text:p>` + cell.slice(target+paragraph[0].length);
+  });
+  if (index !== values.length) throw new Error("La tabla del modelo no tiene las cuatro columnas esperadas.");
+  return changed;
+}
+
+function completeOfficialArticleTable(section: string, title: RegExp, header: readonly string[], rows: readonly (readonly string[])[]): string {
+  let hits = 0;
+  const output = section.replace(odtTablePattern, table => {
+    const items = [...table.matchAll(odtRowPattern)];
+    const heading = items.find(row => title.test(visible(row[0])));
+    if (!heading) return table;
+    hits++;
+    const blank = items.find(row => row.index!>heading.index! && !visible(row[0]).trim() && [...row[0].matchAll(odtCellPattern)].length===4);
+    if (!blank) throw new Error("La tabla del modelo oficial no tiene una fila de artículos utilizable.");
+    const withRows = table.slice(0,blank.index) + rows.map(row=>rewriteCells(blank[0],row)).join("") + table.slice(blank.index!+blank[0].length);
+    return withRows.slice(0,heading.index) + rewriteCells(heading[0],header) + withRows.slice(heading.index!+heading[0].length);
+  });
+  if (hits!==1) throw new Error("No se localiza una única tabla de artículos en el anexo del PCAP.");
+  return output;
+}
+
+interface SupplyPcapRow { ref: string; label: string; count: number; unit: string; lot: string; net: number; }
+function quantityLabel(row:SupplyPcapRow):string {
+  const plurals:Readonly<Record<string,string>>={caja:"cajas",bolsa:"bolsas",unidad:"unidades",envase:"envases",rollo:"rollos",paquete:"paquetes",pack:"packs",juego:"juegos",par:"pares",licencia:"licencias",botella:"botellas",sobre:"sobres",kit:"kits",lata:"latas",pieza:"piezas",tubo:"tubos"};
+  const unit=row.unit.trim();
+  const display=row.count===1 ? unit : plurals[unit.toLocaleLowerCase("es-ES")]??unit;
+  return `${new Intl.NumberFormat("es-ES",{useGrouping:"always"}).format(row.count)} ${display}`;
+}
+function articleRows(value: unknown): readonly SupplyPcapRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((r,index)=>{
+    const quantity = r?.quantity??r?.cantidad;
+    const price = r?.unitPriceCents??r?.precioUnitarioCentimos;
+    const ref=String(r?.reference??r?.referencia??index+1).trim();
+    const label=normalizeSupplyDocumentaryText(String(r?.description??r?.denominacion??r?.concept??"").trim());
+    if(!ref||!label||!Number.isSafeInteger(quantity)||quantity<=0||!Number.isSafeInteger(price)||price<0||!Number.isSafeInteger(quantity*price)){
+      throw new Error("Catálogo del PCAP: revise referencia, descripción, unidades y precio de la fila "+(index+1)+".");
+    }
+    return {ref,label,count:quantity,unit:String(r?.unit??r?.unidad??"ud."),lot:String(r?.lot??r?.lote??"").trim(),net:quantity*price};
+  });
 }
 
 function completeDocumentDetails(content:string, record:UniversalEvidenceRecord, identity:SupplyAsaAnnexIIdentity):string {
@@ -265,26 +321,64 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
       return xml.replace(/_{3,}(?![\s\S]*_{3,})/,()=>text);
     });
   }
+  const rows=articleRows(value("economic.unitPrices"));
+  const divided=value("lots.divisionIntoLots")===true;
+  const needs=value("economic.needsBasedContractDa33")===true;
+  const countingLabel=needs?"Cantidad estimada":"Cantidad firme";
+  const regime=value("economic.priceDeterminationRegime");
+  const unitary=typeof regime==="string"&&/(?:precios?|precio) unitari/i.test(regime);
+  if(rows.length){
+    const net = rows.reduce((total,row)=>total+row.net,0);
+    const vat = value("economic.initialVatAmountCents");
+    const declared = value("economic.initialPblVatIncludedCents");
+    if (new Set(rows.map(r=>r.ref)).size!==rows.length) throw new Error("Catálogo del PCAP: las referencias de los artículos deben ser únicas.");
+    if (!Number.isSafeInteger(net) || net<=0 || typeof vat!=="number" || !Number.isSafeInteger(vat) || vat<0 || declared!==net+vat) {
+      throw new Error("Catálogo del PCAP: el importe por artículos y el IVA deben coincidir con el presupuesto validado.");
+    }
+    if(divided && rows.some(r=>!r.lot||/^lote único$/i.test(r.lot))) throw new Error("Asigne cada artículo a su lote antes de materializar el PCAP.");
+    let accumulated=0,allocated=0;
+    annex=completeOfficialArticleTable(annex,/Denominación del artículo/i,
+      ["Lote","Referencia y artículo",countingLabel,"Importe (€ IVA incluido)"],
+      rows.map(row=>{
+        accumulated+=row.net;
+        const nextAssigned=Math.round(accumulated*vat/net);
+        const rowGross=row.net+nextAssigned-allocated;
+        allocated=nextAssigned;
+        return [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),formatted(rowGross)];
+      }));
+  }
   content=cover+annex+content.slice(b);
-  const rows=value("economic.unitPrices"), regime=value("economic.priceDeterminationRegime");
-  if(!Array.isArray(rows)||rows.length<2||typeof regime!=="string"||!/(?:precios?|precio) unitari/i.test(regime))return content;
   const offer=annexStart(content,"V"), next=annexStart(content,"VI");
   let section=content.slice(offer,next);
   section=replaceParagraph(section,/^T[IÍ]TULO:\s*_{3,}/i,xml=>materialize(xml,visible(xml),identity.title));
-  section=section.replace(/<table:table\s[^>]*>[\s\S]*?<\/table:table>/g,table=>{
-    if(!/Denominaci[oó]n(?: del)? art[íi]culo/i.test(visible(table)))return table;
-    const columns=table.match(/^([\s\S]*?)(?=<table:table-header-rows>|<table:table-row)/)?.[1];
-    if(!columns)throw new Error("No se ha podido localizar la tabla de proposición económica del Anexo V.");
-    const row=(cells:readonly string[])=>`<table:table-row>${cells.map(cell=>`<table:table-cell office:value-type="string"><text:p>${xmlEscape(cell)}</text:p></table:table-cell>`).join("")}</table:table-row>`;
-    return columns+`<table:table-header-rows>${row(["Referencia y artículo","Cantidad de licitación","Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"])}</table:table-header-rows>`+
-      rows.map((item,index)=>row([`${item.reference??item.referencia??index+1} · ${normalizeSupplyDocumentaryText(String(item.description??item.denominacion??""))}`,`${item.quantity??item.cantidad??""} ${item.unit??item.unidad??"ud."}`,"________","________"])).join("")+"</table:table>";
+  if(!divided) section=replaceParagraph(section,/^LOTE.*_{3,}\s*$/i,xml=>materialize(xml,visible(xml),"No procede (lote único)"));
+  if(String(residual?.goodsAsPayment??"").trim().toLowerCase()==="no"){
+    section=replaceParagraph(section,/^Valoración de los bienes entregados por la Administración/i,
+      xml=>materialize(xml,visible(xml),"No procede"));
+  }
+  if(rows.length){
+    const headers=unitary?["Referencia y artículo",countingLabel,"Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"]:
+      ["Lote","Referencia y artículo",countingLabel,"Importe por artículo (no se solicita)"];
+    section=completeOfficialArticleTable(section,/Denominaci[oó]n(?: del)? art[íi]culo/i,headers,
+      rows.map(row=>unitary?[`${row.ref} · ${row.label}`,quantityLabel(row),"________","________"]:
+        [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),"No procede"]));
+  }
+  section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>{
+    const footnotes=[...xml.matchAll(/<text:note\s[^>]*>[\s\S]*?<\/text:note>/g)].map(note=>note[0]).join("");
+    const description=unitary?" El importe de cada línea resulta de multiplicar la cantidad de licitación por el precio unitario ofertado.":" La oferta se formula por el importe global del suministro o, si hay lotes, del lote al que se presenta.";
+    return `${xml.slice(0,xml.indexOf(">")+1)}La persona licitadora se compromete a realizar el suministro conforme al PCAP y al PPT.${description} Importe total ofertado sin IVA: _______________________ euros (_______ €)${footnotes}.</text:p>`;
   });
-  section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>`${xml.slice(0,xml.indexOf(">")+1)}La persona licitadora se compromete a realizar el suministro conforme al PCAP y al PPT. El importe de cada línea resulta de multiplicar la cantidad de licitación por el precio unitario ofertado. Importe total ofertado sin IVA: _______________________ euros (_______ €).</text:p>`);
-  if(Array.isArray(criteria)&&criteria.some(row=>row.nombre==="Reducción del plazo de entrega por pedido")){
-    section=replaceParagraph(section,/^La persona licitadora se compromete a realizar el suministro/i,xml=>{
-      const opening=xml.slice(0,xml.indexOf(">")+1);
-      return xml+opening+"Reducción ofertada del plazo máximo de entrega por pedido (indique un porcentaje entero o 0 si no ofrece mejora): _______ %.</text:p>";
-    });
+  if(Array.isArray(criteria)){
+    for(const criterion of criteria){
+      const label=typeof criterion?.nombre==="string"?normalizeSupplyDocumentaryText(criterion.nombre).trim():"";
+      if(!label||!/^reducci[oó]n del plazo de entrega(?: por pedido)?$/iu.test(label)) continue;
+      const method=String(criterion.formulaOrMethod??"");
+      const unit=/(?:porcentaje|puntos porcentuales|%)/i.test(method)?" (%)":/d[ií]as h[aá]biles?/i.test(method)?" (días hábiles)":/d[ií]as naturales?/i.test(method)?" (días naturales)":" (unidad del Anexo I)";
+      section=replaceParagraph(section,/^La persona licitadora se compromete a realizar el suministro/i,xml=>{
+        const opening=xml.slice(0,xml.indexOf(">")+1);
+        return xml+opening+xmlEscape(label+unit+"; indique 0 si no ofrece mejora:")+" _______.</text:p>";
+      });
+    }
   }
   return content.slice(0,offer)+section+content.slice(next);
 }
@@ -309,6 +403,29 @@ function improveAnnualityWidth(content:string):string {
     .replace(`style:name="${old}"`,`style:name="${name}"`)
     .replace(/style:column-width="[\d.]+cm"/,`style:column-width="${width.toFixed(3)}cm"`)
     .replace(/\sstyle:rel-column-width="[^"]+"/g,"")).join("")+"</office:automatic-styles>");
+}
+
+/** Audit only authority-controlled catalogue rows and the supply offer, not the bidder blanks. */
+export function auditSupplyAsaMaterializedCatalogue(bytes: Uint8Array, record: UniversalEvidenceRecord): readonly string[] {
+  const rows = articleRows(record.fields["economic.unitPrices"]?.value);
+  if (!rows.length) return [];
+  const file=readOdtZip(bytes).find(e=>e.name==="content.xml");
+  if(!file) return ["PCAP: no puede auditarse el catálogo sin content.xml."];
+  const xml=Buffer.from(file.bytes).toString("utf8");
+  const annex=visible(xml.slice(annexStart(xml,"I"),annexStart(xml,"II")));
+  const offer=visible(xml.slice(annexStart(xml,"V"),annexStart(xml,"VI")));
+  const issues:string[]=[];
+  for(const row of rows){
+    if(!annex.includes(`${row.ref} · ${row.label}`)) issues.push(`PCAP: falta la referencia ${row.ref} en el Anexo I.`);
+    if(!offer.includes(`${row.ref} · ${row.label}`)) issues.push(`PCAP: falta la referencia ${row.ref} en el Anexo V.`);
+  }
+  if(/T[IÍ]TULO:\s*_{3,}|proyecto cuyas obras|por la cantidad de por la cantidad de/i.test(offer)) {
+    issues.push("PCAP: el Anexo V conserva el título sin completar o texto residual de otra prestación.");
+  }
+  const bidderIdentity=topLevelParagraphs(xml.slice(annexStart(xml,"V"),annexStart(xml,"VI")))
+    .find(p=>/^D\.\s*\/D/i.test(visible(p.xml).trim()));
+  if(!bidderIdentity||!/_{3,}/.test(visible(bidderIdentity.xml))) issues.push("PCAP: el Anexo V no conserva el campo de identificación en blanco para la persona licitadora.");
+  return issues;
 }
 
 export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean, paymentRegime?: string, record?:UniversalEvidenceRecord){
