@@ -113,12 +113,20 @@ function specificity(code: string): number {
 }
 
 interface CpvContextProfile {
-  matches: (text: string) => boolean;
+  matches: (text: string, type: InitialContractType) => boolean;
   accepts: (entry: CPVEntry) => boolean;
   preferredCodes: readonly string[];
 }
 
 const CPV_CONTEXT_PROFILES: readonly CpvContextProfile[] = [
+  {
+    matches: (text, type) => type === "SERVICE" &&
+      /\b(mantenimiento|reparacion)\b/.test(text) &&
+      /\b(climatizacion|aire acondicionado|grupos refrigeradores|equipos de refrigeracion)\b/.test(text) &&
+      !/\b(vehiculos?|automoviles?|aeronaves?|aviones?|trenes?|buques?)\b/.test(text),
+    accepts: entry => ["50730000-1", "50700000-2"].includes(entry.codigo),
+    preferredCodes: ["50730000-1"],
+  },
   {
     matches: text => ["idioma", "idiomas", "linguistica", "ingles", "portugues", "espanol como lengua", "lengua extranjera"].some(term => text.includes(term)),
     accepts: entry => ["80580000-3", "79632000-3", "80511000-9", "80570000-0"].includes(entry.codigo),
@@ -137,6 +145,8 @@ const CPV_CONTEXT_PROFILES: readonly CpvContextProfile[] = [
 ];
 
 const CPV_SELECTION_GUIDANCE: Readonly<Record<string, string>> = {
+  "50730000-1": "Candidato para mantenimiento y reparación del sistema de climatización cuando incluye los equipos de refrigeración. Confirme el alcance técnico antes de validarlo.",
+  "50700000-2": "Código general de mantenimiento de equipos de edificios. Revíselo como alternativa si el objeto incluye varias instalaciones, no como duplicado del código específico.",
   "80580000-3": "Código específico para la impartición de cursos de idiomas; es el candidato más directo cuando el lote tiene por objeto formación lingüística.",
   "79632000-3": "Código general de formación de personal; puede utilizarse como complementario cuando se quiere reflejar que las personas destinatarias pertenecen a la plantilla.",
   "80511000-9": "Código general de servicios de formación del personal; resulta menos específico que el de cursos de idiomas y normalmente será complementario.",
@@ -181,7 +191,7 @@ function rankCpvs(description: string, type: InitialContractType, catalog: reado
   const queryTokens = new Set(tokens(description));
   if (!queryTokens.size) return [];
   const normalizedQuery = normalize(description);
-  const activeProfiles = CPV_CONTEXT_PROFILES.filter(profile => profile.matches(normalizedQuery));
+  const activeProfiles = CPV_CONTEXT_PROFILES.filter(profile => profile.matches(normalizedQuery, type));
   const ranked = catalog.map(entry => {
     const descriptionTokens = new Set(tokens(entry.descripcion));
     const matching = [...queryTokens].filter(token => descriptionTokens.has(token));
@@ -245,7 +255,7 @@ function lotsProposal(description: string): InitialProposalResult["lots"] {
       ? "La descripción contiene grupos o ámbitos diferenciados que pueden ser susceptibles de ejecución independiente. Se propone estudiar su división en lotes."
       : "Como regla inicial del artículo 99.3 LCSP se propone estudiar la división en lotes. Falta confirmar la separabilidad técnica y económica del objeto.",
     suggestedDefinitions,
-    noDivisionJustificationDraft: "Las prestaciones descritas conforman una unidad funcional orientada a un resultado común. Su ejecución separada dificultaría la coordinación técnica, la correcta ejecución del suministro y la atribución unitaria de responsabilidades, por lo que no procede la división en lotes.",
+    noDivisionJustificationDraft: "Las prestaciones descritas conforman una unidad funcional orientada a un resultado común. Su ejecución separada dificultaría la coordinación técnica, la correcta ejecución del contrato y la atribución unitaria de responsabilidades, por lo que no procede la división en lotes.",
   };
 }
 
@@ -266,7 +276,9 @@ export function createInitialProposal(description: string, catalog: readonly CPV
   if (sourceDescription.length > 6000) throw new Error("La descripción inicial no puede superar 6.000 caracteres.");
   const type = contractType(sourceDescription);
   const clean = cleanDescription(sourceDescription);
-  const objectDraft = type.recommended === "SUPPLY" ? `Suministro de ${clean}` : `Servicio de ${clean}`;
+  const serviceObject = clean.replace(/^contratar\s+(?:(?:el|la|los|las|un|una)\s+)?/iu, "");
+  const objectDraft = type.recommended === "SUPPLY" ? `Suministro de ${clean}` :
+    /^servicios?\b/iu.test(serviceObject) ? serviceObject.charAt(0).toUpperCase() + serviceObject.slice(1) : `Servicio de ${serviceObject}`;
   const scopeDraft = type.recommended === "SUPPLY"
     ? `La prestación comprende la entrega de los bienes y elementos descritos, en las condiciones que se concreten posteriormente en el PPT.`
     : `La prestación comprende la realización de las actividades y la obtención de los resultados descritos, con el alcance que se concrete posteriormente en el PPT.`;
