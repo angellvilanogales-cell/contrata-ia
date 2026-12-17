@@ -1,0 +1,165 @@
+import { createHash } from "node:crypto";
+import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
+import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
+import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
+import { zipStoredFiles } from "../lb95/StoredZipPackage";
+import { parseServicePriceComponents } from "./ServiceAsaDraftEconomics";
+
+export const SERVICE_ASA_BASE_URL = "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/10/2026_10_16_pcap_servicios_abierto_simplificado_abreviado_autofinanciada.odt";
+export const SERVICE_ASA_BASE_SHA = "46b4c7e99dd8679170e8d4a2e36d1a8f63ae0014d5379b721f4d3c3f348d8835";
+export async function fetchServiceAsaDraftBase(): Promise<Uint8Array> {
+  const response=await fetch(SERVICE_ASA_BASE_URL,{signal:AbortSignal.timeout(15000),headers:{accept:"application/vnd.oasis.opendocument.text"}});
+  if(!response.ok)throw new Error(`La Junta no entrega la plantilla oficial de servicios: HTTP ${response.status}.`);
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(hash(bytes)!==SERVICE_ASA_BASE_SHA)throw new Error("La plantilla descargada no coincide con la versión acreditada.");
+  return bytes;
+}
+const DRAFT = "BORRADOR DE REVISIÓN · NO PUBLICABLE";
+const MEDIA = "application/vnd.oasis.opendocument.text";
+const hash = (x:Uint8Array) => createHash("sha256").update(x).digest("hex");
+const escape = (x:string) => x.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&apos;");
+const eur = (x:number) => new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:"always"}).format(x/100);
+const cash = (x:number) => eur(x)+" €";
+const rootText = "urn:oasis:names:tc:opendocument:xmlns:";
+const drawNs = `xmlns:office="${rootText}office:1.0" xmlns:text="${rootText}text:1.0" xmlns:style="${rootText}style:1.0" xmlns:fo="${rootText}xsl-fo-compatible:1.0"`;
+
+function confirmed(record:UniversalEvidenceRecord,key:string):unknown {
+  const x = record.fields[key];
+  if (!x || x.status !== "HUMAN_VALIDATED" || !x.humanValidated || !x.humanValidation?.by || !x.humanValidation.at) throw new Error(`Falta validar ${key}.`);
+  return x.value;
+}
+function text(record:UniversalEvidenceRecord,key:string) {
+  const x=confirmed(record,key);
+  if(typeof x!=="string"||!x.trim())throw new Error(`Falta texto en ${key}.`);
+  return x.trim();
+}
+function integer(record:UniversalEvidenceRecord,key:string,min=0) {
+  const x=confirmed(record,key);
+  if(typeof x!=="number"||!Number.isSafeInteger(x)||x<min)throw new Error(`Importe o plazo no válido: ${key}.`);
+  return x;
+}
+function lines(record:UniversalEvidenceRecord,key:string) {
+  const x=confirmed(record,key);
+  if(!Array.isArray(x)||!x.length||x.some(item=>typeof item!=="string"||!item.trim()))throw new Error(`Indique una lista de valores para ${key}.`);
+  return x.map((item:string)=>item.trim());
+}
+function p(line:string,style="P35"){return `<text:p text:style-name="${style}">${escape(line)}</text:p>`;}
+function physicalParagraphs(xml:string): Array<{start:number;end:number}> {
+  const result:Array<{start:number;end:number}>=[], stack:number[]=[];
+  for(const match of xml.matchAll(/<\/?text:(?:p|h)(?=[\s/>])[^>]*>/gu)){
+    if (match[0].startsWith("</")) {
+      const current=stack.pop();
+      if(current===undefined)throw new Error("Anclas ODT desequilibradas.");
+      result[current]!.end=match.index+match[0].length;
+    } else {
+      const i=result.length;
+      result.push({start:match.index,end:match[0].endsWith("/>")?match.index+match[0].length:-1});
+      if(!match[0].endsWith("/>"))stack.push(i);
+    }
+  }
+  if(stack.length)throw new Error("Anclas ODT incompletas.");
+  return result;
+}
+type Change={index:number; apply:(original:string)=>string};
+function placeholder(index:number,value:string,match=/>_{3,}(?=<)/u):Change {
+  return {index,apply(original){
+    if(!match.test(original))throw new Error(`No se encontró el destino físico ${index}.`);
+    const space=[678,679,680].includes(index)?" ":"";
+    return original.replace(match,()=>">"+escape(value)+space);
+  }};
+}
+function after(index:number,...items:string[]):Change {
+  return {index,apply:original=>original+items.map(item=>p(item)).join("")};
+}
+function scoped(original:string,term:string,replace:string,index:number) {
+  if(!original.includes(term))throw new Error(`Texto original no reconocido en ${index}.`);
+  return original.replace(term,()=>replace);
+}
+
+function canonical(title:string,caseId:string,sections:readonly (readonly [string,readonly string[]])[]) {
+  const body=sections.map(([heading,values],i)=>`<text:h text:style-name="Section" text:outline-level="1">${escape(`${i+1}. ${heading}`)}</text:h>`+values.map(value=>p(value,"Body")).join("")).join("");
+  const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles><style:style style:name="Title" style:family="paragraph"><style:text-properties fo:font-size="16pt" fo:font-weight="bold" fo:color="#154638"/></style:style><style:style style:name="Section" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.35cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold" fo:color="#164f3f"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:line-height="115%" fo:margin-bottom="0.18cm"/><style:text-properties fo:font-size="11pt"/></style:style></office:automatic-styles><office:body><office:text>${p(DRAFT,"Title")}${p(title,"Title")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
+  const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
+  const manifest=`<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${rootText}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MEDIA}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
+  const entry=(name:string,value:string,method:0|8):OdtZipEntry=>({name,bytes:Buffer.from(value),method,modTime:0,modDate:33,externalAttributes:0});
+  return writeOdtZip([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)]);
+}
+
+/** Only an editable review package: non-mapped Annex I decisions remain visibly pending. */
+export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:Uint8Array) {
+  if (hash(source)!==SERVICE_ASA_BASE_SHA) throw new Error("El ODT no coincide con la versión oficial de servicios de octubre de 2026.");
+  if (!/^EXP-[A-Za-z0-9-]{8,80}$/.test(record.caseId)) throw new Error("Identificador de expediente no válido.");
+  if (confirmed(record,"contractType")!=="SERVICE" || confirmed(record,"procedure")!=="ABIERTO_SIMPLIFICADO_ABREVIADO" || confirmed(record,"economic.fundingSource")!=="AUTOFINANCED" || confirmed(record,"lots.divisionIntoLots")!==false) {
+    throw new Error("Este borrador se limita a servicios por abierto simplificado abreviado, autofinanciados y sin división en lotes.");
+  }
+  const caseId=record.caseId, title=text(record,"object"), cpv=text(record,"cpvMain");
+  if(!/^\d{8}-\d$/u.test(cpv))throw new Error("Valide un código CPV principal completo.");
+  const sites=lines(record,"technical.executionLocations");
+  const need=text(record,"need"), ownMeans=text(record,"service.insufficiencyOfOwnMeansJustification");
+  const authority=text(record,"administrative.contractingAuthority"), lots=text(record,"lots.noDivisionJustification");
+  const base=integer(record,"baseTenderBudgetCents",1),vat=integer(record,"economic.initialVatAmountCents");
+  const gross=integer(record,"economic.initialPblVatIncludedCents",1),ve=integer(record,"economic.legalEstimatedValueCents",1);
+  const veMethod=text(record,"economic.estimatedValueCalculationMethod");
+  if(base+vat!==gross || ve<base || ve>=6_000_000) throw new Error("La base, el IVA, el PBL o el valor estimado no concilian con el perfil abreviado.");
+  const duration=integer(record,"durationMonths",1), extensions=integer(record,"extensionMonths");
+  const requirements=text(record,"technical.technicalRequirements"), control=text(record,"service.performanceControlRegime");
+  const conforming=text(record,"execution.receiptAndAcceptanceRegime");
+  const components=parseServicePriceComponents(confirmed(record,"service.priceComponents"));
+  if(components.reduce((sum,row)=>sum+row.amountCents,0)!==base)throw new Error("La suma de las prestaciones debe igualar la base sin IVA.");
+  const economics=components.map(row=>`${row.label}: ${row.mode==="FIXED"?"a tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`}; ${cash(row.amountCents)} sin IVA.`);
+  const payments=components.map(row=>`${row.label}: ${row.paymentCondition}`);
+  const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
+  const pending=["PENDIENTE DE REVISIÓN: restantes decisiones del Anexo I, justificación del presupuesto y del procedimiento, modificación y, en su caso, DA 33.ª, criterios y condiciones de ejecución, anexos aplicables y validación humana."];
+  const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
+    ...components.map(row=>row.mode==="FIXED"?
+      `${row.label} · Importe total ofertado sin IVA (letra y cifra): _____________________ €.`:
+      `${row.label} · Precio unitario ofertado sin IVA (letra y cifra, por ${row.unit}): _____________________ €.`)];
+  const entries=readOdtZip(source), file=entries.find(x=>x.name==="content.xml");
+  if(!file)throw new Error("No consta el contenido editable del PCAP.");
+  const xml=Buffer.from(file.bytes).toString("utf8"), paragraphs=physicalParagraphs(xml);
+  const changes:Change[]=[
+    after(3,DRAFT,...pending),after(7,caseId),after(9,title),after(11,sites.join("; ")),after(15,cpv),
+    placeholder(617,title),placeholder(618,caseId),placeholder(619,sites.join("; ")),
+    placeholder(624,title),placeholder(625,cpv),
+    {index:629,apply:original=>scoped(original,"Sí/No","No",629)+p(lots)},
+    placeholder(631,"No procede (sin división en lotes)."),
+    placeholder(678,eur(base)),placeholder(679,eur(vat)),placeholder(680,eur(gross)),
+    placeholder(702,eur(ve)),placeholder(703,veMethod),
+    {index:707,apply:original=>placeholder(707,"véase el desglose de las prestaciones:").apply(original)+economics.map(line=>p(line)).join("")},
+    placeholder(723,String(duration)),
+    {index:726,apply:original=>scoped(original,"Sí/No",extensions?"Sí":"No",726)},
+    placeholder(727,extensions?String(extensions)+" meses":"No procede."),
+    placeholder(736,authority),placeholder(918,"Véase la condición de abono de cada prestación."),
+    {index:919,apply:original=>placeholder(919,"Según la prestación:").apply(original)+payments.map(line=>p(line)).join("")},
+    placeholder(1219,caseId),placeholder(1220,title),placeholder(1221,"No procede (sin división en lotes)."),
+    {index:1229,apply:original=>{
+      if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
+      return annexOffer.map(line=>p(line,"P149")).join("");
+    }},
+    {index:1232,apply:original=>scoped(original,"A esta cantidad le corresponde un IVA","El IVA de la oferta asciende a",1232)},
+  ];
+  let output=xml;
+  for(const change of changes.sort((a,b)=>b.index-a.index)){
+    const row=paragraphs[change.index];
+    if(!row||row.end<row.start)throw new Error(`Ancla física ausente: ${change.index}.`);
+    output=output.slice(0,row.start)+change.apply(xml.slice(row.start,row.end))+output.slice(row.end);
+  }
+  const rendered=entries.map(x=>x.name===file.name?{...x,bytes:Buffer.from(output,"utf8")}:x);
+  if(computeOdtStyleFingerprint(rendered)!==computeOdtStyleFingerprint(entries))throw new Error("El render del borrador ha alterado los estilos del modelo.");
+  const docs=[
+    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(rendered)},
+    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,[
+      ["Necesidad e insuficiencia de medios propios",[need,ownMeans]],["Objeto y lugar de ejecución",[title,`CPV: ${cpv}.`,...sites]],["División en lotes",[lots]],
+      ["Presupuesto, precio y valor estimado",[...totals,...economics]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
+      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+authority+".","Seguimiento: "+control,...payments]],["Decisiones pendientes",pending],
+    ])},
+    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,[
+      ["Objeto y finalidad",[title,need]],["Lugar y plazo de ejecución",[...sites,`Plazo inicial: ${duration} meses.`]],
+      ["Prescripciones técnicas",[requirements]],["Seguimiento y conformidad",[control,conforming]],["Revisión técnica",["Contrastar y completar el alcance, los medios exigidos y los anexos técnicos antes de cualquier aprobación."]],
+    ])},
+  ];
+  const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
+    pending,source:{url:SERVICE_ASA_BASE_URL,sha256:SERVICE_ASA_BASE_SHA},documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)}))};
+  const bytes=zipStoredFiles([...docs.map(d=>({name:d.name,bytes:d.bytes})),{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
+  return {bytes,sha256:hash(bytes),manifest,fileName:`BORRADOR_SERVICIOS_NO_PUBLICABLE_${caseId}.zip`};
+}

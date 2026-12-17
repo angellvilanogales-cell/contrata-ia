@@ -1,3 +1,5 @@
+import { SERVICE_VERTICAL_FIELD_MANIFEST } from "../lb96/ServiceVerticalFieldManifest";
+import { parseServicePriceComponents } from "../lb96/ServiceAsaDraftEconomics";
 import { assertLB120ConsentRecord, LB120_CONSENT_FIELD } from "../../universal/LB120DocumentConclusion";
 import type { EvidenceField, EvidenceReference } from "../../../domain/expediente/EvidenceField";
 import { UNIVERSAL_V1_UI_FIELD_MANIFEST, type UniversalUiControlKind } from "../lb51/UniversalV1UiFieldManifest";
@@ -13,7 +15,7 @@ export interface UniversalUiDraftMutation {
 }
 
 function manifestField(fieldPath: string) {
-  const definition = [...SUPPLY_VERTICAL_FIELD_MANIFEST, ...SUPPLY_ASA_PCAP_FIELD_MANIFEST, ...UNIVERSAL_V1_UI_FIELD_MANIFEST, {fieldPath:"lots.lots",control:"TABLE" as const}].find(item => item.fieldPath === fieldPath);
+  const definition = [...SUPPLY_VERTICAL_FIELD_MANIFEST, ...SUPPLY_ASA_PCAP_FIELD_MANIFEST, ...SERVICE_VERTICAL_FIELD_MANIFEST, ...UNIVERSAL_V1_UI_FIELD_MANIFEST, {fieldPath:"lots.lots",control:"TABLE" as const}].find(item => item.fieldPath === fieldPath);
   if (!definition) throw new Error(`Campo universal no expuesto por la UI: ${fieldPath}.`);
   return definition;
 }
@@ -43,6 +45,8 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
     assertLB120ConsentRecord(mutation.value, actorId);
   } else if (mutation.fieldPath === "administrative.pcapAnnexIResidualDecisions") {
     assertSupplyAsaAnnexIResidualDecisions(mutation.value);
+  } else if (mutation.fieldPath === "service.priceComponents") {
+    parseServicePriceComponents(mutation.value);
   } else if (mutation.fieldPath === "execution.plannedModificationRegime" && typeof mutation.value === "object" && mutation.value && !Array.isArray(mutation.value)) {
     // The PCAP renderer validates the structured causes, limits and percentages.
   } else assertControlValue(definition.control, mutation.value);

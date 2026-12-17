@@ -1,3 +1,4 @@
+import { fetchServiceAsaDraftBase, generateServiceAsaDraft } from "../../application/intake/lb96/ServiceAsaDraftPackage";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { createLB102RuntimeServerWithSourceIngress } from "../lb102/LB102SourceIngressServer";
@@ -158,7 +159,10 @@ function runtimeVersion() {
   };
 }
 
-export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = adaptiveCases): http.Server {
+export function createLB103AuthoritativeServer(
+  caseStore: AdaptiveCaseStore = adaptiveCases,
+  loadServiceAsaDraftBase: () => Promise<Uint8Array> = fetchServiceAsaDraftBase,
+): http.Server {
   const baseServer = createLB102RuntimeServerWithSourceIngress();
   const baseRequest = baseServer.listeners("request")[0] as ((request: IncomingMessage, response: ServerResponse) => void) | undefined;
   if (!baseRequest) throw new Error("No se ha podido recuperar el handler HTTP canónico del runtime LB102 existente.");
@@ -388,6 +392,27 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         const preview=createLB120DocumentPreview(result.preflight,result.package);
         if(preview.finalizationBlockers.length){sendJson(response,409,{error:"La aceptación final no está habilitada.",blockers:preview.finalizationBlockers,productionReady:false});return;}
         sendJson(response,200,{record:createLB120FinalConsent(preview,body,actor.id),humanValidationRequired:true,productionReady:false}); return;
+      }
+
+      const serviceDraft = /^\/api\/adaptive\/cases\/([^/]+)\/service-asa-draft$/.exec(url.pathname);
+      if (request.method === "POST" && serviceDraft && process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1") {
+        security.require(security.authenticate(request), "OPERATOR");
+        const stored = caseStore.get(decodeURIComponent(serviceDraft[1]!));
+        const digest = evaluateLB103ServerValidatedPreflight(stored).snapshot;
+        const body = await readJson(request);
+        if (!digest || digest.contractType !== "SERVICE" || digest.procedure !== "ABIERTO_SIMPLIFICADO_ABREVIADO"
+          || digest.financing !== "AUTOFINANCED" || body.snapshotSha256 !== digest.sha256) {
+          sendJson(response,409,{error:"El borrador exige el expediente y la huella vigentes para servicios abreviados autofinanciados.",productionReady:false});
+          return;
+        }
+        try {
+          const pack=generateServiceAsaDraft({caseId:stored.caseId,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase());
+          response.setHeader("x-contrata-ia-draft-only","true");
+          sendZip(response,pack.bytes,pack.fileName);
+        } catch(error) {
+          sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});
+        }
+        return;
       }
 
       const preflightCaseId = request.method === "GET" ? routeCaseId(url.pathname, "lb103-preflight") : null;

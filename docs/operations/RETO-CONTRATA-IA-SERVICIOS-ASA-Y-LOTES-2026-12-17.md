@@ -1,0 +1,47 @@
+# Reto: servicios abreviados y suministro dividido en lotes
+
+## Casos reales de contraste
+
+- [SAE de Málaga, climatización del CIO Mijas, CONTR_2026_78982](https://www.juntadeandalucia.es/haciendayadministracionpublica/apl/pdc_sirec_documentacion/rest/descargar/documento/444485).
+  Su [rectificación del PPT](https://www.juntadeandalucia.es/haciendayadministracionpublica/apl/pdc_sirec_documentacion/rest/descargar/documento/446159) corrigió referencias a varios edificios. En la variante ficticia Encinar se prueban un edificio, 12 meses, 14.400 € de preventivo a tanto alzado y 4.800 € de correctivo a 48 €/hora para 100 horas estimadas. Base 19.200 €, PBL 23.232 € y VEC 19.680 € con previsión ficticia de 480 € pendiente de motivación. El cambio de sede a Madroño invalida la huella anterior y sustituye los datos en los tres ODT.
+- [Limpieza, CONTR 2026 180379](https://www.juntadeandalucia.es/haciendayadministracionpublica/apl/pdc_sirec_documentacion/rest/descargar/documento/440898).
+  El caso real tiene obligaciones de subrogación. La prueba ficticia Almez no copia personal ni decisiones laborales: genera un borrador de un precio alzado, por 18.000 € de base y 21.780 € de PBL; subrogación y demás decisiones administrativas deben revisarse separadamente. También se ensayan errores de clasificación del servicio en la entrada libre.
+- [Papelería de Huelva, CONTR/2026/137523](https://www.juntadeandalucia.es/haciendayadministracionpublica/apl/pdc_sirec_documentacion/rest/descargar/documento/429265).
+  La variante ficticia cambia los tres lotes de referencia a dos lotes de cantidades firmes, por 8.400 € de base y 10.164 € con IVA. Llega a la revisión D20 y comprueba físicamente el Anexo V. Se corrige la nota para distinguir una oferta por lote y el tope de su propio presupuesto.
+
+## Alcance del borrador de servicios
+
+La entrada y el botón normal de generación no se abren para una terna definitiva.
+La ruta experimental `POST /api/adaptive/cases/{id}/service-asa-draft` está apagada
+por defecto. Para una instalación de ensayos, activar `CONTRATA_IA_SERVICE_ASA_DRAFT=1`,
+persistir y validar los datos, incluido `service.priceComponents`, y enviar el
+`snapshotSha256` vigente. No acepta valores del caso en la petición de descarga.
+No admite lotes ni otros perfiles (procedimiento o financiación).
+La memoria y el PPT son borradores editables propios; el PCAP parte del
+[modelo oficial de octubre de 2026](https://www.juntadeandalucia.es/temas/contratacion-publica/gestion/comision-consultiva/paginas/pliegos.html)
+con huella binaria fijada. No modifica estilos. Los campos mapeados están
+limitados a identificación, lugar, objeto y CPV, precio, plazos, órgano, pago
+y oferta. Quedan pendientes las restantes opciones, fórmulas, anexos,
+justificaciones específicas y la revisión jurídica. Los tres ODT se marcan
+como **NO PUBLICABLES**, y no se cambia el consentimiento D20 ni el selector
+institucional. El PPT no incluye los precios ni el modelo de oferta.
+
+El modelo original contiene una mención a obras en el Anexo V de servicios.
+Se sustituye solo esa fórmula de oferta en el borrador, dejando en blanco
+identidad y precios del licitador y distinguiendo tanto alzado y tarifa unitaria.
+No se copia un pliego cumplimentado ni se extraen datos personales.
+
+## Reproducción
+
+```bash
+node scripts/prepare-reto-assets.mjs /tmp/contrata-supply
+curl -fL 'https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/10/2026_10_16_pcap_servicios_abierto_simplificado_abreviado_autofinanciada.odt' -o /tmp/servicios-junta.odt
+CONTRATA_SERVICE_ASA_ODT=/tmp/servicios-junta.odt CONTRATA_SERVICE_ASA_OUT=/tmp/ternas-servicios \
+  CONTRATA_RETO_ASSETS=/tmp/contrata-supply CONTRATA_RETO_OUT=/tmp/ternas-suministro \
+  npm test
+```
+
+La terna no se escribe si hay incoherencia entre base, IVA, PBL y componentes
+o no coincide la huella del modelo. El último test arranca un servidor local,
+crea un expediente por HTTP, valida las evidencias, descarga el borrador y
+comprueba que el endpoint de exportación final no lo admite.
