@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
+import { narrativeUsesRetiredExecutionLocation } from "../lb52/ExecutionLocationHistory";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { zipStoredFiles } from "../lb95/StoredZipPackage";
 import { parseServicePriceComponents } from "./ServiceAsaDraftEconomics";
@@ -106,6 +107,15 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const conforming=text(record,"execution.receiptAndAcceptanceRegime");
   const components=parseServicePriceComponents(confirmed(record,"service.priceComponents"));
   if(components.reduce((sum,row)=>sum+row.amountCents,0)!==base)throw new Error("La suma de las prestaciones debe igualar la base sin IVA.");
+  const narrativeFields = [
+    ["Objeto",title],["Necesidad",need],["Insuficiencia de medios",ownMeans],["Motivación de lotes",lots],
+    ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
+    ["Cálculo del valor estimado",veMethod],
+    ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
+  ] as const;
+  const retired=record.fields["technical.executionLocations"]?.executionLocationHistory?.retired??[];
+  const affected=[...new Set(narrativeFields.filter(([,description])=>narrativeUsesRetiredExecutionLocation(description,sites,retired)).map(([label])=>label))];
+  if(affected.length)throw new Error(`Hay referencias a un lugar de ejecución anterior. Corrija y vuelva a validar: ${affected.join(", ")}.`);
   const economics=components.map(row=>`${row.label}: ${row.mode==="FIXED"?"a tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`}; ${cash(row.amountCents)} sin IVA.`);
   const payments=components.map(row=>`${row.label}: ${row.paymentCondition}`);
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];

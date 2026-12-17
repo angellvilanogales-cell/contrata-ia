@@ -1,3 +1,4 @@
+import { withExecutionLocationHistory } from "../lb52/ExecutionLocationHistory";
 import type { EvidenceField } from "../../../domain/expediente/EvidenceField";
 import { AdaptiveCaseStore } from "../../../infrastructure/operations/lb7/AdaptiveCaseStore";
 import { declareUniversalUiEvidence, validateUniversalUiEvidence, type UniversalUiDraftMutation } from "./UniversalUiEvidenceDraft";
@@ -14,7 +15,8 @@ export class UniversalEvidenceCaseService {
   }
 
   declare(caseId: string, mutation: UniversalUiDraftMutation, actorId: string) {
-    const field = declareUniversalUiEvidence(mutation, actorId);
+    const declared = declareUniversalUiEvidence(mutation, actorId);
+    const field = withExecutionLocationHistory(declared, this.list(caseId)[declared.key]);
     const stored = this.store.saveUniversalEvidence(caseId, field);
     return { field, caseValue: stored } as const;
   }
@@ -22,7 +24,7 @@ export class UniversalEvidenceCaseService {
   validate(caseId: string, fieldPath: string, reviewerId: string) {
     const current = this.list(caseId)[fieldPath];
     if (!current) throw new Error(`No existe evidencia universal declarada para ${fieldPath}.`);
-    const field = validateUniversalUiEvidence(current, reviewerId);
+    const field = withExecutionLocationHistory(validateUniversalUiEvidence(current, reviewerId), current);
     const stored = this.store.saveUniversalEvidence(caseId, field);
     return { field, caseValue: stored } as const;
   }

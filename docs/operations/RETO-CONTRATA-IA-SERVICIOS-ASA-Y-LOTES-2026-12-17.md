@@ -45,3 +45,7 @@ La terna no se escribe si hay incoherencia entre base, IVA, PBL y componentes
 o no coincide la huella del modelo. El último test arranca un servidor local,
 crea un expediente por HTTP, valida las evidencias, descarga el borrador y
 comprueba que el endpoint de exportación final no lo admite.
+
+### Cambio aislado de sede: comprobación de coherencia en servicios
+
+Reproducción: validar la sede Encinar en el lugar estructurado, en el objeto y en el texto de prescripciones y seguimiento; validar solo el nuevo lugar (Madroño). Antes de la corrección, la huella antigua se rechazaba, pero la huella vigente permitía un ZIP contradictorio. Ahora se conservan los nombres retirados al validar el cambio y el borrador nombra los apartados que aún los contienen. No se sustituye texto validado. Si se recupera una sede, deja de tratarse como retirada. La comprobación compara nombres completos conocidos (no infiere alias o lugares nunca registrados) y no sustituye la revisión material. El servicio sigue siendo borrador experimental; no se habilita generación final ni cambia el despliegue.

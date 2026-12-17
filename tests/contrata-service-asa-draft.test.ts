@@ -25,8 +25,8 @@ const HVAC={
   need:"Mantener operativos los equipos de climatización de la única sede formativa, con atención documentada de averías.",
   "lots.noDivisionJustification":"El inventario, las intervenciones y el registro de averías se refieren a los mismos equipos de una sola sede. La separación dificultaría atribuir responsabilidades cuando una incidencia se detecte durante el preventivo.",
   "technical.executionLocations":["Sede formativa Encinar"],
-  "technical.technicalRequirements":"Revisión programada de filtros, baterías y elementos de regulación. Diagnóstico de averías, reposición aprobada y prueba de funcionamiento tras cada intervención.",
-  "service.performanceControlRegime":"Inventario inicial y control mensual por el plan de mantenimiento. El parte correctivo identificará equipo, avería, actuación, horas y comprobación final.",
+  "technical.technicalRequirements":"En la sede formativa Encinar se revisarán filtros, baterías y elementos de regulación. Diagnóstico de averías, reposición aprobada y prueba de funcionamiento tras cada intervención.",
+  "service.performanceControlRegime":"Inventario inicial y control mensual de la SÉDE FORMATIVA  ENCINAR. El parte correctivo identificará equipo, avería, actuación, horas y comprobación final.",
   baseTenderBudgetCents:1_920_000,"economic.initialVatAmountCents":403_200,"economic.initialPblVatIncludedCents":2_323_200,"economic.legalEstimatedValueCents":1_968_000,
   "economic.estimatedValueCalculationMethod":"Base inicial de 19.200,00 € más una previsión simulada de 480,00 € sobre el componente correctivo; sin prórroga. La causa y su encaje quedan pendientes de revisión.",
   "service.priceComponents":[{label:"Mantenimiento preventivo",mode:"FIXED",amountCents:1_440_000,paymentCondition:"Abono mensual tras conformidad de las tareas programadas."},
@@ -129,21 +129,36 @@ it.skipIf(!asset)("sirve solo el borrador experimental y rehúsa una huella ante
     const previous=await request(before.snapshot.sha256);
     expect(previous.status,previous.ok?undefined:await previous.clone().text()).toBe(200);
     await validate("technical.executionLocations",["Sede formativa Madroño"]);
-    await validate("object",HVAC.object.replace("Encinar","Madroño"));
     const after=await (await call(prefix+"/lb103-preflight")).json();
     expect((await request(before.snapshot.sha256)).status).toBe(409);
-    const good=await request(after.snapshot.sha256);
+    const inconsistent=await request(after.snapshot.sha256);
+    expect(inconsistent.status).toBe(409);
+    expect((await inconsistent.json()).error).toMatch(/Objeto.*Prescripciones técnicas.*Seguimiento/u);
+    await validate("object",HVAC.object.replace("Encinar","Madroño"));
+    const partial=await (await call(prefix+"/lb103-preflight")).json();
+    expect((await request(partial.snapshot.sha256)).status).toBe(409);
+    for(const k of ["technical.technicalRequirements","service.performanceControlRegime"] as const) {
+      await validate(k,HVAC[k].replace(/encinar/ig,"Madroño").replace("SÉDE FORMATIVA  ","sede formativa "));
+    }
+    await validate("technical.executionLocations",["Sede formativa Madroño"]);
+    const refreshed=await (await call(prefix+"/lb103-preflight")).json();
+    const good=await request(refreshed.snapshot.sha256);
     expect(good.status,good.ok?undefined:await good.clone().text()).toBe(200);
     expect(good.headers.get("x-contrata-ia-draft-only")).toBe("true");
-    const docs=inspect(Buffer.from(await good.arrayBuffer()));
-    expect(Object.values(docs).every(d=>d.includes("Madroño")&&!d.includes("Encinar"))).toBe(true);
+    const updatedZip=Buffer.from(await good.arrayBuffer());
+    const docs=inspect(updatedZip);
+    expect(Object.values(docs).every(d=>d.includes("Madroño")&&!/encinar/iu.test(d))).toBe(true);
+    if(out) {
+      mkdirSync(out,{recursive:true});
+      writeFileSync(join(out,"CLIMATIZACION_SEDE_CORREGIDA_NO_PUBLICABLE.zip"),updatedZip);
+    }
     // The final endpoint can check its own documented selection without network.
     vi.stubEnv("CONTRATA_IA_PERSISTENCE_URL","https://fixture.invalid");
     vi.stubEnv("CONTRATA_IA_PERSISTENCE_TOKEN","token-falso-de-prueba");
-    const forbidden=await call(prefix+"/lb103-generate","POST",{snapshotSha256:after.snapshot.sha256,documentarySelectionSha256:after.documentarySelection.sha256});
+    const forbidden=await call(prefix+"/lb103-generate","POST",{snapshotSha256:refreshed.snapshot.sha256,documentarySelectionSha256:refreshed.documentarySelection.sha256});
     expect(forbidden.status).toBe(409);
     vi.stubEnv("CONTRATA_IA_SERVICE_ASA_DRAFT","0");
-    expect((await request(after.snapshot.sha256)).status).not.toBe(200);
+    expect((await request(refreshed.snapshot.sha256)).status).not.toBe(200);
   } finally {
     await new Promise<void>(ok=>server.close(()=>ok()));
     rmSync(dir,{recursive:true,force:true});
