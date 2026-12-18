@@ -1,3 +1,6 @@
+import { buildServiceD20Evidence, makeServiceD20Record, serviceD20DownloadReceipt, serviceD20HasDownload, serviceD20Revision, serviceD20State } from "../../application/intake/lb96/ServiceAsaD20Review";
+import { LB120_SERVICE_REVIEW_SCRIPT } from "./LB120ServiceReviewScript";
+import { persistAdaptiveCase } from "../lb6/LB6Server";
 import { fetchServiceAsaDraftBase, generateServiceAsaDraft } from "../../application/intake/lb96/ServiceAsaDraftPackage";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
@@ -129,7 +132,8 @@ function statusFor(error: Error): number {
 function adaptiveUiWithGeneration(): string {
   const tag = '<script src="/lb103-authoritative-generation.js" defer></script><script src="/lb106-virgin-pilot.js" defer></script><script src="/lb107-initial-proposal.js" defer></script><script src="/lb108-economic-starting-point.js" defer></script><script src="/lb109-procedure-processing.js" defer></script><script src="/lb110-capacity-solvency.js" defer></script><script src="/lb111-award-criteria.js" defer></script><script src="/lb112-guarantees.js" defer></script><script src="/lb113-special-execution.js" defer></script><script src="/lb114-subcontracting-assignment.js" defer></script><script src="/lb115-planned-modification.js" defer></script><script src="/lb116-price-revision.js" defer></script><script src="/lb117-execution-receipt-payment.js" defer></script><script src="/lb118-technical-specifications.js" defer></script><script src="/lb119-data-protection-security.js" defer></script><script src="/lb120-document-conclusion.js" defer></script><script src="/lb121-guided-journey.js" defer></script>';
   const ui = namedLoginUi(ADAPTIVE_FLOW_UI);
-  return ui.includes("</body>") ? ui.replace("</body>", `${tag}</body>`) : `${ui}${tag}`;
+  const review = process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1" ? '<script src="/lb120-service-review.js" defer></script>' : "";
+  return ui.includes("</body>") ? ui.replace("</body>", `${tag}${review}</body>`) : `${ui}${tag}${review}`;
 }
 
 function humanUatRoleReadiness() {
@@ -352,6 +356,55 @@ export function createLB103AuthoritativeServer(
       if (request.method === "GET" && url.pathname === "/lb119-data-protection-security.js") { sendText(response,200,LB119_DATA_PROTECTION_SECURITY_SCRIPT,"application/javascript; charset=utf-8"); return; }
       if (request.method === "GET" && url.pathname === "/lb120-document-conclusion.js") { sendText(response,200,LB120_DOCUMENT_CONCLUSION_SCRIPT,"application/javascript; charset=utf-8"); return; }
       if (request.method === "GET" && url.pathname === "/lb121-guided-journey.js") { sendText(response,200,LB121_GUIDED_JOURNEY_SHELL_SCRIPT,"application/javascript; charset=utf-8"); return; }
+
+      if (process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1") {
+        if(request.method==="GET"&&url.pathname==="/lb120-service-review.js"){
+          sendText(response,200,LB120_SERVICE_REVIEW_SCRIPT,"application/javascript; charset=utf-8");return;
+        }
+        const route=/^\/api\/adaptive\/cases\/([^/]+)\/lb120-service-review(?:\/(save|preview|download|confirm))?$/.exec(url.pathname);
+        if(route&&((request.method==="GET"&&!route[2])||(request.method==="POST"&&route[2]))){
+          const action=route[2],id=decodeURIComponent(route[1]!);
+          const actor=security.authenticate(request);
+          security.require(actor,action==="save"||action==="confirm"?"REVIEWER":action?"OPERATOR":"VIEWER");
+          const body=action?await readJson(request):{};
+          const stored=caseStore.get(id),state=serviceD20State(stored);
+          if(!action){sendJson(response,200,state);return;}
+          if(!state.compatible||body.revision!==state.revision){
+            sendJson(response,409,{error:"El expediente ha cambiado o no corresponde a este perfil. Vuelva a abrir la revisión.",productionReady:false});return;
+          }
+          try {
+            if(action==="save"){
+              if(body.confirmData!==true)throw new Error("Confirme expresamente los datos antes de guardar.");
+              const evidence=buildServiceD20Evidence(stored,body.values,actor.id);
+              const saved=caseStore.save(id,stored.answers,undefined,evidence);
+              await persistAdaptiveCase(saved);
+              sendJson(response,200,serviceD20State(saved));return;
+            }
+            if(!state.selected)throw new Error("Guarde y confirme primero el perfil y los datos del borrador de servicios.");
+            const pack=generateServiceAsaDraft({caseId:id,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase());
+            const latest=caseStore.get(id);
+            if(serviceD20Revision(latest)!==state.revision)throw new Error("El expediente ha cambiado. Prepare una nueva vista previa.");
+            if(action==="preview"){
+              sendJson(response,200,{revision:state.revision,packageSha256:pack.sha256,documents:pack.manifest.documents,pending:pack.manifest.pending,review:state.review?.packageSha256===pack.sha256?state.review:null,draftOnly:true,productionReady:false});return;
+            }
+            if(body.packageSha256!==pack.sha256)throw new Error("La huella del paquete no coincide con la vista previa vigente.");
+            if(action==="download"){
+              await persistAdaptiveCase(caseStore.saveUniversalEvidence(latest.caseId,serviceD20DownloadReceipt(latest,pack.sha256,actor.id)));
+              response.setHeader("x-contrata-ia-draft-only","true");
+              response.setHeader("x-contrata-ia-package-sha256",pack.sha256);
+              sendZip(response,pack.bytes,pack.fileName);return;
+            }
+            if(body.confirmReview!==true)throw new Error("Confirme que ha revisado los tres ODT del borrador.");
+            if(!serviceD20HasDownload(latest,pack.sha256,actor.id))throw new Error("Descargue con su sesión el ZIP de esta versión antes de registrar la revisión.");
+            const saved=caseStore.saveUniversalEvidence(latest.caseId,makeServiceD20Record(latest,pack,actor.id));
+            await persistAdaptiveCase(saved);
+            sendJson(response,200,serviceD20State(saved));
+          } catch(error) {
+            sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});
+          }
+          return;
+        }
+      }
 
       const lb120PreviewCaseId = request.method === "POST" ? lb120CaseId(url.pathname, "preview") : null;
       if (lb120PreviewCaseId) {

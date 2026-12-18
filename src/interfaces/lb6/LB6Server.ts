@@ -79,7 +79,7 @@ function requireRole(request: IncomingMessage, minimum: ApplicationRole) { const
 function eventFeatures(value: unknown): readonly EventFeature[] { if (!Array.isArray(value)) return []; return value.map(String) as EventFeature[]; }
 function eventAnswers(value: unknown): Readonly<Partial<Record<EventAnswerId, unknown>>> { if (!value || typeof value !== "object" || Array.isArray(value)) return {}; return value as Readonly<Partial<Record<EventAnswerId, unknown>>>; }
 function adaptiveAnswers(value: unknown): AdaptiveFlowAnswers { if (!value || typeof value !== "object" || Array.isArray(value)) return {}; return value as AdaptiveFlowAnswers; }
-async function persistAdaptiveCase(value: AdaptiveStoredCase): Promise<AdaptiveStoredCase> { if (adaptiveRemote) await adaptiveRemote.persist(value); return value; }
+export async function persistAdaptiveCase(value: AdaptiveStoredCase): Promise<AdaptiveStoredCase> { if (adaptiveRemote) await adaptiveRemote.persist(value); return value; }
 
 export function createLB6Server(): http.Server {
   return http.createServer(async (request, response) => {
