@@ -4,6 +4,7 @@ import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRender
 import { narrativeUsesRetiredExecutionLocation } from "../lb52/ExecutionLocationHistory";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { zipStoredFiles } from "../lb95/StoredZipPackage";
+import { parseServiceAsaReview, reconcileServiceAsaReview } from "./ServiceAsaReviewDecisions";
 import { parseServicePriceComponents } from "./ServiceAsaDraftEconomics";
 
 export const SERVICE_ASA_BASE_URL = "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/10/2026_10_16_pcap_servicios_abierto_simplificado_abreviado_autofinanciada.odt";
@@ -77,6 +78,26 @@ function scoped(original:string,term:string,replace:string,index:number) {
   return original.replace(term,()=>replace);
 }
 
+function replaceTableRows(xml:string, header:string, rows:readonly (readonly string[])[]):string {
+  const marker=xml.indexOf(header);
+  const start=xml.lastIndexOf("<table:table ",marker);
+  const end=xml.indexOf("</table:table>",marker);
+  if(marker<0||start<0||end<0)throw new Error("No se reconoce la tabla oficial: "+header);
+  const table=xml.slice(start,end+"</table:table>".length);
+  if(!rows.length)return xml.slice(0,start)+xml.slice(end+"</table:table>".length);
+  const matches=[...table.matchAll(/<table:table-row(?=[ >])[^>]*>.*?<\/table:table-row>/gsu)];
+  if(matches.length<2)throw new Error("No hay fila de modelo para "+header);
+  const model=matches[1]![0];
+  const newRows=rows.map(data=>{
+    let n=0;
+    const updated=model.replace(/(<table:table-cell(?=[ >])[^>]*>).*?(<\/table:table-cell>)/gsu,(_,open,close)=>open+p(data[n++]??"","P126")+close);
+    if(n!==data.length)throw new Error("Columnas oficiales incompatibles: "+header);
+    return updated;
+  }).join("");
+  const first=matches[1]!.index, last=matches.at(-1)!;
+  return xml.slice(0,start)+table.slice(0,first)+newRows+table.slice(last.index+last[0].length)+xml.slice(end+"</table:table>".length);
+}
+
 function canonical(title:string,caseId:string,sections:readonly (readonly [string,readonly string[]])[]) {
   const body=sections.map(([heading,values],i)=>`<text:h text:style-name="Section" text:outline-level="1">${escape(`${i+1}. ${heading}`)}</text:h>`+values.map(value=>p(value,"Body")).join("")).join("");
   const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles><style:style style:name="Title" style:family="paragraph"><style:text-properties fo:font-size="16pt" fo:font-weight="bold" fo:color="#154638"/></style:style><style:style style:name="Section" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.35cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold" fo:color="#164f3f"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:line-height="115%" fo:margin-bottom="0.18cm"/><style:text-properties fo:font-size="11pt"/></style:style></office:automatic-styles><office:body><office:text>${p(DRAFT,"Title")}${p(title,"Title")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
@@ -100,17 +121,33 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const authority=text(record,"administrative.contractingAuthority"), lots=text(record,"lots.noDivisionJustification");
   const base=integer(record,"baseTenderBudgetCents",1),vat=integer(record,"economic.initialVatAmountCents");
   const gross=integer(record,"economic.initialPblVatIncludedCents",1),ve=integer(record,"economic.legalEstimatedValueCents",1);
-  const veMethod=text(record,"economic.estimatedValueCalculationMethod");
+
   if(base+vat!==gross || ve<base || ve>=6_000_000) throw new Error("La base, el IVA, el PBL o el valor estimado no concilian con el perfil abreviado.");
   const duration=integer(record,"durationMonths",1), extensions=integer(record,"extensionMonths");
   const requirements=text(record,"technical.technicalRequirements"), control=text(record,"service.performanceControlRegime");
   const conforming=text(record,"execution.receiptAndAcceptanceRegime");
   const components=parseServicePriceComponents(confirmed(record,"service.priceComponents"));
   if(components.reduce((sum,row)=>sum+row.amountCents,0)!==base)throw new Error("La suma de las prestaciones debe igualar la base sin IVA.");
+  const review=parseServiceAsaReview(confirmed(record,"service.asaReviewDecisions"));
+  const {increaseCents,target,comparison}=reconcileServiceAsaReview(review,base,gross,ve,extensions,components);
+  const {budget,award,condition,technical,modification,subrogation}=review;
+  const veMethod=`Importe inicial sin IVA: ${cash(base)}; prórrogas: ${cash(modification.extensionCents)}; modificación al alza: ${cash(increaseCents)}.`;
+  const costs=[`Costes directos: ${cash(budget.direct)}; costes indirectos: ${cash(budget.indirect)}; restantes gastos y margen: ${cash(budget.other)}.`,`Base de cálculo laboral: ${budget.labour}`,`Fuente y método de precios: ${budget.pricingEvidence}`];
+  const priceFormula=`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
+  const qual=(q:typeof award.quality[number])=>`${q.name} · ${q.points} puntos: ${q.method} Vinculación: ${q.link}`;
+  const special=`${condition.text} Comprobación: ${condition.verification}`;
+  const more=modification.increase?`Mayores necesidades limitadas a «${target!.label}» (DA 33.ª LCSP). Causa: ${modification.increase.cause}`:"No se prevé modificación al alza por mayores necesidades.";
+  const moreLimit=modification.increase?`Hasta ${modification.increase.extraUnits} unidades adicionales al precio unitario adjudicado, sin cambiarlo; máximo estimado sin IVA: ${cash(increaseCents)}. No afecta al tanto alzado ni garantiza consumo.`:"No procede.";
+  const moreProcess=modification.increase?`Se tramitará antes de agotar el presupuesto máximo aplicable a esa prestación. ${modification.increase.procedure}`:"No procede.";
+  const subDecision=`Subrogación: ${subrogation.required?"Sí":"No"}. ${subrogation.reason}`;
+  const tasks=technical.tasks.map(t=>`${t.scope} Frecuencia o activación: ${t.frequency} Plazo: ${t.deadline} Verificación: ${t.proof}`);
   const narrativeFields = [
     ["Objeto",title],["Necesidad",need],["Insuficiencia de medios",ownMeans],["Motivación de lotes",lots],
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
-    ["Cálculo del valor estimado",veMethod],
+    ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",task] as const),
+    ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
+    ["Subrogación",subDecision],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
+    ["Valoración de ofertas",award.abnormal],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
   ] as const;
   const retired=record.fields["technical.executionLocations"]?.executionLocationHistory?.retired??[];
@@ -119,7 +156,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const economics=components.map(row=>`${row.label}: ${row.mode==="FIXED"?"a tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`}; ${cash(row.amountCents)} sin IVA.`);
   const payments=components.map(row=>`${row.label}: ${row.paymentCondition}`);
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
-  const pending=["PENDIENTE DE REVISIÓN: restantes decisiones del Anexo I, justificación del presupuesto y del procedimiento, modificación y, en su caso, DA 33.ª, criterios y condiciones de ejecución, anexos aplicables y validación humana."];
+  const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación."];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
     ...components.map(row=>row.mode==="FIXED"?
       `${row.label} · Importe total ofertado sin IVA (letra y cifra): _____________________ €.`:
@@ -134,19 +171,38 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:629,apply:original=>scoped(original,"Sí/No","No",629)+p(lots)},
     placeholder(631,"No procede (sin división en lotes)."),
     placeholder(678,eur(base)),placeholder(679,eur(vat)),placeholder(680,eur(gross)),
+    {index:683,apply:()=>costs.map(x=>p(x,"P121")).join("")},
+    {index:684,apply:()=>""},
+    {index:698,apply:original=>scoped(original,"Ordinaria/Anticipada",budget.processing,698)},
     placeholder(702,eur(ve)),placeholder(703,veMethod),
     {index:707,apply:original=>placeholder(707,"véase el desglose de las prestaciones:").apply(original)+economics.map(line=>p(line)).join("")},
     placeholder(723,String(duration)),
     {index:726,apply:original=>scoped(original,"Sí/No",extensions?"Sí":"No",726)},
     placeholder(727,extensions?String(extensions)+" meses":"No procede."),
-    placeholder(736,authority),placeholder(918,"Véase la condición de abono de cada prestación."),
+    placeholder(736,authority),
+    {index:769,apply:original=>scoped(original,"Sí/No",subrogation.required?"Sí":"No",769)+p(subDecision)},
+    {index:770,apply:original=>subrogation.required?original:""},
+    {index:795,apply:original=>scoped(original,"Sí/No",award.quality.length?"No":"Sí",795)+ (award.singleJustification?p(award.singleJustification):"")},
+    after(798,priceFormula),
+    ...[799,800].map((index,j)=>({index,apply:()=>award.quality[j]?p(qual(award.quality[j]!)):""})),
+    ...[806,807].map((index,j)=>({index,apply:()=>award.quality[j]?p(`${award.quality[j]!.name}: ${award.quality[j]!.proof}`):""})),
+    placeholder(809,award.abnormal),
+    placeholder(825,special),
+    placeholder(918,"Pagos parciales. Véase la condición de abono de cada prestación."),
     {index:919,apply:original=>placeholder(919,"Según la prestación:").apply(original)+payments.map(line=>p(line)).join("")},
+    {index:980,apply:original=>scoped(scoped(original,">_</text:span>","></text:span>",980),">______</text:span>",`>${modification.reductionPercent}</text:span>`,980)},
+    {index:982,apply:()=>p(more,"P108")},
+    {index:985,apply:()=>p(moreLimit,"P179")},
+    {index:986,apply:()=>p(moreProcess,"P180")},
+    ...[988,990,991,992].map(index=>({index,apply:()=>""})),
     placeholder(1219,caseId),placeholder(1220,title),placeholder(1221,"No procede (sin división en lotes)."),
     {index:1229,apply:original=>{
       if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
-      return annexOffer.map(line=>p(line,"P149")).join("");
+      return [...annexOffer,`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
     }},
-    {index:1232,apply:original=>scoped(original,"A esta cantidad le corresponde un IVA","El IVA de la oferta asciende a",1232)},
+    {index:1232,apply:original=>scoped(original,'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>',"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
+    {index:1238,apply:()=>p("Solo se admitirá una oferta por licitador. Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del importe de comparación.","P149")},
+    {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${subrogation.source}.`,"P226"):p("No procede en este expediente de prueba.","P226")},
   ];
   let output=xml;
   for(const change of changes.sort((a,b)=>b.index-a.index)){
@@ -154,18 +210,25 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     if(!row||row.end<row.start)throw new Error(`Ancla física ausente: ${change.index}.`);
     output=output.slice(0,row.start)+change.apply(xml.slice(row.start,row.end))+output.slice(row.end);
   }
+  output=replaceTableRows(output,">Año</text:p>",budget.annualities.map(a=>[String(a.year),cash(a.gross),a.budgetCode]));
+  output=replaceTableRows(output,"Identificador del trabajador/a",subrogation.staff.map(w=>[w.code,w.agreement,w.category,w.contract,w.hours,w.seniority,w.expiry,cash(w.salary),cash(w.contribution)]));
+  if(subrogation.required){
+    const header=output.indexOf("Identificador del trabajador/a");
+    const tableEnd=output.indexOf("</table:table>",header)+"</table:table>".length;
+    output=output.slice(0,tableEnd)+subrogation.staff.map(w=>p(`${w.code} · Pactos aplicables: ${w.terms}`)).join("")+output.slice(tableEnd);
+  }
   const rendered=entries.map(x=>x.name===file.name?{...x,bytes:Buffer.from(output,"utf8")}:x);
   if(computeOdtStyleFingerprint(rendered)!==computeOdtStyleFingerprint(entries))throw new Error("El render del borrador ha alterado los estilos del modelo.");
   const docs=[
     {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(rendered)},
     {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,[
       ["Necesidad e insuficiencia de medios propios",[need,ownMeans]],["Objeto y lugar de ejecución",[title,`CPV: ${cpv}.`,...sites]],["División en lotes",[lots]],
-      ["Presupuesto, precio y valor estimado",[...totals,...economics]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
-      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+authority+".","Seguimiento: "+control,...payments]],["Decisiones pendientes",pending],
+      ["Presupuesto, precio y valor estimado",[...totals,...costs,...economics,...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`)]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
+      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+authority+".","Seguimiento: "+control,...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[more,moreLimit,moreProcess]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,[
       ["Objeto y finalidad",[title,need]],["Lugar y plazo de ejecución",[...sites,`Plazo inicial: ${duration} meses.`]],
-      ["Prescripciones técnicas",[requirements]],["Seguimiento y conformidad",[control,conforming]],["Revisión técnica",["Contrastar y completar el alcance, los medios exigidos y los anexos técnicos antes de cualquier aprobación."]],
+      ["Prescripciones técnicas",[requirements,technical.inventory,...tasks]],["Seguimiento y conformidad",[control,conforming,special]],["Revisión técnica",["Contrastar y completar el alcance, los medios exigidos y los anexos técnicos antes de cualquier aprobación."]],
     ])},
   ];
   const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,

@@ -1,4 +1,5 @@
 import { SERVICE_VERTICAL_FIELD_MANIFEST } from "../lb96/ServiceVerticalFieldManifest";
+import { parseServiceAsaReview } from "../lb96/ServiceAsaReviewDecisions";
 import { parseServicePriceComponents } from "../lb96/ServiceAsaDraftEconomics";
 import { assertLB120ConsentRecord, LB120_CONSENT_FIELD } from "../../universal/LB120DocumentConclusion";
 import type { EvidenceField, EvidenceReference } from "../../../domain/expediente/EvidenceField";
@@ -45,6 +46,8 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
     assertLB120ConsentRecord(mutation.value, actorId);
   } else if (mutation.fieldPath === "administrative.pcapAnnexIResidualDecisions") {
     assertSupplyAsaAnnexIResidualDecisions(mutation.value);
+  } else if (mutation.fieldPath === "service.asaReviewDecisions") {
+    parseServiceAsaReview(mutation.value);
   } else if (mutation.fieldPath === "service.priceComponents") {
     parseServicePriceComponents(mutation.value);
   } else if (mutation.fieldPath === "execution.plannedModificationRegime" && typeof mutation.value === "object" && mutation.value && !Array.isArray(mutation.value)) {
