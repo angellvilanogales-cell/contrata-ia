@@ -35,9 +35,14 @@ const wait=(x)=>field(x).waitFor();
 const val=(x)=>field(x).inputValue();
 async function status(x){if(await field(x).count())console.log(x,await field(x).innerText());}
 const stage=121;
+const mixed=process.env.CONTRATA_GUIDED_MIXED_PRICE==="1";
+const initialMethod=mixed?"Puntos = 85 × menor importe comparable / importe comparable ofertado. Compare el importe fijo de preventivo más 100 veces el precio de la hora de correctivo; redondeo a dos decimales.":"Puntos = 85 × menor importe total sin IVA / importe total ofertado sin IVA; redondeo a dos decimales.";
+const revisedMethod="Valoración separada: preventivo, 17 puntos × menor importe fijo admitido / importe fijo ofertado; correctivo, 68 puntos × menor tarifa por hora admitida / tarifa por hora ofertada. Sume las dos puntuaciones y redondee a dos decimales.";
  await p.goto(url+"/adaptive",{waitUntil:"domcontentloaded"});
+ // Keep this price regression independent of the legacy shell’s delayed initialization events.
+ await p.waitForTimeout(3200);
  await click("newAdaptiveCase");await wait("lb107Description");
- await fill("lb107Description","Servicio de mantenimiento preventivo y correctivo de los equipos de climatización y aire acondicionado del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales, registro de incidencias y reparación por horas ante avisos. Duración inicial de doce meses. La unidad promotora no dispone de técnicos ni equipos propios para las revisiones.");
+ await fill("lb107Description","Servicio de mantenimiento preventivo y correctivo de los equipos de climatización y aire acondicionado del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales y registro de incidencias. "+(mixed?"Preventivo a tanto alzado y 100 horas programadas de correctivo a precio unitario.":"Abono a tanto alzado del servicio integral programado.")+" Duración inicial de doce meses. La unidad promotora no dispone de técnicos ni equipos propios para las revisiones.");
  await click("lb107Analyze");await wait("lb107Object");
  console.log("107 propuestas",await val("lb107Type"),await val("lb107Lots"),await p.locator(".lb107CpvChoice").evaluateAll(a=>a.map(x=>x.dataset.code)));
  assert.equal(await val("lb107Type"),"SERVICE");
@@ -78,7 +83,8 @@ const stage=121;
  }
  if(stage>=112){
  await p.locator(".lb111Weight").first().fill("85");
- await p.locator(".lb111Method").first().fill("Puntos = 85 × oferta más baja / oferta valorada. El importe comparable suma el preventivo y el correctivo según las unidades de referencia.");
+ await select("lb111ServicePriceBasis",mixed?"FIXED_AND_UNIT":"FIXED_ONLY");
+ await p.locator(".lb111Method").first().fill(initialMethod);
  await click("lb111AddCriterion");const q=p.locator(".lb111Name").nth(1); await q.fill("Reducción del plazo de intervención urgente");
  await p.locator(".lb111Weight").nth(1).fill("15");
  await p.locator(".lb111Method").nth(1).fill("15 puntos si la intervención urgente se inicia en dos horas; 0 puntos si se mantiene el plazo de cuatro horas.");
@@ -86,6 +92,7 @@ const stage=121;
  await select("lb111Abnormal","CUSTOM_OBJECTIVE_PARAMETERS");
  await click("lb111Analyze");await wait("lb111Confirm");await click("lb111Confirm");await wait("lb111Review");console.log("111 validado");
  }
+ async function finishGuided(){
  if(stage>=113){
  await fill("lb112WarrantyWhy","Doce meses para detectar defectos de las reparaciones en condiciones estacionales de funcionamiento.");
  await click("lb112Analyze");await wait("lb112Confirm");await click("lb112Confirm");await wait("lb112Review");console.log("112 validado");
@@ -106,6 +113,8 @@ const stage=121;
  if(stage>=120){
  await click("lb119Analyze");await wait("lb119Confirm");await click("lb119Confirm");await wait("lb119Review");console.log("119 validado"); }
  if(await field("lb120Preview").count()){await click("lb120Preview");await p.waitForTimeout(500);await status("lb120Status");}else{await wait("lb120OpenServiceFromGuided");await status("lb120Status");}
+ }
+ await finishGuided();
  if(stage>=121){
   await wait("lb120OpenServiceFromGuided");await click("lb120OpenServiceFromGuided");
   const form=p.locator("#serv-d20-form");
@@ -114,6 +123,7 @@ const stage=121;
   for(const [k,v] of Object.entries({"technical.executionLocations":"Centro Cívico Arrayán","budget.directCents":"10944.00","budget.indirectCents":"2592.00","budget.otherCents":"864.00","award.pricePoints":"85","economic.initialVatAmountCents":"3024.00","durationMonths":"12"}))
     assert.equal(await nested(k).inputValue(),v,k);
   assert.match(await nested("technical.technicalRequirements").inputValue(),/dos bombas/);
+  assert.equal(await nested("award.guidedPriceMethod").inputValue(),initialMethod);
   assert.match(await nested("condition.text").inputValue(),/salariales/);
   assert.match(await nested("budget.pricingEvidence").inputValue(),/Estudio_simulado_Arrayan/);
   const qr=form.locator('[data-row="quality"]').first();assert.match(await qr.locator('[data-field="method"]').inputValue(),/15 puntos/);
@@ -137,10 +147,20 @@ const stage=121;
   await set(row("components"),"amountCents","14400");
   await set(row("annualities"),"grossCents","17424");
   await saveReview();await see("Datos guardados");
+  if(mixed){
+    await click("serv-d20-preview");await see("no respetan la modalidad de precio");
+    assert.equal(await field("serv-d20-download").count(),0);
+    for(const [k,v] of Object.entries({label:"Preventivo",amountCents:"9600",paymentCondition:"Abono mensual del preventivo: 800 € sin IVA tras conformidad."}))await set(row("components"),k,v);
+    await click("serv-d20-add-components");
+    for(const [k,v] of Object.entries({label:"Correctivo",mode:"UNIT",quantity:"100",rateCents:"48",unit:"hora",paymentCondition:"Abono de horas correctivas efectivamente ejecutadas y conformadas."}))await set(row("components",1),k,v);
+    await click("serv-d20-add-tasks");
+    for(const [k,v] of Object.entries({scope:"Intervención correctiva urgente.",frequency:"Al registrarse una avería.",deadline:"Inicio dentro de cuatro horas salvo mejora ofertada.",proof:"Registro de aviso, hora de intervención y horas conformadas."}))await set(row("tasks",1),k,v);
+    await saveReview();await see("Datos guardados");
+  }
   await click("serv-d20-preview");await see("Vista previa preparada");
   const first=(await p.locator("#serv-d20-result p").first().innerText()).split(": ").at(-1);
   const download=p.waitForEvent("download");await click("serv-d20-download");
-  const zipPath=join(out,"Contrata-IA_D20_Centro_Civico_Arrayan_NO_PUBLICABLE.zip");
+  const zipPath=join(out,mixed?"Contrata-IA_Arrayan_Horas_NO_PUBLICABLE.zip":"Contrata-IA_D20_Centro_Civico_Arrayan_NO_PUBLICABLE.zip");
   await (await download).saveAs(zipPath);await see("ZIP de revisión descargado");
   const {createHash}=await import("node:crypto");
   assert.equal(createHash("sha256").update(readFileSync(zipPath)).digest("hex"),first);
@@ -151,7 +171,35 @@ const stage=121;
   assert.equal(approved.productionReady,false);
   const final=await p.request.post(url+"/api/adaptive/cases/"+id+"/lb120-consent",{data:{}});
   assert.equal(final.status(),409);
-  console.log("D20_GUIADO_COMPLETO",id,first,zipPath);
+  const {readOdtZip}=await import(pathToFileURL(join(process.cwd(),"dist/application/intake/lb23/OdtPackageCodec.js")));
+  const odtXml=(zip,doc)=>Buffer.from(readOdtZip(readOdtZip(readFileSync(zip)).find(x=>x.name===doc).bytes).find(x=>x.name==="content.xml").bytes).toString();
+  const pcap="PCAP_BORRADOR.odt", memory="MEMORIA_BORRADOR.odt";
+  for(const name of [pcap,memory])assert.ok(odtXml(zipPath,name).includes(initialMethod));
+  if(mixed){
+    assert.match(odtXml(zipPath,pcap),/Precio unitario ofertado sin IVA/);
+    await click("lb111Review");await click("lb111Correct");await p.locator(".lb111Method").first().fill(revisedMethod);
+    assert.equal(await p.locator(".lb111Weight").first().inputValue(),"85");
+    await click("lb111Analyze");await wait("lb111Confirm");await click("lb111Confirm");await wait("lb111Review");
+    await finishGuided();
+    await click("lb120OpenServiceFromGuided");
+    assert.equal(await nested("award.guidedPriceMethod").inputValue(),revisedMethod);
+    await click("serv-d20-preview");await see("fórmula de precio validada en el paso 3 cambió");
+    assert.equal(await field("serv-d20-download").count(),0);
+    await saveReview();await see("Datos guardados");
+    await click("serv-d20-preview");await see("Vista previa preparada");
+    const second=(await p.locator("#serv-d20-result p").first().innerText()).split(": ").at(-1);assert.notEqual(first,second);
+    const latest=await p.request.get(url+"/api/adaptive/cases/"+id+"/lb120-service-review").then(r=>r.json());
+    const stale=await p.request.post(url+"/api/adaptive/cases/"+id+"/lb120-service-review/download",{data:{revision:latest.revision,packageSha256:first}});assert.equal(stale.status(),409);
+    const again=p.waitForEvent("download");await click("serv-d20-download");await (await again).saveAs(zipPath);await see("ZIP de revisión descargado");
+    assert.equal(createHash("sha256").update(readFileSync(zipPath)).digest("hex"),second);
+    for(const name of [pcap,memory]){
+      const x=odtXml(zipPath,name);assert.ok(x.includes(revisedMethod));assert.ok(!x.includes(initialMethod));
+      assert.match(x,/Abono mensual del preventivo/);assert.match(x,/Abono de horas correctivas efectivamente ejecutadas/);
+    }
+    assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/Inicio dentro de cuatro horas/);
+    await field("serv-d20-confirm-check").check();await click("serv-d20-confirm");await see("Revisión técnica registrada");
+    console.log("D20_GUIADO_PRECIO_MIXTO",id,first,second,zipPath);
+  }else console.log("D20_GUIADO_COMPLETO",id,first,zipPath);
  }
  }finally{
  await b?.close();

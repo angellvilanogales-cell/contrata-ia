@@ -15,7 +15,7 @@ var groups=[
  ["budget.directCents","Costes directos (€)","money"],["budget.indirectCents","Costes indirectos (€)","money"],["budget.otherCents","Otros costes y margen (€)","money"],
  ["budget.processing","Tramitación del gasto","select",["Ordinaria","Anticipada"]],["budget.pricingEvidence","Fuente y método del cálculo","textarea"],["budget.labour","Desglose laboral o justificación","textarea"]]],
  ["award","Reglas de oferta y condición especial",[
- ["award.pricePoints","Puntos del precio","integer"],["award.singleJustification","Motivación si el precio es el único criterio","textarea"],["award.abnormal","Parámetros objetivos de baja anormal","textarea"],
+ ["award.pricePoints","Puntos del precio","integer"],["award.guidedPriceMethod","Fórmula de precio validada en el paso 3","textarea"],["award.singleJustification","Motivación si el precio es el único criterio","textarea"],["award.abnormal","Parámetros objetivos de baja anormal","textarea"],
  ["condition.text","Condición especial de ejecución","textarea"],["condition.verification","Cómo se comprueba la condición especial","textarea"]]],
  ["technical","Inventario, tareas y plazos",[
  ["technical.inventory","Inventario o alcance de partida","textarea"]]],
@@ -97,6 +97,7 @@ function collect(){
    if(k.indexOf("modification.increase.")===0&&choices.increase!=="Sí")return;
    if(k==="subrogation.source"&&choices["subrogation.required"]!=="Sí")return;
    if(k==="award.singleJustification"&&quality.length)return;
+   if(k==="award.guidedPriceMethod"&&!state.guidedPrice)return;
    set(review,k,input(form.querySelector('[data-field="'+k+'"]')));
  });});
  if(choices.increase!=="Sí")review.modification.increase=null;
@@ -160,7 +161,14 @@ function editView(){
   var area=element("fieldset");area.append(element("legend",g[1]));
   g[2].forEach(function(f){var value=f[0]==="increase"?(get(data,"modification")?!!get(data,"modification.increase"):undefined):get(data,f[0]);field(area,f,value);});
   if(g[0]==="cost")table(area,"annualities",get(data,"budget.annualities"));
-  if(g[0]==="award")table(area,"quality",get(data,"award.quality"));
+  if(g[0]==="award"){
+   var method=area.querySelector('[data-field="award.guidedPriceMethod"]');method.readOnly=true;
+   method.parentNode.hidden=!state.guidedPrice;
+   var points=area.querySelector('[data-field="award.pricePoints"]');points.readOnly=!!state.guidedPrice;
+   if(state.guidedPrice)area.append(element("p","La fórmula, la modalidad de precio y sus puntos se cambian en el paso 3, no en D20.","info"));
+   if(state.priceGuidanceError)area.append(element("p",state.priceGuidanceError,"warning"));
+   table(area,"quality",get(data,"award.quality"));
+  }
   if(g[0]==="technical")table(area,"tasks",get(data,"technical.tasks"));
   if(g[0]==="staff")table(area,"staff",get(data,"subrogation.staff"));
   form.append(area);

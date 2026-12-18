@@ -1,3 +1,4 @@
+import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
 import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -131,9 +132,18 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const review=parseServiceAsaReview(confirmed(record,"service.asaReviewDecisions"));
   const {increaseCents,target,comparison}=reconcileServiceAsaReview(review,base,gross,ve,extensions,components);
   const {budget,award,condition,technical,modification,subrogation}=review;
+  const guidedPrice=readServiceGuidedPrice(record.fields);
+  if(guidedPrice){
+    const fixed=components.some(c=>c.mode==="FIXED"),unit=components.some(c=>c.mode==="UNIT");
+    const actual=fixed&&unit?"FIXED_AND_UNIT":fixed?"FIXED_ONLY":"UNIT_ONLY";
+    if(actual!==guidedPrice.basis)throw new Error("Las prestaciones de D20 no respetan la modalidad de precio validada en el paso 3. Revise las filas a tanto alzado y por unidades.");
+    if(award.pricePoints!==guidedPrice.points||award.guidedPriceMethod!==guidedPrice.method){
+      throw new Error("La fórmula de precio validada en el paso 3 cambió o no se ha incorporado. Vuelva a abrir D20, revise los datos recuperados y guárdelos de nuevo.");
+    }
+  }
   const veMethod=`Importe inicial sin IVA: ${cash(base)}; prórrogas: ${cash(modification.extensionCents)}; modificación al alza: ${cash(increaseCents)}.`;
   const costs=[`Costes directos: ${cash(budget.direct)}; costes indirectos: ${cash(budget.indirect)}; restantes gastos y margen: ${cash(budget.other)}.`,`Base de cálculo laboral: ${budget.labour}`,`Fuente y método de precios: ${budget.pricingEvidence}`];
-  const priceFormula=`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
+  const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula validada en el paso 3: ${guidedPrice.method}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
   const qual=(q:typeof award.quality[number])=>`${q.name} · ${q.points} puntos: ${q.method} Vinculación: ${q.link}`;
   const special=`${condition.text} Comprobación: ${condition.verification}`;
   const more=modification.increase?`Mayores necesidades limitadas a «${target!.label}» (DA 33.ª LCSP). Causa: ${modification.increase.cause}`:"No se prevé modificación al alza por mayores necesidades.";
@@ -147,7 +157,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",task] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
     ["Subrogación",subDecision],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
-    ["Valoración de ofertas",award.abnormal],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
+    ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
   ] as const;
   const retired=record.fields["technical.executionLocations"]?.executionLocationHistory?.retired??[];
@@ -198,10 +208,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     placeholder(1219,caseId),placeholder(1220,title),placeholder(1221,"No procede (sin división en lotes)."),
     {index:1229,apply:original=>{
       if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
-      return [...annexOffer,`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
+      return [...annexOffer,guidedPrice?`Importe de referencia sin IVA para totalizar la oferta = ${comparison}: _____________________ €. La puntuación se obtiene aplicando la fórmula del apartado 7 del Anexo I.`:`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
     }},
-    {index:1232,apply:original=>scoped(original,'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>',"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
-    {index:1238,apply:()=>p("Solo se admitirá una oferta por licitador. Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del importe de comparación.","P149")},
+    {index:1232,apply:original=>scoped(original,'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>',guidedPrice?"IVA separado, calculado sobre el importe de referencia sin IVA (al tipo o tipos aplicables):":"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
+    {index:1238,apply:()=>p("Solo se admitirá una oferta por licitador. Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del "+(guidedPrice?"importe de referencia.":"importe de comparación."),"P149")},
     {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${subrogation.source}.`,"P226"):p("No procede en este expediente de prueba.","P226")},
   ];
   let output=xml;

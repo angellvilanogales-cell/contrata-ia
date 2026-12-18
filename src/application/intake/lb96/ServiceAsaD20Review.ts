@@ -1,3 +1,4 @@
+import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
 import type { AdaptiveStoredCase } from "../../../infrastructure/operations/lb7/AdaptiveCaseStore";
 import type { EvidenceField } from "../../../domain/expediente/EvidenceField";
@@ -68,8 +69,17 @@ export function serviceD20State(c:AdaptiveStoredCase){
   const compatible=(!guided||guided==="SERVICE")&&Object.entries(profile).every(([key,v])=>!evidence[key]||evidence[key]?.value===v);
   const revision=serviceD20Revision(c);
   const prior=evidence[SERVICE_ASA_D20_RECORD]?.value;
+  const values={...inheritedGuidedReview(evidence),...Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]]))};
+  let priceGuidanceError:string|undefined, guidedPrice;
+  try { guidedPrice=readServiceGuidedPrice(evidence); } catch(error) { priceGuidanceError=(error as Error).message; }
+  if(guidedPrice){
+    const current=values["service.asaReviewDecisions"];
+    const draft=isObject(current)?current:{};
+    const oldAward=isObject(draft.award)?draft.award:{};
+    values["service.asaReviewDecisions"]={...draft,award:{...oldAward,pricePoints:guidedPrice.points,guidedPriceMethod:guidedPrice.method}};
+  }
   return {caseId:c.caseId,selected,compatible,revision,review:isObject(prior)&&prior.revision===revision?prior:null,
-    values:{...inheritedGuidedReview(evidence),...Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]]))},
+    values,guidedPrice,priceGuidanceError,
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){

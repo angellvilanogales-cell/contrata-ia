@@ -35,6 +35,7 @@ export function parseServiceAsaReview(value:unknown){
   if(b.processing!=="Ordinaria"&&b.processing!=="Anticipada")throw new Error("Indique si la tramitación del gasto es ordinaria o anticipada.");
   const award=obj(r.award,"los criterios de adjudicación");
   const pricePoints=num(award.pricePoints,"ponderación del precio",1,100);
+  const guidedPriceMethod=award.guidedPriceMethod===undefined?undefined:txt(award.guidedPriceMethod,"la fórmula de precio validada en el paso 3");
   const quality=array(award.quality,"los criterios automáticos de calidad",0,2,x=>{
     const q=obj(x,"el criterio de calidad");
     return {name:txt(q.name,"nombre del criterio"),points:num(q.points,"puntos",1,99),method:txt(q.method,"fórmula o baremo objetivo"),proof:txt(q.proof,"prueba de la mejora"),link:txt(q.link,"vinculación con el objeto")};
@@ -67,7 +68,7 @@ export function parseServiceAsaReview(value:unknown){
   if(!unique(staff.map(w=>w.code)))throw new Error("No repita referencias de personal en el Anexo XIV.");
   return {
     budget:{direct,indirect,other,annualities,processing:b.processing,pricingEvidence:txt(b.pricingEvidence,"el estudio de precios o su fuente"),labour:txt(b.labour,"el desglose laboral aplicable o su justificación")},
-    award:{pricePoints,quality,singleJustification,abnormal},
+    award:{pricePoints,quality,singleJustification,abnormal,guidedPriceMethod},
     condition:{text:txt(condition.text,"la condición especial"),verification:txt(condition.verification,"la comprobación de la condición especial")},
     technical:{inventory,tasks}, modification:{reductionPercent,increase,extensionCents:num(m.extensionCents,"valor previsto de las prórrogas")},
     subrogation:{required,reason,source,staff},
