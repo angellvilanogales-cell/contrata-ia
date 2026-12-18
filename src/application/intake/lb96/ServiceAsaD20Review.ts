@@ -19,6 +19,48 @@ function digest(x:unknown){return createHash("sha256").update(JSON.stringify(x))
 export function serviceD20Revision(c:AdaptiveStoredCase) {
   return digest([c.caseId,Object.entries(c.universalEvidence??{}).filter(([k])=>!k.startsWith("closure.")).sort(([a],[b])=>a<b?-1:a>b?1:0)]);
 }
+/** Derive only information an upstream reviewer actually validated. Missing decisions stay blank. */
+function inheritedGuidedReview(evidence:NonNullable<AdaptiveStoredCase["universalEvidence"]>){
+  const read=(key:string)=>{
+    const f=evidence[key];
+    return f?.status==="HUMAN_VALIDATED"&&f.humanValidated&&f.humanValidation?.by&&f.humanValidation.at?f.value:undefined;
+  };
+  const existing=read("service.asaReviewDecisions");
+  const values:Record<string,unknown>={};
+  if(!read("service.performanceControlRegime")&&typeof read("execution.performanceMonitoringRegime")==="string")
+    values["service.performanceControlRegime"]=read("execution.performanceMonitoringRegime");
+  const budget:Record<string,unknown>={},award:Record<string,unknown>={},condition:Record<string,unknown>={},modification:Record<string,unknown>={};
+  const breakdown=read("economic.pblCostBreakdown");
+  for(const [caption,key] of [["Costes directos","directCents"],["Costes indirectos","indirectCents"],["Otros gastos","otherCents"]] as const){
+    const row=Array.isArray(breakdown)?breakdown.find(x=>isObject(x)&&x.concept===caption):undefined;
+    if(isObject(row)&&Number.isSafeInteger(row.amountExVatCents))budget[key]=row.amountExVatCents;
+  }
+  if(read("processing.processingType")==="ORDINARIA")budget.processing="Ordinaria";
+  const docs=read("economic.valuationDocuments"),links=read("economic.valuationPublicReferences");
+  const names=Array.isArray(docs)?docs.flatMap(x=>isObject(x)&&typeof x.fileName==="string"?[x.fileName]:[]):[];
+  const refs=Array.isArray(links)?links.flatMap(x=>isObject(x)&&typeof x.url==="string"?[x.url]:[]):[];
+  if(names.length||refs.length)budget.pricingEvidence="Fuentes validadas en el estudio de precios: "+[...names,...refs].join("; ")+".";
+  const criteria=read("criteria.awardCriteria");
+  if(Array.isArray(criteria)){
+    const cost=criteria.filter(x=>isObject(x)&&x.evaluableMedianteFormula===true&&(x.kind==="COST"||x.nombre==="Precio"));
+    if(cost.length===1&&typeof cost[0].ponderacion==="number")award.pricePoints=cost[0].ponderacion;
+    const automaticQuality=criteria.filter(x=>isObject(x)&&x.evaluableMedianteFormula===true&&x.kind==="QUALITY");
+    if(automaticQuality.length)award.quality=automaticQuality.map(x=>({name:x.nombre,points:x.ponderacion,method:x.formulaOrMethod,link:x.objectLinkReason}));
+  }
+  const abnormal=read("criteria.abnormallyLowTenderParameters");
+  if(typeof abnormal==="string")award.abnormal=abnormal;
+  const single=read("criteria.singleCriterionMotivation");
+  if(typeof single==="string")award.singleJustification=single;
+  const obligations=read("execution.specialExecutionConditions"),verification=read("execution.specialExecutionConditionsVerification");
+  if(Array.isArray(obligations)&&obligations.length)condition.text=obligations.join(" ");
+  if(Array.isArray(verification)&&verification.length)condition.verification=verification.join(" ");
+  const extension=read("economic.extensionAmountExVatCents");
+  if(Number.isSafeInteger(extension))modification.extensionCents=extension;
+  const assembled={budget,award,condition,modification};
+  const suggestions=Object.fromEntries(Object.entries(assembled).filter(([,v])=>Object.keys(v).length));
+  if(!isObject(existing)&&Object.keys(suggestions).length)values["service.asaReviewDecisions"]=suggestions;
+  return values;
+}
 export function serviceD20State(c:AdaptiveStoredCase){
   const evidence=c.universalEvidence??{};
   const selected=Object.entries(profile).every(([key,v])=>evidence[key]?.value===v);
@@ -27,7 +69,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
   const revision=serviceD20Revision(c);
   const prior=evidence[SERVICE_ASA_D20_RECORD]?.value;
   return {caseId:c.caseId,selected,compatible,revision,review:isObject(prior)&&prior.revision===revision?prior:null,
-    values:Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]])),
+    values:{...inheritedGuidedReview(evidence),...Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]]))},
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){
@@ -35,6 +77,12 @@ export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,revie
   if(!isObject(input))throw new Error("Indique los datos de revisión.");
   if(Object.keys(input).some(k=>!SERVICE_ASA_D20_FIELDS.includes(k as typeof SERVICE_ASA_D20_FIELDS[number])))throw new Error("La revisión contiene un campo no admitido.");
   const old=c.universalEvidence??{}, fields={...old};
+  for(const k of ["baseTenderBudgetCents","economic.initialVatAmountCents","economic.initialPblVatIncludedCents","economic.legalEstimatedValueCents"]){
+    const prior=old[k];
+    if(k in input&&prior?.status==="HUMAN_VALIDATED"&&prior.humanValidated&&prior.sources.some(s=>s.sourceId.startsWith("ui:lb108"))&&prior.value!==input[k]){
+      throw new Error("Los importes no coinciden con el presupuesto validado en el paso 2. Corrija las prestaciones o vuelva a Presupuesto para revisar las cifras.");
+    }
+  }
   const sourceId="ui:lb120:service-asa-draft";
   for(const [fieldPath,value] of Object.entries({...profile,...input})){
     const prev=old[fieldPath];

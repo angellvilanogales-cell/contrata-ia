@@ -259,6 +259,16 @@ function suggestedLotDefinitions(description: string): InitialProposalResult["lo
 
 function lotsProposal(description: string): InitialProposalResult["lots"] {
   const text = normalize(description);
+  const singleVenue = /\b(?:un unico centro|una unica sede|un solo centro|una sola sede|un unico edificio|una unica instalacion|los mismos equipos)\b/u.test(text);
+  const relatedMaintenance = /\bmantenimiento\b/u.test(text) && /\bpreventiv\w*\b/u.test(text) && /\bcorrectiv\w*\b/u.test(text);
+  const independentlyDescribed = /\b(?:lote\s+\d|varias sedes|distintas sedes|prestaciones diferenciadas|por zonas)\b/u.test(text);
+  if (singleVenue && relatedMaintenance && !independentlyDescribed) return {
+    recommended: false,
+    confidence: "MEDIUM",
+    reasoning: "Se describe mantenimiento preventivo y correctivo coordinado en un único ámbito. No se convierte cada frase sobre plazos, medios o incidencias en un lote. Confirme si las prestaciones pueden ejecutarse de forma independiente.",
+    suggestedDefinitions: [],
+    noDivisionJustificationDraft: "El mantenimiento preventivo y el correctivo afectan a los mismos equipos o al mismo centro. Confirme si un registro común de intervenciones y la atribución de responsabilidades justifican su ejecución coordinada.",
+  };
   const suggestedDefinitions = suggestedLotDefinitions(description);
   const integrated = ["integral", "unidad funcional", "coordinacion unica", "interdependiente", "solucion unica"].some(term => text.includes(term));
   const separated = ["familias", "categorias", "sedes", "especialidades", "prestaciones diferenciadas", "por zonas"].some(term => text.includes(term)) || suggestedDefinitions.length >= 2;

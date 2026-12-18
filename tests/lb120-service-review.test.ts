@@ -29,3 +29,22 @@ it("no confunde una revisión de borrador de otra versión con la vigente",()=>{
   expect(serviceD20State(c).review).toMatchObject({packageSha256:"test-pkg",draftOnly:true});
   expect(serviceD20State({...c,universalEvidence:buildServiceD20Evidence(c,{object:"Otro mantenimiento"},"test")}).review).toBeNull();
 });
+
+it("recupera costes y criterios confirmados en el recorrido sin dar por válidos datos nuevos",()=>{
+  const field=(key:string,value:unknown)=>({key,value,status:"HUMAN_VALIDATED" as const,humanValidationRequired:true,humanValidated:true,humanValidation:{by:"ensayo",at:"2026-12-18"},sources:[{kind:"USER_INPUT" as const,sourceId:"ui:lb108:economic-starting-point"}]});
+  const data={
+    baseTenderBudgetCents:1440000,
+    "economic.pblCostBreakdown":[{concept:"Costes directos",amountExVatCents:1094400},{concept:"Costes indirectos",amountExVatCents:259200},{concept:"Otros gastos",amountExVatCents:86400}],
+    "criteria.awardCriteria":[{nombre:"Precio",kind:"COST",ponderacion:85,evaluableMedianteFormula:true},{nombre:"Plazo",kind:"QUALITY",ponderacion:15,evaluableMedianteFormula:true,formulaOrMethod:"15 puntos en dos horas.",objectLinkReason:"Reduce la indisponibilidad."}],
+    "execution.specialExecutionConditions":["Control laboral."],
+    "execution.specialExecutionConditionsVerification":["Comprobación de partes."],
+  };
+  const full={...base,universalEvidence:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,field(k,v)]))};
+  expect(serviceD20State(full).values["service.asaReviewDecisions"]).toMatchObject({
+    budget:{directCents:1094400,indirectCents:259200,otherCents:86400},
+    award:{pricePoints:85,quality:[{name:"Plazo",points:15,method:"15 puntos en dos horas.",link:"Reduce la indisponibilidad."}]},
+    condition:{text:"Control laboral.",verification:"Comprobación de partes."},
+  });
+  expect(full.universalEvidence["service.asaReviewDecisions"]).toBeUndefined();
+  expect(()=>buildServiceD20Evidence(full,{baseTenderBudgetCents:1439900},"ensayo")).toThrow(/presupuesto validado/);
+});
