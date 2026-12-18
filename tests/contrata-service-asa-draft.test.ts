@@ -220,3 +220,81 @@ it.skipIf(!asset)("sirve solo el borrador experimental y rehúsa una huella ante
     vi.unstubAllEnvs();
   }
 },20000);
+
+it.skipIf(!asset)("revisa redacción y separación documental en dos expedientes nuevos",()=>{
+  const base=readFileSync(asset!);
+  const title="Limpieza de depósitos y salas de consulta del Archivo Azahar";
+  const object="Limpieza programada de depósitos, salas de consulta y aseos del Archivo Azahar. Incluye la limpieza de cristales interiores fuera del horario de atención y la verificación de consumibles.";
+  const cases=[
+    ["Archivo_Azahar",{
+      ...CLEAN,object,"service.documentTitle":title,"technical.executionLocality":"Carmona","service.paymentType":"Pagos parciales",
+      "technical.executionLocations":["Archivo Azahar"],
+      need:"Mantener en condiciones de uso y limpieza las salas abiertas a consulta y reducir polvo en los depósitos de documentación.",
+      "technical.technicalRequirements":"Se limpiarán los depósitos sin desplazar las cajas ni aplicar líquidos sobre el material documental.\nLas salas de consulta se limpiarán antes de la apertura.",
+      "service.asaReviewDecisions":{...CLEAN_REVIEW,budget:{...CLEAN_REVIEW.budget,
+        annualities:[{year:2027,grossCents:1_089_000,budgetCode:"SIMULACIÓN AZ-227"},{year:2028,grossCents:1_089_000,budgetCode:"SIMULACIÓN AZ-227"}]},
+        technical:{inventory:"Archivo Azahar: 280 m² de depósitos, 160 m² de salas de consulta y dos aseos.",
+          tasks:[{scope:"Limpieza de depósitos",frequency:"Dos veces por semana",deadline:"Antes de las 08:30",proof:"Registro por sala y verificación semanal"},
+            {scope:"Limpieza de salas de consulta y aseos",frequency:"Cada día hábil",deadline:"Antes de las 09:00",proof:"Lista de control diaria por zona"}]}}
+    }],
+    ["Centro_Lentisco",{
+      ...HVAC,object:"Inspección y comprobación de los equipos de climatización del Centro Lentisco. Se prevé una campaña única de inspecciones por unidad de equipo, finalizada con un informe técnico y la conformidad del receptor.",
+      "service.documentTitle":"Inspección de equipos de climatización del Centro Lentisco","technical.executionLocality":"Alcalá de Guadaíra","service.paymentType":"Pago único",
+      "technical.executionLocations":["Centro Lentisco"],
+      need:"Disponer de un diagnóstico del estado de los equipos antes de programar su conservación.",
+      durationMonths:3,
+      "technical.technicalRequirements":"Inspeccionar las unidades y registrar el estado de filtros, baterías y elementos de regulación.\nPara cada equipo, documentar la lectura y las anomalías.",
+      "service.performanceControlRegime":"El responsable comprobará que el informe identifica cada equipo y sus mediciones.",
+      "lots.noDivisionJustification":"Se requiere un informe único y criterios homogéneos de medición para todos los equipos de la misma sede.",
+      "economic.legalEstimatedValueCents":1_920_000,
+      "service.priceComponents":[{label:"Inspección por equipo",mode:"UNIT",amountCents:1_920_000,rateCents:48_000,quantity:40,unit:"equipo",paymentCondition:"Pago al finalizar la campaña tras la conformidad de las inspecciones efectivamente realizadas y del informe final."}],
+      "service.asaReviewDecisions":{...HVAC_REVIEW,budget:{...HVAC_REVIEW.budget,
+        pricingEvidence:"Hipótesis de simulación: 40 inspecciones a un precio máximo de 480 euros por equipo; no es una referencia de mercado."},
+        award:{pricePoints:85,quality:[{name:"Reducción del plazo de informe",points:15,method:"15 puntos si se entrega en dos días hábiles después de la última visita; 0 en otro caso.",proof:"Compromiso expreso en la oferta.",link:"Adelanta la programación de actuaciones de conservación."}],abnormal:"En el ensayo se presume anormal la oferta que rebaje más del 25 % el precio de comparación y reduzca el plazo del informe. Se requiere justificación antes de resolver."},
+        technical:{inventory:"Centro Lentisco: 28 unidades interiores y 12 unidades exteriores, inventariadas con código independiente.",
+          tasks:[{scope:"Inspección por equipo",frequency:"Una vez por equipo",deadline:"Dentro del plazo de ejecución de tres meses",proof:"Ficha individual con código y mediciones"},
+            {scope:"Informe final",frequency:"Al cerrar la campaña",deadline:"En cinco días hábiles desde la última visita, o el plazo mejorado",proof:"Informe con relación de equipos, resultados y propuesta de conservación"}]},
+        modification:{reductionPercent:10,extensionCents:0,increase:null}}
+    }]
+  ] as const;
+  for(const [name,fixture] of cases){
+    const r={...record(fixture),caseId:name==="Archivo_Azahar"?"EXP-SIM-AZAHAR-2027":"EXP-SIM-LENTISCO-2027"};
+    const pack=generateServiceAsaDraft(r,base);
+    const {pcap,memory,ppt}=inspect(pack.bytes);
+    const xml=(entry:string)=>Buffer.from(readOdtZip(readOdtZip(pack.bytes).find(x=>x.name===entry)!.bytes).find(x=>x.name==="content.xml")!.bytes).toString();
+    for(const doc of [pcap,memory,ppt]) expect(doc).toContain(fixture["service.documentTitle"]);
+    expect(pcap).toContain("LOCALIDAD: "+fixture["technical.executionLocality"]);
+    expect(pcap).not.toContain("LOCALIDAD: "+fixture["technical.executionLocations"][0]);
+    expect(pcap).toContain("Objeto del contrato: "+fixture.object);
+    expect(pcap).toContain("Justificación de la no división del contrato en lotes: "+fixture["lots.noDivisionJustification"]);
+    expect(pcap).not.toContain("LOTE 2. ______");
+    expect(pcap).not.toContain("Deberá cumplimentarse una proposición económica por cada lote");
+    expect(pcap).toContain("Pago Único /Pagos parciales: "+fixture["service.paymentType"]);
+    expect(ppt).not.toContain(fixture.need);
+    expect(ppt).not.toContain(fixture["service.insufficiencyOfOwnMeansJustification"]);
+    expect(ppt).not.toContain(fixture.object);
+    expect(memory).toContain(fixture.need);
+    expect(xml("PPT_BORRADOR.odt")).toContain("<text:line-break/>");
+    expect(ppt).toContain("3.1. "+fixture["service.asaReviewDecisions"].technical.tasks[0].scope);
+    expect(ppt).toContain("3.2. "+fixture["service.asaReviewDecisions"].technical.tasks[1].scope);
+    if(name==="Archivo_Azahar"){
+      expect(pcap).toMatch(/2027\s+10\.890,00 €\s+SIMULACIÓN AZ-227\s+2028\s+10\.890,00 €/u);
+      expect(pcap).toContain("SIM-01 · Pactos");
+      expect(memory+ppt).not.toContain("SIM-01");
+    }else{
+      const offer=pcap.slice(pcap.lastIndexOf("\nANEXO V\n"),pcap.lastIndexOf("\nANEXO VI\n"));
+      expect(offer).toContain("por equipo): _____________________ €.");
+      expect(offer).not.toContain("Importe total ofertado sin IVA (letra y cifra)");
+      expect(pcap).toContain("periodicidad: No procede.");
+    }
+    const withoutTitle=record({...fixture,"service.documentTitle":""});
+    expect(()=>generateServiceAsaDraft(withoutTitle,base)).toThrow(/título breve/);
+    const missing=inspect(generateServiceAsaDraft(record({...fixture,"technical.executionLocality":"","service.paymentType":""}),base).bytes);
+    expect(missing.pcap).toContain("Pendiente: confirmar la localidad");
+    expect(missing.pcap).toContain("Pendiente: confirmar si el contrato prevé un pago único");
+    if(out){
+      mkdirSync(out,{recursive:true});
+      writeFileSync(join(out,`${name}_NO_PUBLICABLE.zip`),pack.bytes);
+    }
+  }
+});

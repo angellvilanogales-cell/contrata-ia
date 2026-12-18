@@ -39,8 +39,7 @@ const mixed=process.env.CONTRATA_GUIDED_MIXED_PRICE==="1";
 const initialMethod=mixed?"Puntos = 85 × menor importe comparable / importe comparable ofertado. Compare el importe fijo de preventivo más 100 veces el precio de la hora de correctivo; redondeo a dos decimales.":"Puntos = 85 × menor importe total sin IVA / importe total ofertado sin IVA; redondeo a dos decimales.";
 const revisedMethod="Valoración separada: preventivo, 17 puntos × menor importe fijo admitido / importe fijo ofertado; correctivo, 68 puntos × menor tarifa por hora admitida / tarifa por hora ofertada. Sume las dos puntuaciones y redondee a dos decimales.";
  await p.goto(url+"/adaptive",{waitUntil:"domcontentloaded"});
- // Keep this price regression independent of the legacy shell’s delayed initialization events.
- await p.waitForTimeout(3200);
+
  await click("newAdaptiveCase");await wait("lb107Description");
  await fill("lb107Description","Servicio de mantenimiento preventivo y correctivo de los equipos de climatización y aire acondicionado del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales y registro de incidencias. "+(mixed?"Preventivo a tanto alzado y 100 horas programadas de correctivo a precio unitario.":"Abono a tanto alzado del servicio integral programado.")+" Duración inicial de doce meses. La unidad promotora no dispone de técnicos ni equipos propios para las revisiones.");
  await click("lb107Analyze");await wait("lb107Object");
@@ -74,9 +73,13 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await select("lb109Recurrent","yes");
  await click("lb109Analyze");await wait("lb109Confirm");
  await click("lb109Confirm");
- await p.waitForFunction(()=>document.getElementById("lb109Status").textContent.includes("fuente de financiación"));
+ await p.waitForFunction(()=>document.getElementById("lb109Status").textContent.includes("fuente de financiación")).catch(async err=>{await status("lb109Status");throw err;});
  console.log("109 proposals",await field("lb109ProcedureBlock").locator("input:checked").evaluateAll(xs=>xs.map(x=>[x.name,x.value])));
- if(await field("lb109Funding").count())await select("lb109Funding","AUTOFINANCED");await click("lb109Confirm");await wait("lb109Review");console.log("109 validado");
+ await select("lb109Funding","AUTOFINANCED");
+ await p.evaluate(()=>document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"late-init-retry"}})));
+ await p.waitForTimeout(100);
+ assert.equal(await val("lb109Funding"),"AUTOFINANCED");
+ await click("lb109Confirm");await wait("lb109Review");console.log("109 validado");
  }
  if(stage>=111){
  await select("lb110Auth0","no");await click("lb110Analyze");await wait("lb110Confirm");await click("lb110Confirm");await wait("lb110Review");console.log("110 validado");
@@ -146,6 +149,14 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   await saveReview();await see("no coinciden con el presupuesto validado");console.log("D20: rechazado un cambio de 1 euro respecto al presupuesto guiado");
   await set(row("components"),"amountCents","14400");
   await set(row("annualities"),"grossCents","17424");
+  await saveReview();await see("Datos guardados");
+  await click("serv-d20-preview");await see("título breve");
+  assert.equal(await field("serv-d20-download").count(),0);
+  await click("serv-d20-correct");
+  assert.ok(await nested("service.documentTitle").evaluate(el=>el===document.activeElement));
+  await set(form,"service.documentTitle","Mantenimiento de la climatización del Centro Cívico Arrayán");
+  await set(form,"technical.executionLocality","Santiponce");
+  await set(form,"service.paymentType","Pagos parciales");
   await saveReview();await see("Datos guardados");
   if(mixed){
     await click("serv-d20-preview");await see("no respetan la modalidad de precio");

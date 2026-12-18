@@ -3,7 +3,9 @@ export const LB120_SERVICE_REVIEW_SCRIPT = String.raw`(function(){
 var CASE="contrataIaAdaptiveCaseId", id="", state=null, preview=null, downloaded=false;
 var root, form, result, note, detail, loaded=false, opening=0, edits=0;
 var common=[
- ["object","Objeto del contrato","textarea"],["cpvMain","Código CPV","text"],["need","Necesidad a cubrir","textarea"],
+ ["service.documentTitle","Título breve para los tres documentos (máx. 160 caracteres)","text"],
+ ["technical.executionLocality","Localidad principal (municipio, no sede)","text"],["service.paymentType","Forma de pago","select",["Pago único","Pagos parciales"]],
+ ["object","Objeto detallado del contrato","textarea"],["cpvMain","Código CPV","text"],["need","Necesidad a cubrir","textarea"],
  ["service.insufficiencyOfOwnMeansJustification","Insuficiencia de medios propios","textarea"],["lots.noDivisionJustification","Motivo de no dividir en lotes","textarea"],
  ["administrative.contractingAuthority","Órgano de contratación","text"],["technical.executionLocations","Sedes de ejecución (una por línea)","textarea"],
  ["technical.technicalRequirements","Prescripciones técnicas","textarea"],["service.performanceControlRegime","Seguimiento de la prestación","textarea"],
@@ -89,7 +91,8 @@ function rowValues(key){
  });return out;
 }
 function collect(){
- var x=fields(form,common); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
+ var optional=["service.documentTitle","technical.executionLocality","service.paymentType"];
+ var x=fields(form,common,optional); optional.forEach(function(k){x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
  var rows=rowValues("components"), annualities=rowValues("annualities"), quality=rowValues("quality"), tasks=rowValues("tasks");
  var review={}, choices=fields(form,[groups[3][2][2],groups[4][2][0]]);
  groups.forEach(function(g){g[2].forEach(function(f){
@@ -116,6 +119,7 @@ function status(message,kind){
  detail.replaceChildren(element("span",message));detail.className=kind||"muted";
  if(kind!=="warning")return;
  var links=[
+  [/título breve/i,'[data-field="service.documentTitle"]','Completar título breve'],
   [/anualidades/i,'#serv-d20-table-annualities','Revisar anualidades'],
   [/costes directos/i,'[data-field="budget.directCents"]','Revisar desglose de costes'],
   [/100 puntos|anormal/i,'[data-field="award.pricePoints"]','Revisar criterios'],

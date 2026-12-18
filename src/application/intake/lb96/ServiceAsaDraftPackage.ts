@@ -1,3 +1,4 @@
+import { parseServiceAsaEditorialField, type ServiceAsaEditorialField } from "./ServiceAsaEditorialFields";
 import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
 import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
@@ -36,6 +37,9 @@ function text(record:UniversalEvidenceRecord,key:string) {
   if(typeof x!=="string"||!x.trim())throw new Error(`Falta texto en ${key}.`);
   return x.trim();
 }
+function editorial(record:UniversalEvidenceRecord,key:ServiceAsaEditorialField){
+  return record.fields[key]?parseServiceAsaEditorialField(key,confirmed(record,key)):"";
+}
 function integer(record:UniversalEvidenceRecord,key:string,min=0) {
   const x=confirmed(record,key);
   if(typeof x!=="number"||!Number.isSafeInteger(x)||x<min)throw new Error(`Importe o plazo no válido: ${key}.`);
@@ -46,7 +50,9 @@ function lines(record:UniversalEvidenceRecord,key:string) {
   if(!Array.isArray(x)||!x.length||x.some(item=>typeof item!=="string"||!item.trim()))throw new Error(`Indique una lista de valores para ${key}.`);
   return x.map((item:string)=>item.trim());
 }
-function p(line:string,style="P35"){return `<text:p text:style-name="${style}">${escape(line)}</text:p>`;}
+function xmlText(value:string){return value.split(/\r\n?|\n/u).map(escape).join("<text:line-break/>");}
+function p(line:string,style="P35"){return `<text:p text:style-name="${style}">${xmlText(line)}</text:p>`;}
+function sentence(value:string){return /[.!?…]$/u.test(value.trim())?value.trim():value.trim()+".";}
 function physicalParagraphs(xml:string): Array<{start:number;end:number}> {
   const result:Array<{start:number;end:number}>=[], stack:number[]=[];
   for(const match of xml.matchAll(/<\/?text:(?:p|h)(?=[\s/>])[^>]*>/gu)){
@@ -68,7 +74,7 @@ function placeholder(index:number,value:string,match=/>_{3,}(?=<)/u):Change {
   return {index,apply(original){
     if(!match.test(original))throw new Error(`No se encontró el destino físico ${index}.`);
     const space=[678,679,680].includes(index)?" ":"";
-    return original.replace(match,()=>">"+escape(value)+space);
+    return original.replace(match,()=>">"+xmlText(value)+space);
   }};
 }
 function after(index:number,...items:string[]):Change {
@@ -79,7 +85,7 @@ function scoped(original:string,term:string,replace:string,index:number) {
   return original.replace(term,()=>replace);
 }
 
-function replaceTableRows(xml:string, header:string, rows:readonly (readonly string[])[]):string {
+function replaceTableRows(xml:string, header:string, rows:readonly (readonly string[])[],style="P126"):string {
   const marker=xml.indexOf(header);
   const start=xml.lastIndexOf("<table:table ",marker);
   const end=xml.indexOf("</table:table>",marker);
@@ -91,7 +97,7 @@ function replaceTableRows(xml:string, header:string, rows:readonly (readonly str
   const model=matches[1]![0];
   const newRows=rows.map(data=>{
     let n=0;
-    const updated=model.replace(/(<table:table-cell(?=[ >])[^>]*>).*?(<\/table:table-cell>)/gsu,(_,open,close)=>open+p(data[n++]??"","P126")+close);
+    const updated=model.replace(/(<table:table-cell(?=[ >])[^>]*>).*?(<\/table:table-cell>)/gsu,(_,open,close)=>open+p(data[n++]??"",style)+close);
     if(n!==data.length)throw new Error("Columnas oficiales incompatibles: "+header);
     return updated;
   }).join("");
@@ -99,10 +105,24 @@ function replaceTableRows(xml:string, header:string, rows:readonly (readonly str
   return xml.slice(0,start)+table.slice(0,first)+newRows+table.slice(last.index+last[0].length)+xml.slice(end+"</table:table>".length);
 }
 
-function canonical(title:string,caseId:string,sections:readonly (readonly [string,readonly string[]])[]) {
-  const body=sections.map(([heading,values],i)=>`<text:h text:style-name="Section" text:outline-level="1">${escape(`${i+1}. ${heading}`)}</text:h>`+values.map(value=>p(value,"Body")).join("")).join("");
-  const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles><style:style style:name="Title" style:family="paragraph"><style:text-properties fo:font-size="16pt" fo:font-weight="bold" fo:color="#154638"/></style:style><style:style style:name="Section" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.35cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold" fo:color="#164f3f"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:line-height="115%" fo:margin-bottom="0.18cm"/><style:text-properties fo:font-size="11pt"/></style:style></office:automatic-styles><office:body><office:text>${p(DRAFT,"Title")}${p(title,"Title")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
-  const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
+type Block = string | {heading:string; rows:readonly (readonly [string,string])[]};
+function canonical(title:string,caseId:string,subject:string,sections:readonly (readonly [string,readonly Block[]])[]) {
+  const block=(value:Block)=>typeof value==="string"?p(value,"Body"):
+    p(value.heading,"Task")+value.rows.map(([label,txt])=>
+      `<text:p text:style-name="Detail"><text:span text:style-name="Label">${escape(label)}: </text:span>${xmlText(txt)}</text:p>`).join("");
+  const heading=(label:string)=>`<text:h text:style-name="Section" text:outline-level="1">${escape(label)}</text:h>`;
+  const body=sections.map(([label,values],i)=>heading(`${i+1}. ${label}`)+values.map(block).join("")).join("");
+  const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles>
+<style:style style:name="Status" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.35cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="9pt" fo:font-weight="bold" fo:color="#733E22"/></style:style>
+<style:style style:name="Title" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.21cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="17pt" fo:font-weight="bold" fo:color="#154638"/></style:style>
+<style:style style:name="Subject" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.18cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold"/></style:style>
+<style:style style:name="Section" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.33cm" fo:margin-bottom="0.13cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold" fo:color="#164f3f"/></style:style>
+<style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:line-height="112%" fo:margin-bottom="0.14cm" fo:widows="2" fo:orphans="2"/></style:style>
+<style:style style:name="Task" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.22cm" fo:margin-bottom="0.10cm" fo:keep-with-next="always" fo:margin-left="0.32cm"/><style:text-properties fo:font-weight="bold"/></style:style>
+<style:style style:name="Detail" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:margin-left="0.32cm" fo:margin-bottom="0.08cm"/></style:style>
+<style:style style:name="Label" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
+</office:automatic-styles><office:body><office:text>${p(DRAFT,"Status")}${p(title,"Title")}${p(subject,"Subject")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
+  const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt" fo:font-family="Liberation Sans" fo:language="es" fo:country="ES"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
   const manifest=`<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${rootText}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MEDIA}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
   const entry=(name:string,value:string,method:0|8):OdtZipEntry=>({name,bytes:Buffer.from(value),method,modTime:0,modDate:33,externalAttributes:0});
   return writeOdtZip([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)]);
@@ -115,7 +135,12 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   if (confirmed(record,"contractType")!=="SERVICE" || confirmed(record,"procedure")!=="ABIERTO_SIMPLIFICADO_ABREVIADO" || confirmed(record,"economic.fundingSource")!=="AUTOFINANCED" || confirmed(record,"lots.divisionIntoLots")!==false) {
     throw new Error("Este borrador se limita a servicios por abierto simplificado abreviado, autofinanciados y sin división en lotes.");
   }
-  const caseId=record.caseId, title=text(record,"object"), cpv=text(record,"cpvMain");
+  const caseId=record.caseId, object=text(record,"object"), cpv=text(record,"cpvMain");
+  const title=editorial(record,"service.documentTitle")||
+    (object.length<=160&&!/[\r\n\t]/u.test(object)?object:"");
+  if(!title)throw new Error("Indique en D20 un título breve del contrato; el objeto detallado se conserva por separado.");
+  const locality=editorial(record,"technical.executionLocality");
+  const paymentType=editorial(record,"service.paymentType");
   if(!/^\d{8}-\d$/u.test(cpv))throw new Error("Valide un código CPV principal completo.");
   const sites=lines(record,"technical.executionLocations");
   const need=text(record,"need"), ownMeans=text(record,"service.insufficiencyOfOwnMeansJustification");
@@ -150,11 +175,13 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const moreLimit=modification.increase?`Hasta ${modification.increase.extraUnits} unidades adicionales al precio unitario adjudicado, sin cambiarlo; máximo estimado sin IVA: ${cash(increaseCents)}. No afecta al tanto alzado ni garantiza consumo.`:"No procede.";
   const moreProcess=modification.increase?`Se tramitará antes de agotar el presupuesto máximo aplicable a esa prestación. ${modification.increase.procedure}`:"No procede.";
   const subDecision=`Subrogación: ${subrogation.required?"Sí":"No"}. ${subrogation.reason}`;
-  const tasks=technical.tasks.map(t=>`${t.scope} Frecuencia o activación: ${t.frequency} Plazo: ${t.deadline} Verificación: ${t.proof}`);
+  const tasks=technical.tasks.map((t,i)=>({heading:`3.${i+1}. ${t.scope}`,rows:[
+    ["Frecuencia o activación",t.frequency],["Plazo",t.deadline],["Verificación",t.proof],
+  ] as const}));
   const narrativeFields = [
-    ["Objeto",title],["Necesidad",need],["Insuficiencia de medios",ownMeans],["Motivación de lotes",lots],
+    ["Título",title],["Objeto",object],["Localidad",locality],["Necesidad",need],["Insuficiencia de medios",ownMeans],["Motivación de lotes",lots],
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
-    ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",task] as const),
+    ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
     ["Subrogación",subDecision],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
@@ -166,7 +193,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const economics=components.map(row=>`${row.label}: ${row.mode==="FIXED"?"a tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`}; ${cash(row.amountCents)} sin IVA.`);
   const payments=components.map(row=>`${row.label}: ${row.paymentCondition}`);
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
-  const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación."];
+  const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación.",
+    ...(!locality?["Pendiente: confirmar la localidad principal de ejecución."]:[]),
+    ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
     ...components.map(row=>row.mode==="FIXED"?
       `${row.label} · Importe total ofertado sin IVA (letra y cifra): _____________________ €.`:
@@ -175,11 +204,18 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   if(!file)throw new Error("No consta el contenido editable del PCAP.");
   const xml=Buffer.from(file.bytes).toString("utf8"), paragraphs=physicalParagraphs(xml);
   const changes:Change[]=[
-    after(3,DRAFT,...pending),after(7,caseId),after(9,title),after(11,sites.join("; ")),after(15,cpv),
-    placeholder(617,title),placeholder(618,caseId),placeholder(619,sites.join("; ")),
-    placeholder(624,title),placeholder(625,cpv),
-    {index:629,apply:original=>scoped(original,"Sí/No","No",629)+p(lots)},
-    placeholder(631,"No procede (sin división en lotes)."),
+    after(3,DRAFT,...pending,"Actualice el índice del PCAP en el editor de texto al terminar la revisión."),after(7,caseId),
+    {index:9,apply:original=>scoped(original,"Titulo:","Título:",9)+p(title)},
+    after(11,locality||"Pendiente de confirmar."),after(15,cpv),
+    placeholder(617,title),placeholder(618,caseId),placeholder(619,locality||"Pendiente de confirmar."),
+    {index:624,apply:original=>placeholder(624,object).apply(original)+p(`Sedes de ejecución: ${sites.join("; ")}.`)},placeholder(625,cpv),
+    {index:629,apply:original=>scoped(original,"Sí/No","No",629)},
+    {index:630,apply:()=>p("Descripción de los lotes: no procede.","P126")},
+    placeholder(636,lots),
+    {index:638,apply:()=>p("Limitación de presentación de lotes: no procede.","P126")},
+    {index:642,apply:()=>p("Limitación de adjudicación de lotes: no procede.","P126")},
+    {index:650,apply:original=>scoped(original,"Sí/No","No procede.",650)},
+    ...[631,632,633,634,635,637,639,640,641,643,644,645,646,647,648,649,651].map(index=>({index,apply:()=>""})),
     placeholder(678,eur(base)),placeholder(679,eur(vat)),placeholder(680,eur(gross)),
     {index:683,apply:()=>costs.map(x=>p(x,"P121")).join("")},
     {index:684,apply:()=>""},
@@ -198,22 +234,28 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...[806,807].map((index,j)=>({index,apply:()=>award.quality[j]?p(`${award.quality[j]!.name}: ${award.quality[j]!.proof}`):""})),
     placeholder(809,award.abnormal),
     placeholder(825,special),
-    placeholder(918,"Pagos parciales. Véase la condición de abono de cada prestación."),
-    {index:919,apply:original=>placeholder(919,"Según la prestación:").apply(original)+payments.map(line=>p(line)).join("")},
+    placeholder(909,subrogation.required?"Pendiente de concretar.":"No procede en este expediente."),
+    placeholder(918,paymentType||"Pendiente de confirmar."),
+    {index:919,apply:original=>placeholder(919,paymentType==="Pago único"?"No procede. Condición de abono:":"Véanse las condiciones de abono por prestación:").apply(original)+payments.map(line=>p(line)).join("")},
     {index:980,apply:original=>scoped(scoped(original,">_</text:span>","></text:span>",980),">______</text:span>",`>${modification.reductionPercent}</text:span>`,980)},
     {index:982,apply:()=>p(more,"P108")},
     {index:985,apply:()=>p(moreLimit,"P179")},
     {index:986,apply:()=>p(moreProcess,"P180")},
     ...[988,990,991,992].map(index=>({index,apply:()=>""})),
-    placeholder(1219,caseId),placeholder(1220,title),placeholder(1221,"No procede (sin división en lotes)."),
+    placeholder(1219,caseId),placeholder(1220,title),{index:1221,apply:()=>p("Lote: no procede (contrato sin división en lotes).","P149")},
     {index:1229,apply:original=>{
       if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
       return [...annexOffer,guidedPrice?`Importe de referencia sin IVA para totalizar la oferta = ${comparison}: _____________________ €. La puntuación se obtiene aplicando la fórmula del apartado 7 del Anexo I.`:`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
     }},
     {index:1232,apply:original=>scoped(original,'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>',guidedPrice?"IVA separado, calculado sobre el importe de referencia sin IVA (al tipo o tipos aplicables):":"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
     {index:1238,apply:()=>p("Solo se admitirá una oferta por licitador. Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del "+(guidedPrice?"importe de referencia.":"importe de comparación."),"P149")},
-    {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${subrogation.source}.`,"P226"):p("No procede en este expediente de prueba.","P226")},
+    {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${sentence(subrogation.source)}`,"P226")+p("La referencia identifica la fila sin mostrar el nombre. La tabla recoge el tipo de contrato, la fecha de antigüedad (alta), el vencimiento (fin), el salario bruto anual y la base mensual de cotización.","P226"):p("No procede en este expediente de prueba.","P226")},
   ];
+  if(subrogation.required){
+    const headers=[[1484,"Ref."],[1485,""],[1486,"Convenio"],[1487,"Categoría"],[1488,"Tipo"],
+      [1489,"Jornada\n(h/sem.)"],[1490,"Alta"],[1491,"Fin"],[1492,"Bruto anual\n(€)"],[1493,"Base mensual\n(€)"]] as const;
+    changes.push(...headers.map(([index,label])=>({index,apply:()=>label?p(label,"P4"):""})));
+  }
   let output=xml;
   for(const change of changes.sort((a,b)=>b.index-a.index)){
     const row=paragraphs[change.index];
@@ -221,24 +263,35 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     output=output.slice(0,row.start)+change.apply(xml.slice(row.start,row.end))+output.slice(row.end);
   }
   output=replaceTableRows(output,">Año</text:p>",budget.annualities.map(a=>[String(a.year),cash(a.gross),a.budgetCode]));
-  output=replaceTableRows(output,"Identificador del trabajador/a",subrogation.staff.map(w=>[w.code,w.agreement,w.category,w.contract,w.hours,w.seniority,w.expiry,cash(w.salary),cash(w.contribution)]));
+  const labourHeader=subrogation.required?'>Ref.</text:p>':"Identificador del trabajador/a";
+  output=replaceTableRows(output,labourHeader,subrogation.staff.map(w=>[w.code,w.agreement,w.category,w.contract,w.hours,w.seniority,w.expiry,eur(w.salary),eur(w.contribution)]),"P6");
   if(subrogation.required){
-    const header=output.indexOf("Identificador del trabajador/a");
+    const header=output.indexOf(labourHeader);
+    const tableStart=output.lastIndexOf("<table:table ",header);
     const tableEnd=output.indexOf("</table:table>",header)+"</table:table>".length;
-    output=output.slice(0,tableEnd)+subrogation.staff.map(w=>p(`${w.code} · Pactos aplicables: ${w.terms}`)).join("")+output.slice(tableEnd);
+    const table=output.slice(tableStart,tableEnd);
+    // Exchange the existing widths of the short reference and the longer contract type.
+    const adjusted=table.replace(/<table:table-column table:style-name="Tabla31\.([AD])"\/>/gu,
+      (_,column:string)=>`<table:table-column table:style-name="Tabla31.${column==="A"?"D":"A"}"/>`);
+    if(adjusted===table)throw new Error("No se reconoce la disposición oficial de la tabla de subrogación.");
+    output=output.slice(0,tableStart)+adjusted+subrogation.staff.map(w=>p(`${w.code} · Pactos aplicables: ${w.terms}`)).join("")+output.slice(tableEnd);
   }
   const rendered=entries.map(x=>x.name===file.name?{...x,bytes:Buffer.from(output,"utf8")}:x);
   if(computeOdtStyleFingerprint(rendered)!==computeOdtStyleFingerprint(entries))throw new Error("El render del borrador ha alterado los estilos del modelo.");
   const docs=[
     {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(rendered)},
-    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,[
-      ["Necesidad e insuficiencia de medios propios",[need,ownMeans]],["Objeto y lugar de ejecución",[title,`CPV: ${cpv}.`,...sites]],["División en lotes",[lots]],
+    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,[
+      ["Necesidad e insuficiencia de medios propios",[need,...(need===ownMeans?[]:[ownMeans])]],["Objeto y lugar de ejecución",[
+        ...(object===title?[]:[object]),`CPV: ${cpv}.`,...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`
+      ]],["División en lotes",[lots]],
       ["Presupuesto, precio y valor estimado",[...totals,...costs,...economics,...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`)]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
-      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+authority+".","Seguimiento: "+control,...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[more,moreLimit,moreProcess]],["Decisiones pendientes",pending],
+      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",modification.increase?[more,moreLimit,moreProcess]:[more]],["Decisiones pendientes",pending],
     ])},
-    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,[
-      ["Objeto y finalidad",[title,need]],["Lugar y plazo de ejecución",[...sites,`Plazo inicial: ${duration} meses.`]],
-      ["Prescripciones técnicas",[requirements,technical.inventory,...tasks]],["Seguimiento y conformidad",[control,conforming,special]],["Revisión técnica",["Contrastar y completar el alcance, los medios exigidos y los anexos técnicos antes de cualquier aprobación."]],
+    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
+      ["Objeto técnico",[requirements]],["Lugar y plazo de ejecución",[
+        ...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`,`Plazo inicial: ${duration} meses.`
+      ]],
+      ["Prescripciones técnicas",[technical.inventory,...tasks]],["Seguimiento y conformidad",[control,conforming,special]],
     ])},
   ];
   const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
