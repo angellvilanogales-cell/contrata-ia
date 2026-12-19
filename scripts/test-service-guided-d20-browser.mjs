@@ -95,25 +95,26 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await select("lb111Abnormal","CUSTOM_OBJECTIVE_PARAMETERS");
  await click("lb111Analyze");await wait("lb111Confirm");await click("lb111Confirm");await wait("lb111Review");console.log("111 validado");
  }
- async function finishGuided(){
- if(stage>=113){
+ async function finishGuided(from=113,paymentMode=""){
+ if(stage>=113&&from<=113){
  await fill("lb112WarrantyWhy","Doce meses para detectar defectos de las reparaciones en condiciones estacionales de funcionamiento.");
  await click("lb112Analyze");await wait("lb112Confirm");await click("lb112Confirm");await wait("lb112Review");console.log("112 validado");
  }
- if(stage>=114){await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado"); }
- if(stage>=115){assert.equal(await val("lb114Ve"),"14400.00");await click("lb114Analyze");await wait("lb114Confirm");await click("lb114Confirm");await wait("lb114Review");console.log("114 validado"); }
- if(stage>=116){await click("lb115Analyze");await wait("lb115Confirm");await click("lb115Confirm");await wait("lb115Review");console.log("115 validado"); }
- if(stage>=117){await click("lb116Analyze");await wait("lb116Confirm");await click("lb116Confirm");await wait("lb116Review");console.log("116 validado"); }
- if(stage>=118){
+ if(stage>=114&&from<=114){await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado"); }
+ if(stage>=115&&from<=115){assert.equal(await val("lb114Ve"),"14400.00");await click("lb114Analyze");await wait("lb114Confirm");await click("lb114Confirm");await wait("lb114Review");console.log("114 validado"); }
+ if(stage>=116&&from<=116){await click("lb115Analyze");await wait("lb115Confirm");await click("lb115Confirm");await wait("lb115Review");console.log("115 validado"); }
+ if(stage>=117&&from<=117){await click("lb116Analyze");await wait("lb116Confirm");await click("lb116Confirm");await wait("lb116Review");console.log("116 validado"); }
+ if(stage>=118&&from<=118){
  await fill("lb117Manager","Responsable técnico del Centro Cívico Arrayán (prueba)");
  await fill("lb117Locations","Centro Cívico Arrayán");
+ if(paymentMode)await select("lb117PaymentMode",paymentMode);
  await p.locator("#lb117Advanced > summary").click();
  await fill("lb117Monitoring","Revisión de los partes trimestrales, comprobación del registro de averías y verificación de las reparaciones.");
  await click("lb117Analyze");await wait("lb117Confirm");await click("lb117Confirm");await wait("lb117Review");console.log("117 validado"); }
- if(stage>=119){
+ if(stage>=119&&from<=119){
  await fill("lb118Requirements","Revisión trimestral de los filtros y del funcionamiento de dos bombas de calor y seis unidades interiores del Centro Cívico Arrayán.");
  await click("lb118Analyze");await wait("lb118Confirm");await click("lb118Confirm");await wait("lb118Review");console.log("118 validado"); }
- if(stage>=120){
+ if(stage>=120&&from<=120){
  await click("lb119Analyze");await wait("lb119Confirm");await click("lb119Confirm");await wait("lb119Review");console.log("119 validado"); }
  if(await field("lb120Preview").count()){await click("lb120Preview");await p.waitForTimeout(500);await status("lb120Status");}else{await wait("lb120OpenServiceFromGuided");await status("lb120Status");}
  }
@@ -156,7 +157,8 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   assert.ok(await nested("service.documentTitle").evaluate(el=>el===document.activeElement));
   await set(form,"service.documentTitle","Mantenimiento de la climatización del Centro Cívico Arrayán");
   await set(form,"technical.executionLocality","Santiponce");
-  await set(form,"service.paymentType","Pagos parciales");
+  assert.equal(await nested("service.paymentType").inputValue(),"Pagos parciales");
+  assert.equal(await nested("service.paymentType").isDisabled(),true);
   await saveReview();await see("Datos guardados");
   if(mixed){
     await click("serv-d20-preview");await see("no respetan la modalidad de precio");
@@ -188,6 +190,26 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   for(const name of [pcap,memory])assert.ok(odtXml(zipPath,name).includes(initialMethod));
   if(mixed){
     assert.match(odtXml(zipPath,pcap),/Precio unitario ofertado sin IVA/);
+    const qualityMethod="15 puntos si la intervención urgente se inicia en una hora; 0 puntos si se mantiene el plazo de cuatro horas.";
+    const qualityProof="Compromiso expreso de una hora y cotejo del registro de avisos e intervenciones.";
+    await click("lb111Review");await click("lb111Correct");await p.locator(".lb111Method").nth(1).fill(qualityMethod);
+    await click("lb111Analyze");await wait("lb111Confirm");await click("lb111Confirm");await wait("lb111Review");
+    await finishGuided();
+    await click("lb120OpenServiceFromGuided");
+    assert.equal(await nested("award.guidedPriceMethod").inputValue(),initialMethod);
+    assert.equal(await qr.locator('[data-field="method"]').inputValue(),qualityMethod);
+    assert.equal(await qr.locator('[data-field="method"]').evaluate(el=>el.readOnly),true);
+    assert.equal(await qr.locator('[data-field="proof"]').inputValue(),"");
+    await click("serv-d20-preview");await see("calidad validada.*cambió");
+    assert.equal(await field("serv-d20-download").count(),0);
+    await set(qr,"proof",qualityProof);await saveReview();await see("Datos guardados");
+    await click("serv-d20-preview");await see("Vista previa preparada");
+    const qualityDownload=p.waitForEvent("download");await click("serv-d20-download");await (await qualityDownload).saveAs(zipPath);await see("ZIP de revisión descargado");
+    for(const name of [pcap,memory]){
+      const x=odtXml(zipPath,name);assert.ok(x.includes(initialMethod));assert.ok(x.includes(qualityMethod));assert.ok(!x.includes("se inicia en dos horas"));
+    }
+    await field("serv-d20-confirm-check").check();await click("serv-d20-confirm");await see("Revisión técnica registrada");
+    console.log("D20: recuperado el nuevo umbral de calidad, 15 puntos a una hora sin cambios de precio");
     await click("lb111Review");await click("lb111Correct");await p.locator(".lb111Method").first().fill(revisedMethod);
     assert.equal(await p.locator(".lb111Weight").first().inputValue(),"85");
     await click("lb111Analyze");await wait("lb111Confirm");await click("lb111Confirm");await wait("lb111Review");
@@ -210,6 +232,28 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
     assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/Inicio dentro de cuatro horas/);
     await field("serv-d20-confirm-check").check();await click("serv-d20-confirm");await see("Revisión técnica registrada");
     console.log("D20_GUIADO_PRECIO_MIXTO",id,first,second,zipPath);
+    await click("lb117Review");await click("lb117Correct");await finishGuided(118,"SINGLE");
+    await click("lb120OpenServiceFromGuided");
+    assert.equal(await nested("service.paymentType").inputValue(),"Pago único");
+    assert.equal(await nested("service.paymentType").isDisabled(),true);
+    for(const entry of [row("components"),row("components",1)]){
+      const f=entry.locator('[data-field="paymentCondition"]');
+      assert.match(await f.inputValue(),/Pago único tras la completa realización/);
+      assert.equal(await f.evaluate(el=>el.readOnly),true);
+    }
+    await click("serv-d20-preview");await see("El abono de D20 no coincide");
+    assert.equal(await field("serv-d20-download").count(),0);
+    await saveReview();await see("Datos guardados");
+    await click("serv-d20-preview");await see("Vista previa preparada");
+    const last=p.waitForEvent("download");await click("serv-d20-download");
+    const singlePath=join(out,"Contrata-IA_Arrayan_Pago_unico_NO_PUBLICABLE.zip");
+    await (await last).saveAs(singlePath);await see("ZIP de revisión descargado");
+    for(const name of [pcap,memory]){
+      const x=odtXml(singlePath,name);assert.ok(x.includes(qualityMethod));assert.match(x,/Pago único tras la completa realización/);
+      assert.doesNotMatch(x,/Abono mensual del preventivo|Abono de horas correctivas efectivamente ejecutadas/);
+    }
+    await field("serv-d20-confirm-check").check();await click("serv-d20-confirm");await see("Revisión técnica registrada");
+    console.log("D20_GUIADO_PAGO_UNICO",id,singlePath);
   }else console.log("D20_GUIADO_COMPLETO",id,first,zipPath);
  }
  }finally{

@@ -53,14 +53,16 @@ function field(parent,entry,value){
 }
 function table(container,key,values){
  var def=tables[key], area=element("fieldset"), rows=element("div"), add=button("Añadir fila","serv-d20-add-"+key);
- area.id="serv-d20-table-"+key;area.append(element("legend",def.title),rows,add);
+ var guided=key==="quality"&&Array.isArray(state.guidedQuality);
+ area.id="serv-d20-table-"+key;area.append(element("legend",def.title),rows);
+ if(!guided)area.append(add);
  function append(value){
   if(rows.children.length>=def.max)return;
   var row=element("fieldset");row.dataset.row=key;row.append(element("legend","Fila "+(rows.children.length+1)));
-  def.fields.forEach(function(f){field(row,f,value&&value[f[0]]);});
+  def.fields.forEach(function(f){var el=field(row,f,value&&value[f[0]]);if(guided&&f[0]!=="proof")el.readOnly=true;});
   var remove=button("Quitar fila","serv-d20-remove-"+(++serial));
   remove.onclick=function(){if(rows.children.length>def.min){row.remove();syncFields();dirty();}};
-  row.append(remove);rows.append(row);
+  if(!guided)row.append(remove);rows.append(row);
  }
  (Array.isArray(values)?values:[]).forEach(append);
  while(rows.children.length<def.min)append();
@@ -153,6 +155,9 @@ function syncFields(){
  document.getElementById("serv-d20-table-staff").hidden=sub.value!=="Sí";
  form.querySelector('[data-field="award.singleJustification"]').parentNode.hidden=!!form.querySelector('[data-row="quality"]');
  form.querySelectorAll('[data-row="components"]').forEach(function(row){
+   if(state.guidedPayment&&state.guidedPayment.mode==="SINGLE"){
+     var payment=row.querySelector('[data-field="paymentCondition"]');payment.readOnly=true;payment.value=state.guidedPayment.statement;
+   }
    var unit=row.querySelector('[data-field="mode"]').value==="UNIT";
    ["quantity","rateCents","unit","amountCents"].forEach(function(k){row.querySelector('[data-field="'+k+'"]').parentNode.hidden=k==="amountCents"?unit:!unit;});
  });
@@ -160,6 +165,12 @@ function syncFields(){
 function editView(){
  form.replaceChildren();var values=state.values||{}, data=values["service.asaReviewDecisions"]||{};
  var section=element("fieldset");section.append(element("legend","Datos del expediente"));common.forEach(function(f){field(section,f,values[f[0]]);});form.append(section);
+ var paymentType=section.querySelector('[data-field="service.paymentType"]');
+ if(state.guidedPayment){
+   paymentType.disabled=true;
+   section.append(element("p","Régimen validado en Ejecución: "+state.guidedPayment.statement+" Cambie la modalidad en ese paso.","info"));
+ }
+ if(state.paymentGuidanceError)section.append(element("p",state.paymentGuidanceError,"warning"));
  table(form,"components",values["service.priceComponents"]);
  groups.forEach(function(g){
   var area=element("fieldset");area.append(element("legend",g[1]));
@@ -171,6 +182,7 @@ function editView(){
    var points=area.querySelector('[data-field="award.pricePoints"]');points.readOnly=!!state.guidedPrice;
    if(state.guidedPrice)area.append(element("p","La fórmula, la modalidad de precio y sus puntos se cambian en el paso 3, no en D20.","info"));
    if(state.priceGuidanceError)area.append(element("p",state.priceGuidanceError,"warning"));
+   if(Array.isArray(state.guidedQuality))area.append(element("p","La calidad se modifica en Criterios de adjudicación. Aquí solo se completa cómo acreditar cada criterio.","info"));
    table(area,"quality",get(data,"award.quality"));
   }
   if(g[0]==="technical")table(area,"tasks",get(data,"technical.tasks"));

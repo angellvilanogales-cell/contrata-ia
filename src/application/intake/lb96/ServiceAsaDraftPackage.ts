@@ -1,3 +1,4 @@
+import { readGuidedPayment, readGuidedQuality, sameGuidedQuality } from "./ServiceAsaGuidedReview";
 import { parseServiceAsaEditorialField, type ServiceAsaEditorialField } from "./ServiceAsaEditorialFields";
 import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
@@ -166,6 +167,15 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       throw new Error("La fórmula de precio validada en el paso 3 cambió o no se ha incorporado. Vuelva a abrir D20, revise los datos recuperados y guárdelos de nuevo.");
     }
   }
+  const guidedQuality=readGuidedQuality(record.fields);
+  if(guidedQuality&&(guidedQuality.length!==award.quality.length||guidedQuality.some((row,i)=>!sameGuidedQuality(row,award.quality[i]!)))) {
+    throw new Error("La calidad validada en Criterios de adjudicación cambió o no se ha incorporado. Vuelva a abrir D20, complete la acreditación y guarde las reglas recuperadas.");
+  }
+  const guidedPayment=readGuidedPayment(record.fields);
+  if(guidedPayment&&(paymentType!==guidedPayment.label||
+    (guidedPayment.mode==="SINGLE"&&components.some(row=>row.paymentCondition!==guidedPayment.statement)))) {
+    throw new Error("El abono de D20 no coincide con la modalidad o cláusula validada en Ejecución, conformidad y pago. Revise esos datos allí y guarde de nuevo D20.");
+  }
   const veMethod=`Importe inicial sin IVA: ${cash(base)}; prórrogas: ${cash(modification.extensionCents)}; modificación al alza: ${cash(increaseCents)}.`;
   const costs=[`Costes directos: ${cash(budget.direct)}; costes indirectos: ${cash(budget.indirect)}; restantes gastos y margen: ${cash(budget.other)}.`,`Base de cálculo laboral: ${budget.labour}`,`Fuente y método de precios: ${budget.pricingEvidence}`];
   const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula validada en el paso 3: ${guidedPrice.method}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
@@ -183,7 +193,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
-    ["Subrogación",subDecision],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
+    ["Subrogación",subDecision],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
   ] as const;
@@ -191,7 +201,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const affected=[...new Set(narrativeFields.filter(([,description])=>narrativeUsesRetiredExecutionLocation(description,sites,retired)).map(([label])=>label))];
   if(affected.length)throw new Error(`Hay referencias a un lugar de ejecución anterior. Corrija y vuelva a validar: ${affected.join(", ")}.`);
   const economics=components.map(row=>`${row.label}: ${row.mode==="FIXED"?"a tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`}; ${cash(row.amountCents)} sin IVA.`);
-  const payments=components.map(row=>`${row.label}: ${row.paymentCondition}`);
+  const payments=guidedPayment?.mode==="SINGLE"?[guidedPayment.statement]:[
+    ...(guidedPayment?[guidedPayment.statement]:[]),...components.map(row=>`${row.label}: ${row.paymentCondition}`)
+  ];
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
   const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación.",
     ...(!locality?["Pendiente: confirmar la localidad principal de ejecución."]:[]),

@@ -1,3 +1,4 @@
+import { readGuidedPayment, readGuidedQuality, sameGuidedQuality, type GuidedQuality } from "./ServiceAsaGuidedReview";
 import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
 import type { AdaptiveStoredCase } from "../../../infrastructure/operations/lb7/AdaptiveCaseStore";
@@ -70,16 +71,28 @@ export function serviceD20State(c:AdaptiveStoredCase){
   const revision=serviceD20Revision(c);
   const prior=evidence[SERVICE_ASA_D20_RECORD]?.value;
   const values={...inheritedGuidedReview(evidence),...Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]]))};
-  let priceGuidanceError:string|undefined, guidedPrice;
+  let priceGuidanceError:string|undefined, paymentGuidanceError:string|undefined, guidedPrice, guidedQuality, guidedPayment;
   try { guidedPrice=readServiceGuidedPrice(evidence); } catch(error) { priceGuidanceError=(error as Error).message; }
+  try { guidedQuality=readGuidedQuality(evidence); } catch(error) { priceGuidanceError=(error as Error).message; }
+  try { guidedPayment=readGuidedPayment(evidence); } catch(error) { paymentGuidanceError=(error as Error).message; }
   if(guidedPrice){
     const current=values["service.asaReviewDecisions"];
     const draft=isObject(current)?current:{};
     const oldAward=isObject(draft.award)?draft.award:{};
-    values["service.asaReviewDecisions"]={...draft,award:{...oldAward,pricePoints:guidedPrice.points,guidedPriceMethod:guidedPrice.method}};
+    const oldQuality=Array.isArray(oldAward.quality)?oldAward.quality:[];
+    const quality=guidedQuality?.map(row=>{
+      const previous=oldQuality.find(x=>isObject(x)&&sameGuidedQuality(x as GuidedQuality,row));
+      return {...row,proof:typeof previous?.proof==="string"?previous.proof:""};
+    });
+    values["service.asaReviewDecisions"]={...draft,award:{...oldAward,pricePoints:guidedPrice.points,guidedPriceMethod:guidedPrice.method,...(quality?{quality}:{})}};
+  }
+  if(guidedPayment){
+    values["service.paymentType"]=guidedPayment.label;
+    const rows=values["service.priceComponents"];
+    if(guidedPayment.mode==="SINGLE"&&Array.isArray(rows))values["service.priceComponents"]=rows.map(row=>({...row,paymentCondition:guidedPayment.statement}));
   }
   return {caseId:c.caseId,selected,compatible,revision,review:isObject(prior)&&prior.revision===revision?prior:null,
-    values,guidedPrice,priceGuidanceError,
+    values,guidedPrice,guidedQuality,guidedPayment,priceGuidanceError,paymentGuidanceError,
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){
