@@ -126,3 +126,11 @@ describe("LB107 · bloque inicial propuesto y validado por una persona", () => {
     expect(() => createInitialProposal("Comprar cosas", [])).toThrow(/más de detalle/);
   });
 });
+
+it("no convierte frases sobre medios y duración de una misma sede de mantenimiento en falsos lotes",()=>{
+  const text="Servicio de mantenimiento preventivo y correctivo de la climatización del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales, registro de incidencias y reparación por horas ante avisos. Duración inicial de doce meses.";
+  const result=createInitialProposal(text);
+  expect(result.lots.recommended).toBe(false);
+  expect(result.lots.suggestedDefinitions).toEqual([]);
+  expect(result.cpvCandidates[0]?.code).toBe("50730000-1");
+});

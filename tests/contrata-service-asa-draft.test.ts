@@ -1,0 +1,300 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { readOdtZip } from "../src/application/intake/lb23/OdtPackageCodec";
+import { generateServiceAsaDraft } from "../src/application/intake/lb96/ServiceAsaDraftPackage";
+import { parseServicePriceComponents } from "../src/application/intake/lb96/ServiceAsaDraftEconomics";
+import type { UniversalEvidenceRecord } from "../src/application/intake/lb52/UniversalEvidenceWorkspace";
+
+const asset=process.env.CONTRATA_SERVICE_ASA_ODT;
+const sha=(bytes:Uint8Array)=>createHash("sha256").update(bytes).digest("hex");
+const out=process.env.CONTRATA_SERVICE_ASA_OUT;
+
+const common={
+  contractType:"SERVICE",procedure:"ABIERTO_SIMPLIFICADO_ABREVIADO","economic.fundingSource":"AUTOFINANCED",
+  "lots.divisionIntoLots":false,"administrative.contractingAuthority":"Unidad de Contratación de Ensayo",
+  "service.insufficiencyOfOwnMeansJustification":"La unidad promotora no dispone de medios personales ni de equipos asignados a estas actuaciones.",
+  "execution.receiptAndAcceptanceRegime":"La persona responsable comprobará el parte y las evidencias del trabajo antes de dar conformidad.",
+  durationMonths:12,extensionMonths:0,
+};
+const testCondition={text:"Separar y entregar los residuos vinculados a la prestación a los canales autorizados.",verification:"Parte trimestral con tipos, cantidades y documentos de entrega cuando proceda."};
+const quality=[{name:"Reducción del plazo de intervención urgente",points:15,method:"15 puntos si se reduce de 4 a 2 horas; 0 puntos si no se ofrece esta reducción.",proof:"Compromiso expreso en la oferta, comprobado con el registro de avisos.",link:"Reduce el tiempo de indisponibilidad de los equipos."}];
+const HVAC_REVIEW={
+  budget:{directCents:1_620_000,indirectCents:200_000,otherCents:100_000,processing:"Ordinaria",
+    annualities:[{year:2027,grossCents:2_323_200,budgetCode:"PARTIDA SIMULADA 227"}],
+    labour:"Cálculo simulado: personal técnico de climatización, 400 horas × 24 euros de coste empresarial = 9.600 euros; apoyo, 100 horas × 18 euros = 1.800 euros. Los 4.800 euros restantes de coste directo corresponden a desplazamientos y consumibles del ensayo. Los mismos costes por perfil son independientes del sexo; para un expediente real deben acreditarse con el convenio y desglose aplicables.",
+    pricingEvidence:"Ensayo sin validez administrativa: 12 mensualidades preventivas de 1.200 euros y 100 horas correctivas estimadas a 48 euros."},
+  award:{pricePoints:85,quality,abnormal:"En el ensayo, si concurren tres o más ofertas, presunción cuando el importe sea inferior en más de un 20 % a la media de ofertas válidas y se ofrezca la reducción de plazo. En otro caso se usa el umbral simulado del 25 % respecto del importe máximo de comparación. Se examina la oferta en su conjunto; se pide justificación antes de resolver."},
+  condition:testCondition,
+  technical:{inventory:"Inventario inicial simulado: dos equipos tipo bomba de calor de 12 kW, tres unidades interiores y dos cuadros de control; acceso en horario lectivo coordinado.",
+    tasks:[{scope:"Limpieza de filtros y comprobación de cuadros.",frequency:"Mensual.",deadline:"En la primera semana de cada mes.",proof:"Parte por equipo con lectura y fotografía."},
+      {scope:"Diagnóstico correctivo urgente.",frequency:"Tras aviso de parada completa.",deadline:"Intervención en un máximo de 4 horas.",proof:"Registro de hora de entrada, atención y cierre."}]},
+  modification:{reductionPercent:10,extensionCents:0,increase:{component:"Mantenimiento correctivo",extraUnits:10,cause:"Incidencias adicionales acreditadas mediante partes e informe de la persona responsable tras una desviación de la frecuencia de averías.",procedure:"Informe, crédito, audiencia y aprobación por el órgano competente antes de ordenar las horas adicionales."}},
+  subrogation:{required:false,reason:"En la simulación no consta norma, convenio o acuerdo aplicable que imponga la subrogación.",staff:[]},
+};
+const CLEAN_REVIEW={
+  budget:{...HVAC_REVIEW.budget,directCents:1_620_000,indirectCents:130_000,otherCents:50_000,annualities:[{year:2027,grossCents:2_178_000,budgetCode:"PARTIDA SIMULADA 227"}],pricingEvidence:"Ensayo: 12 mensualidades de 1.500 euros; contrastar con estudio de mercado.",labour:"Presupuesto ficticio: personal de limpieza, 800 horas × 18 euros de coste empresarial = 14.400 euros; 1.800 euros de suministros y útiles completan el coste directo. Los costes por perfil no distinguen por sexo; el dato real exige evidencia de convenio y el desglose que corresponda."},
+  award:{pricePoints:90,quality:[{name:"Reducción del plazo de subsanación",points:10,method:"10 puntos por compromiso de 12 horas; 0 puntos si se mantiene el máximo de 24 horas.",proof:"Compromiso en la oferta y registro de incidencias.",link:"Reduce el tiempo sin disponibilidad de aseos o zonas comunes."}],abnormal:HVAC_REVIEW.award.abnormal.replace("reducción de plazo","reducción de plazo de subsanación")},
+  condition:testCondition,
+  technical:{inventory:"Superficies simuladas: 450 m² de oficinas, 80 m² de zonas comunes y cuatro aseos.",tasks:[{scope:"Oficinas y aseos.",frequency:"Cada día hábil.",deadline:"Antes de las 09:00; incidencias en 24 horas.",proof:"Hoja diaria por zona y muestreo semanal."}]},
+  modification:{reductionPercent:10,extensionCents:0,increase:null},
+  subrogation:{required:true,reason:"Supuesto simulado de obligación por cláusula de subrogación del convenio aplicable.",source:"Relación ficticia facilitada por el empleador del ensayo.",staff:[{code:"SIM-01",agreement:"Convenio simulado de limpieza",category:"Personal de limpieza",contract:"Indefinido",hours:"12 horas semanales",seniority:"2022-04-01",expiry:"No procede",annualGrossCents:720_000,monthlyContributionCents:62_000,terms:"No constan pactos adicionales en el ensayo."}]},
+};
+const HVAC={
+  ...common,"service.asaReviewDecisions":HVAC_REVIEW,object:"Mantenimiento preventivo y correctivo de la climatización de la sede formativa Encinar",cpvMain:"50730000-1",
+  need:"Mantener operativos los equipos de climatización de la única sede formativa, con atención documentada de averías.",
+  "lots.noDivisionJustification":"El inventario, las intervenciones y el registro de averías se refieren a los mismos equipos de una sola sede. La separación dificultaría atribuir responsabilidades cuando una incidencia se detecte durante el preventivo.",
+  "technical.executionLocations":["Sede formativa Encinar"],
+  "technical.technicalRequirements":"En la sede formativa Encinar se revisarán filtros, baterías y elementos de regulación. Diagnóstico de averías, reposición aprobada y prueba de funcionamiento tras cada intervención.",
+  "service.performanceControlRegime":"Inventario inicial y control mensual de la SÉDE FORMATIVA  ENCINAR. El parte correctivo identificará equipo, avería, actuación, horas y comprobación final.",
+  baseTenderBudgetCents:1_920_000,"economic.initialVatAmountCents":403_200,"economic.initialPblVatIncludedCents":2_323_200,"economic.legalEstimatedValueCents":1_968_000,
+  "economic.estimatedValueCalculationMethod":"Base inicial de 19.200,00 € más una previsión simulada de 480,00 € sobre el componente correctivo; sin prórroga. La causa y su encaje quedan pendientes de revisión.",
+  "service.priceComponents":[{label:"Mantenimiento preventivo",mode:"FIXED",amountCents:1_440_000,paymentCondition:"Abono mensual tras conformidad de las tareas programadas."},
+    {label:"Mantenimiento correctivo",mode:"UNIT",amountCents:480_000,rateCents:4_800,quantity:100,unit:"hora",paymentCondition:"Abono por horas realmente ejecutadas tras conformidad del parte, sin mínimo garantizado."}],
+};
+const CLEAN={
+  ...common,"service.asaReviewDecisions":CLEAN_REVIEW,object:"Limpieza periódica de oficinas y zonas comunes de la sede administrativa Almez",cpvMain:"90911200-8",
+  need:"Mantener las dependencias administrativas limpias y en condiciones de uso en días hábiles.",
+  "lots.noDivisionJustification":"Oficinas y zonas comunes comparten accesos, equipamiento y un único calendario; dividir la prestación dificultaría el control de frecuencias en la sede.",
+  "technical.executionLocations":["Sede administrativa Almez"],
+  "technical.technicalRequirements":"Limpieza diaria de aseos y zonas de trabajo, control de consumibles y limpieza semanal de cristales interiores.",
+  "service.performanceControlRegime":"Parte diario por zona y comprobación semanal de frecuencias; registrar y subsanar las incidencias.",
+  baseTenderBudgetCents:1_800_000,"economic.initialVatAmountCents":378_000,"economic.initialPblVatIncludedCents":2_178_000,"economic.legalEstimatedValueCents":1_800_000,
+  "economic.estimatedValueCalculationMethod":"Importe inicial sin IVA; en este supuesto no se incorporan prórrogas, opciones ni modificaciones programadas.",
+  "service.priceComponents":[{label:"Limpieza programada",mode:"FIXED",amountCents:1_800_000,paymentCondition:"Abono mensual previa revisión de las frecuencias y conformidad de la factura."}],
+};
+
+function record(values:Record<string,unknown>):UniversalEvidenceRecord {
+  const at="2026-12-17T08:00:00.000Z";
+  return {caseId:"EXP-SERV-DRAFT-001",updatedAt:at,fields:Object.fromEntries(Object.entries(values).map(([key,value])=>[
+    key,{key,value,status:"HUMAN_VALIDATED",humanValidated:true,humanValidationRequired:true,humanValidation:{by:"simulado",at},sources:[{kind:"USER_INPUT",sourceId:"SIMULACION"}]},
+  ]))};
+}
+function content(bytes:Uint8Array) {
+  return Buffer.from(readOdtZip(bytes).find(e=>e.name==="content.xml")!.bytes).toString("utf8")
+    .replace(/<text:(?:s|tab)\b[^>]*\/>/g," ").replace(/<\/text:[ph]>/g,"\n").replace(/<[^>]+>/g,"").replace(/[ \t]+/g," ");
+}
+function inspect(pack:Uint8Array) {
+  const files=readOdtZip(pack);
+  const manifest=JSON.parse(Buffer.from(files.find(x=>x.name==="manifest.json")!.bytes).toString("utf8"));
+  const xmls=Object.fromEntries(files.filter(x=>x.name.endsWith(".odt")).map(x=>[x.name,content(x.bytes)]));
+  for (const document of manifest.documents) expect(sha(files.find(x=>x.name===document.name)!.bytes)).toBe(document.sha256);
+  expect(Object.keys(xmls)).toHaveLength(3);
+  expect(Object.values(xmls).every(doc=>doc.includes("BORRADOR DE REVISIÓN · NO PUBLICABLE"))).toBe(true);
+  expect(manifest).toMatchObject({draftOnly:true,productionReady:false});
+  return {pcap:xmls["PCAP_BORRADOR.odt"]!,memory:xmls["MEMORIA_BORRADOR.odt"]!,ppt:xmls["PPT_BORRADOR.odt"]!};
+}
+
+it("valida las prestaciones de precio y nunca rellena una tarifa estimada incompatible",()=>{
+  expect(parseServicePriceComponents(HVAC["service.priceComponents"])).toHaveLength(2);
+  expect(()=>parseServicePriceComponents([HVAC["service.priceComponents"][1],HVAC["service.priceComponents"][1]])).toThrow(/repetirse/);
+  expect(()=>parseServicePriceComponents([{...HVAC["service.priceComponents"][1],rateCents:4900}])).toThrow(/no coincide/);
+  expect(()=>generateServiceAsaDraft(record(HVAC),Buffer.from("ODT manipulado"))).toThrow(/versión oficial/);
+});
+
+it.skipIf(!asset)("genera dos ternas físicas y separa pago, oferta, sede y presupuesto",()=>{
+  const base=readFileSync(asset!);
+  for(const [key,fixture] of [["climatizacion",HVAC],["limpieza",CLEAN]] as const) {
+    const r=record(fixture), pack=generateServiceAsaDraft(r,base);
+    expect(generateServiceAsaDraft(r,base).sha256).toBe(pack.sha256);
+    const docs=inspect(pack.bytes);
+    const site=fixture["technical.executionLocations"][0]!;
+    expect(Object.values(docs).every(text=>text.includes(site))).toBe(true);
+    expect(Object.values(docs).some(t=>/CIO Mijas|Ayamonte|Rocío|Cádiz|Sede formativa Mirador/.test(t))).toBe(false);
+    const offer=docs.pcap.slice(docs.pcap.lastIndexOf("\nANEXO V\n"),docs.pcap.lastIndexOf("\nANEXO VI\n"));
+    expect(offer).toContain("Importe total ofertado sin IVA (letra y cifra): _____________________");
+    expect(offer).not.toContain("cuyas obras son objeto de licitación");
+    if(key==="climatizacion") {
+      expect(docs.pcap).toContain("23.232,00");
+      expect(docs.memory).toContain("19.680,00");
+      expect(docs.pcap).toContain("Abono mensual tras conformidad de las tareas programadas.");
+      expect(docs.pcap).toContain("Abono por horas realmente ejecutadas");
+      expect(offer).toContain("Precio unitario ofertado sin IVA (letra y cifra, por hora): _____________________");
+      expect(docs.ppt).not.toMatch(/48,00|23.232|ofertad[oa]/u);
+      expect(docs.pcap).toContain("10 unidades adicionales");
+      expect(docs.pcap).toContain("Precio: 85 puntos");
+      expect(offer).toContain("Importe de comparación sin IVA");
+      expect(offer).toContain("IVA separado");
+      expect(offer).not.toContain("asciende a de");
+      expect(docs.ppt).toContain("dos equipos tipo bomba de calor");
+      expect(docs.memory).toContain("Costes directos");
+      expect(docs.memory).toContain("480,00");
+      expect(docs.pcap).toContain("Subrogación: No.");
+    } else {
+      expect(docs.pcap).toContain("21.780,00");
+      expect(offer).not.toContain("Precio unitario ofertado");
+      expect(docs.pcap).toContain("Subrogación: Sí.");
+      expect(docs.pcap).toContain("SIM-01 · Pactos");
+      expect(docs.memory).not.toContain("SIM-01");
+      expect(docs.ppt).not.toContain("SIM-01");
+    }
+    if(out) {
+      mkdirSync(out,{recursive:true});
+      writeFileSync(join(out,`${key.toUpperCase()}_BORRADOR_NO_PUBLICABLE.zip`),pack.bytes);
+    }
+  }
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"economic.initialPblVatIncludedCents":2_300_000}),base)).toThrow(/no concilian/);
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"lots.divisionIntoLots":true}),base)).toThrow(/sin división/);
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"economic.legalEstimatedValueCents":1_920_000}),base)).toThrow(/valor estimado/);
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,award:{...HVAC_REVIEW.award,pricePoints:80}}}),base)).toThrow(/100 puntos/);
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,budget:{...HVAC_REVIEW.budget,annualities:[{year:2027,grossCents:1,budgetCode:"ENSAYO"}]}}}),base)).toThrow(/anualidades/);
+  expect(()=>generateServiceAsaDraft(record({...CLEAN,"service.asaReviewDecisions":{...CLEAN_REVIEW,subrogation:{...CLEAN_REVIEW.subrogation,staff:[]}}}),base)).toThrow(/Anexo XIV/);
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,technical:{...HVAC_REVIEW.technical,inventory:""}}}),base)).toThrow(/inventario/);
+});
+
+it.skipIf(!asset)("sirve solo el borrador experimental y rehúsa una huella anterior al cambio de sede",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"service-asa-draft-"));
+  vi.stubEnv("CONTRATA_IA_AUTH_REQUIRED","0");
+  vi.stubEnv("CONTRATA_IA_DATA_DIR",dir);
+  vi.stubEnv("CONTRATA_IA_SERVICE_ASA_DRAFT","1");
+  const {createLB103AuthoritativeServer}=await import("../src/interfaces/lb103/LB103AuthoritativeServer");
+  const server=createLB103AuthoritativeServer(undefined,async()=>readFileSync(asset!));
+  try {
+    await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",()=>ok());});
+    const origin="http://127.0.0.1:"+(server.address() as AddressInfo).port;
+    const call=(path:string,method="GET",data?:unknown)=>fetch(origin+path,{method,headers:{"content-type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});
+    const created=await (await call("/api/adaptive/cases","POST",{})).json();
+    const prefix="/api/adaptive/cases/"+created.caseId;
+    async function validate(fieldPath:string,value:unknown) {
+      const put=await call(prefix+"/universal-evidence","PUT",{fieldPath,value,sourceId:"PRUEBA_SIN_VALOR_ADMINISTRATIVO"});
+      expect(put.ok,put.ok?fieldPath:fieldPath+" "+await put.text()).toBe(true);
+      expect((await call(prefix+"/universal-evidence/validate","POST",{fieldPath})).ok,fieldPath).toBe(true);
+    }
+    for (const [k,v] of Object.entries(HVAC)) if(k!=="service.asaReviewDecisions")await validate(k,v);
+    const missingCheck=await (await call(prefix+"/lb103-preflight")).json();
+    const missing=await call(prefix+"/service-asa-draft","POST",{snapshotSha256:missingCheck.snapshot.sha256});
+    expect(missing.status).toBe(409);
+    expect((await missing.json()).error).toMatch(/asaReviewDecisions/);
+    await validate("service.asaReviewDecisions",HVAC_REVIEW);
+    const before=await (await call(prefix+"/lb103-preflight")).json();
+    expect(before.generationReady).toBe(false);
+    const request=(snapshotSha256:string)=>call(prefix+"/service-asa-draft","POST",{snapshotSha256});
+    const previous=await request(before.snapshot.sha256);
+    expect(previous.status,previous.ok?undefined:await previous.clone().text()).toBe(200);
+    await validate("technical.executionLocations",["Sede formativa Madroño"]);
+    const after=await (await call(prefix+"/lb103-preflight")).json();
+    expect((await request(before.snapshot.sha256)).status).toBe(409);
+    const inconsistent=await request(after.snapshot.sha256);
+    expect(inconsistent.status).toBe(409);
+    expect((await inconsistent.json()).error).toMatch(/Objeto.*Prescripciones técnicas.*Seguimiento/u);
+    await validate("object",HVAC.object.replace("Encinar","Madroño"));
+    const partial=await (await call(prefix+"/lb103-preflight")).json();
+    expect((await request(partial.snapshot.sha256)).status).toBe(409);
+    for(const k of ["technical.technicalRequirements","service.performanceControlRegime"] as const) {
+      await validate(k,HVAC[k].replace(/encinar/ig,"Madroño").replace("SÉDE FORMATIVA  ","sede formativa "));
+    }
+    await validate("technical.executionLocations",["Sede formativa Madroño"]);
+    const refreshed=await (await call(prefix+"/lb103-preflight")).json();
+    const good=await request(refreshed.snapshot.sha256);
+    expect(good.status,good.ok?undefined:await good.clone().text()).toBe(200);
+    expect(good.headers.get("x-contrata-ia-draft-only")).toBe("true");
+    const updatedZip=Buffer.from(await good.arrayBuffer());
+    const docs=inspect(updatedZip);
+    expect(Object.values(docs).every(d=>d.includes("Madroño")&&!/encinar/iu.test(d))).toBe(true);
+    if(out) {
+      mkdirSync(out,{recursive:true});
+      writeFileSync(join(out,"CLIMATIZACION_SEDE_CORREGIDA_NO_PUBLICABLE.zip"),updatedZip);
+    }
+    // The final endpoint can check its own documented selection without network.
+    vi.stubEnv("CONTRATA_IA_PERSISTENCE_URL","https://fixture.invalid");
+    vi.stubEnv("CONTRATA_IA_PERSISTENCE_TOKEN","token-falso-de-prueba");
+    const seals={snapshotSha256:refreshed.snapshot.sha256,documentarySelectionSha256:refreshed.documentarySelection.sha256};
+    for(const action of ["lb120-preview","lb120-review-package","lb120-consent","lb103-generate"]){
+      expect((await call(prefix+"/"+action,"POST",seals)).status,action).toBe(409);
+    }
+    await validate("service.asaReviewDecisions",{...HVAC_REVIEW,award:{...HVAC_REVIEW.award,pricePoints:80,quality:[{...quality[0],points:20}]}});
+    const revised=await (await call(prefix+"/lb103-preflight")).json();
+    expect(revised.snapshot.sha256).not.toBe(refreshed.snapshot.sha256);
+    expect((await request(refreshed.snapshot.sha256)).status).toBe(409);
+    const revisedDraft=await request(revised.snapshot.sha256);
+    expect(revisedDraft.status).toBe(200);
+    expect(inspect(Buffer.from(await revisedDraft.arrayBuffer())).pcap).toContain("Precio: 80 puntos");
+    vi.stubEnv("CONTRATA_IA_SERVICE_ASA_DRAFT","0");
+    expect((await request(refreshed.snapshot.sha256)).status).not.toBe(200);
+  } finally {
+    await new Promise<void>(ok=>server.close(()=>ok()));
+    rmSync(dir,{recursive:true,force:true});
+    vi.unstubAllEnvs();
+  }
+},20000);
+
+it.skipIf(!asset)("revisa redacción y separación documental en dos expedientes nuevos",()=>{
+  const base=readFileSync(asset!);
+  const title="Limpieza de depósitos y salas de consulta del Archivo Azahar";
+  const object="Limpieza programada de depósitos, salas de consulta y aseos del Archivo Azahar. Incluye la limpieza de cristales interiores fuera del horario de atención y la verificación de consumibles.";
+  const cases=[
+    ["Archivo_Azahar",{
+      ...CLEAN,object,"service.documentTitle":title,"technical.executionLocality":"Carmona","service.paymentType":"Pagos parciales",
+      "technical.executionLocations":["Archivo Azahar"],
+      need:"Mantener en condiciones de uso y limpieza las salas abiertas a consulta y reducir polvo en los depósitos de documentación.",
+      "technical.technicalRequirements":"Se limpiarán los depósitos sin desplazar las cajas ni aplicar líquidos sobre el material documental.\nLas salas de consulta se limpiarán antes de la apertura.",
+      "service.asaReviewDecisions":{...CLEAN_REVIEW,budget:{...CLEAN_REVIEW.budget,
+        annualities:[{year:2027,grossCents:1_089_000,budgetCode:"SIMULACIÓN AZ-227"},{year:2028,grossCents:1_089_000,budgetCode:"SIMULACIÓN AZ-227"}]},
+        technical:{inventory:"Archivo Azahar: 280 m² de depósitos, 160 m² de salas de consulta y dos aseos.",
+          tasks:[{scope:"Limpieza de depósitos",frequency:"Dos veces por semana",deadline:"Antes de las 08:30",proof:"Registro por sala y verificación semanal"},
+            {scope:"Limpieza de salas de consulta y aseos",frequency:"Cada día hábil",deadline:"Antes de las 09:00",proof:"Lista de control diaria por zona"}]}}
+    }],
+    ["Centro_Lentisco",{
+      ...HVAC,object:"Inspección y comprobación de los equipos de climatización del Centro Lentisco. Se prevé una campaña única de inspecciones por unidad de equipo, finalizada con un informe técnico y la conformidad del receptor.",
+      "service.documentTitle":"Inspección de equipos de climatización del Centro Lentisco","technical.executionLocality":"Alcalá de Guadaíra","service.paymentType":"Pago único",
+      "technical.executionLocations":["Centro Lentisco"],
+      need:"Disponer de un diagnóstico del estado de los equipos antes de programar su conservación.",
+      durationMonths:3,
+      "technical.technicalRequirements":"Inspeccionar las unidades y registrar el estado de filtros, baterías y elementos de regulación.\nPara cada equipo, documentar la lectura y las anomalías.",
+      "service.performanceControlRegime":"El responsable comprobará que el informe identifica cada equipo y sus mediciones.",
+      "lots.noDivisionJustification":"Se requiere un informe único y criterios homogéneos de medición para todos los equipos de la misma sede.",
+      "economic.legalEstimatedValueCents":1_920_000,
+      "service.priceComponents":[{label:"Inspección por equipo",mode:"UNIT",amountCents:1_920_000,rateCents:48_000,quantity:40,unit:"equipo",paymentCondition:"Pago al finalizar la campaña tras la conformidad de las inspecciones efectivamente realizadas y del informe final."}],
+      "service.asaReviewDecisions":{...HVAC_REVIEW,budget:{...HVAC_REVIEW.budget,
+        pricingEvidence:"Hipótesis de simulación: 40 inspecciones a un precio máximo de 480 euros por equipo; no es una referencia de mercado."},
+        award:{pricePoints:85,quality:[{name:"Reducción del plazo de informe",points:15,method:"15 puntos si se entrega en dos días hábiles después de la última visita; 0 en otro caso.",proof:"Compromiso expreso en la oferta.",link:"Adelanta la programación de actuaciones de conservación."}],abnormal:"En el ensayo se presume anormal la oferta que rebaje más del 25 % el precio de comparación y reduzca el plazo del informe. Se requiere justificación antes de resolver."},
+        technical:{inventory:"Centro Lentisco: 28 unidades interiores y 12 unidades exteriores, inventariadas con código independiente.",
+          tasks:[{scope:"Inspección por equipo",frequency:"Una vez por equipo",deadline:"Dentro del plazo de ejecución de tres meses",proof:"Ficha individual con código y mediciones"},
+            {scope:"Informe final",frequency:"Al cerrar la campaña",deadline:"En cinco días hábiles desde la última visita, o el plazo mejorado",proof:"Informe con relación de equipos, resultados y propuesta de conservación"}]},
+        modification:{reductionPercent:10,extensionCents:0,increase:null}}
+    }]
+  ] as const;
+  for(const [name,fixture] of cases){
+    const r={...record(fixture),caseId:name==="Archivo_Azahar"?"EXP-SIM-AZAHAR-2027":"EXP-SIM-LENTISCO-2027"};
+    const pack=generateServiceAsaDraft(r,base);
+    const {pcap,memory,ppt}=inspect(pack.bytes);
+    const xml=(entry:string)=>Buffer.from(readOdtZip(readOdtZip(pack.bytes).find(x=>x.name===entry)!.bytes).find(x=>x.name==="content.xml")!.bytes).toString();
+    for(const doc of [pcap,memory,ppt]) expect(doc).toContain(fixture["service.documentTitle"]);
+    expect(pcap).toContain("LOCALIDAD: "+fixture["technical.executionLocality"]);
+    expect(pcap).not.toContain("LOCALIDAD: "+fixture["technical.executionLocations"][0]);
+    expect(pcap).toContain("Objeto del contrato: "+fixture.object);
+    expect(pcap).toContain("Justificación de la no división del contrato en lotes: "+fixture["lots.noDivisionJustification"]);
+    expect(pcap).not.toContain("LOTE 2. ______");
+    expect(pcap).not.toContain("Deberá cumplimentarse una proposición económica por cada lote");
+    expect(pcap).toContain("Pago Único /Pagos parciales: "+fixture["service.paymentType"]);
+    expect(ppt).not.toContain(fixture.need);
+    expect(ppt).not.toContain(fixture["service.insufficiencyOfOwnMeansJustification"]);
+    expect(ppt).not.toContain(fixture.object);
+    expect(memory).toContain(fixture.need);
+    expect(xml("PPT_BORRADOR.odt")).toContain("<text:line-break/>");
+    expect(ppt).toContain("3.1. "+fixture["service.asaReviewDecisions"].technical.tasks[0].scope);
+    expect(ppt).toContain("3.2. "+fixture["service.asaReviewDecisions"].technical.tasks[1].scope);
+    if(name==="Archivo_Azahar"){
+      expect(pcap).toMatch(/2027\s+10\.890,00 €\s+SIMULACIÓN AZ-227\s+2028\s+10\.890,00 €/u);
+      expect(pcap).toContain("SIM-01 · Pactos");
+      expect(memory+ppt).not.toContain("SIM-01");
+    }else{
+      const offer=pcap.slice(pcap.lastIndexOf("\nANEXO V\n"),pcap.lastIndexOf("\nANEXO VI\n"));
+      expect(offer).toContain("por equipo): _____________________ €.");
+      expect(offer).not.toContain("Importe total ofertado sin IVA (letra y cifra)");
+      expect(pcap).toContain("periodicidad: No procede.");
+    }
+    const withoutTitle=record({...fixture,"service.documentTitle":""});
+    expect(()=>generateServiceAsaDraft(withoutTitle,base)).toThrow(/título breve/);
+    const missing=inspect(generateServiceAsaDraft(record({...fixture,"technical.executionLocality":"","service.paymentType":""}),base).bytes);
+    expect(missing.pcap).toContain("Pendiente: confirmar la localidad");
+    expect(missing.pcap).toContain("Pendiente: confirmar si el contrato prevé un pago único");
+    if(out){
+      mkdirSync(out,{recursive:true});
+      writeFileSync(join(out,`${name}_NO_PUBLICABLE.zip`),pack.bytes);
+    }
+  }
+});

@@ -116,7 +116,7 @@ function showCatalogueBudget(panel,id,s){
 function mount(){var main=document.querySelector("main"),anchor=document.getElementById("lb106VirginPilot")||document.getElementById("work");if(!main||!anchor||document.getElementById("lb108EconomicBlock"))return;var panel=document.createElement("section");panel.id="lb108EconomicBlock";main.insertBefore(panel,anchor);render(panel);}
 var migrateBudgetExample=${migrateLegacyBudgetExample.toString()};
 function render(panel){var a=readAnswers(),initial=a.__lb107||{},id=caseId();
-if(!id||initial.status!=="HUMAN_VALIDATED"){panel.innerHTML="";return;}
+if(!id||initial.status!=="HUMAN_VALIDATED"){panel.innerHTML="";delete panel.dataset.activeBudgetCase;return;}panel.dataset.activeBudgetCase=id;
 var migrated=migrateBudgetExample(a);if(migrated!==a){a=migrated;saveAnswers(a,"lb108-legacy-example-migrated");}
 var s=a.__lb108||{},legacyNotice=a.__lb108LegacyExampleReview?'<p class="warning">Este expediente se inició con un ejemplo de presupuesto. Revise las cifras y su justificación antes del cierre; no se ha modificado ningún dato guardado.</p>':"";
 if(s.startingPoint==="NEED_PENDING_VALUATION"&&s.result)s.priceKnowledge="PENDING_SOURCE";
@@ -145,5 +145,5 @@ document.getElementById("lb108Confirm").onclick=async function(){var button=this
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);else mount();
 new MutationObserver(function(){enhanceValuationEvidenceV2();consolidateValuationSelector();if(shouldShowGuidedCost())enhanceGuidedServiceCost();enhanceBudgetConstraint();enhanceBudgetResult();}).observe(document.documentElement,{childList:true,subtree:true});
 setTimeout(function(){enhanceValuationEvidenceV2();consolidateValuationSelector();if(shouldShowGuidedCost())enhanceGuidedServiceCost();enhanceBudgetConstraint();enhanceBudgetResult();},0);
-document.addEventListener("contrata-ia:adaptive-saved",function(e){if(e.detail&&String(e.detail.kind||"").indexOf("lb108")===0)return;setTimeout(function(){var p=document.getElementById("lb108EconomicBlock");if(p)render(p);},0);});
+document.addEventListener("contrata-ia:adaptive-saved",function(e){var kind=e.detail&&String(e.detail.kind||"");if(kind&&kind.indexOf("lb108")===0)return;setTimeout(function(){var p=document.getElementById("lb108EconomicBlock");if(!p)return;if(kind==="late-init-retry"&&p.dataset.activeBudgetCase===caseId()&&p.querySelector("#lb108Calculate"))return;render(p);},0);});
 })();`;

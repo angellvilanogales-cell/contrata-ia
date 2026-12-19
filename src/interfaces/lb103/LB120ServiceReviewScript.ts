@@ -1,0 +1,276 @@
+export const LB120_SERVICE_REVIEW_SCRIPT = String.raw`(function(){
+"use strict";
+var CASE="contrataIaAdaptiveCaseId", id="", state=null, preview=null, downloaded=false;
+var root, form, result, note, detail, loaded=false, opening=0, edits=0;
+var common=[
+ ["service.documentTitle","Título breve para los tres documentos (máx. 160 caracteres)","text"],
+ ["technical.executionLocality","Localidad principal (municipio, no sede)","text"],["service.paymentType","Forma de pago","select",["Pago único","Pagos parciales"]],
+ ["object","Objeto detallado del contrato","textarea"],["cpvMain","Código CPV","text"],["need","Necesidad a cubrir","textarea"],
+ ["service.insufficiencyOfOwnMeansJustification","Insuficiencia de medios propios","textarea"],["lots.noDivisionJustification","Motivo de no dividir en lotes","textarea"],
+ ["administrative.contractingAuthority","Órgano de contratación","text"],["technical.executionLocations","Sedes de ejecución (una por línea)","textarea"],
+ ["technical.technicalRequirements","Prescripciones técnicas","textarea"],["service.performanceControlRegime","Seguimiento de la prestación","textarea"],
+ ["execution.receiptAndAcceptanceRegime","Recepción y conformidad","textarea"],["durationMonths","Plazo inicial (meses)","integer"],["extensionMonths","Prórrogas (meses; 0 si no hay)","integer"],
+ ["economic.initialVatAmountCents","IVA inicial (€)","money"]
+];
+var groups=[
+ ["cost","Presupuesto y anualidades",[
+ ["budget.directCents","Costes directos (€)","money"],["budget.indirectCents","Costes indirectos (€)","money"],["budget.otherCents","Otros costes y margen (€)","money"],
+ ["budget.processing","Tramitación del gasto","select",["Ordinaria","Anticipada"]],["budget.pricingEvidence","Fuente y método del cálculo","textarea"],["budget.labour","Desglose laboral o justificación","textarea"]]],
+ ["award","Reglas de oferta y condición especial",[
+ ["award.pricePoints","Puntos del precio","integer"],["award.guidedPriceMethod","Fórmula de precio validada en el paso 3","textarea"],["award.singleJustification","Motivación si el precio es el único criterio","textarea"],["award.abnormal","Parámetros objetivos de baja anormal","textarea"],
+ ["condition.text","Condición especial de ejecución","textarea"],["condition.verification","Cómo se comprueba la condición especial","textarea"]]],
+ ["technical","Inventario, tareas y plazos",[
+ ["technical.inventory","Inventario o alcance de partida","textarea"]]],
+ ["changes","Modificación",[
+ ["modification.reductionPercent","Límite de reducción presupuestaria (%)","integer"],["modification.extensionCents","Valor de las prórrogas (€; 0 si no hay)","money"],["increase","¿Se prevé modificación al alza por necesidades?","select",["No","Sí"]],
+ ["modification.increase.component","Nombre exacto de la prestación unitaria afectada","text"],["modification.increase.extraUnits","Máximo de unidades adicionales","integer"],["modification.increase.cause","Causa objetiva de mayores necesidades","textarea"],["modification.increase.procedure","Cómo se tramita","textarea"]]],
+ ["staff","Subrogación",[
+ ["subrogation.required","¿Existe obligación de subrogación?","select",["No","Sí"]],["subrogation.reason","Motivación o norma/convenio aplicable","textarea"],["subrogation.source","Referencia a los datos aportados por el empleador","text"]]]
+];
+var tables={
+ components:{title:"Prestaciones y abono",min:1,max:12,fields:[["label","Denominación","text"],["mode","Sistema de precio","select",["FIXED","UNIT"],["Tanto alzado","Precio unitario"]],["amountCents","Importe sin IVA si es a tanto alzado (€)","money"],["quantity","Unidades estimadas si es unitario","integer"],["unit","Unidad (por ejemplo, hora)","text"],["rateCents","Precio máximo por unidad (€)","money"],["paymentCondition","Condición de pago","textarea"]]},
+ annualities:{title:"Anualidades con IVA",min:1,max:12,fields:[["year","Ejercicio","integer"],["grossCents","Importe con IVA (€)","money"],["budgetCode","Aplicación presupuestaria","text"]]},
+ quality:{title:"Criterios automáticos de calidad",min:0,max:2,fields:[["name","Criterio","text"],["points","Puntos","integer"],["method","Fórmula o baremo objetivo","textarea"],["proof","Acreditación","textarea"],["link","Vinculación con el objeto","textarea"]]},
+ tasks:{title:"Tareas técnicas verificables",min:1,max:24,fields:[["scope","Alcance de la tarea","textarea"],["frequency","Frecuencia o activación","text"],["deadline","Plazo de ejecución o respuesta","text"],["proof","Evidencia de cumplimiento","text"]]},
+ staff:{title:"Filas del Anexo XIV (sin nombres, DNI ni otros datos identificativos directos)",min:0,max:100,fields:[["code","Referencia no nominativa","text"],["agreement","Convenio","text"],["category","Categoría","text"],["contract","Tipo de contrato","text"],["hours","Jornada","text"],["seniority","Antigüedad","text"],["expiry","Vencimiento o no procede","text"],["annualGrossCents","Salario bruto anual (€)","money"],["monthlyContributionCents","Base mensual de cotización (€)","money"],["terms","Pactos aplicables","textarea"]]}
+};
+var serial=0;
+function element(tag,value,cls){var el=document.createElement(tag);if(value)el.textContent=value;if(cls)el.className=cls;return el;}
+function button(text,key){var b=element("button",text);b.type="button";b.id=key;return b;}
+function get(obj,key){return key.split(".").reduce(function(o,k){return o==null?undefined:o[k];},obj);}
+function set(obj,key,val){var parts=key.split("."),last=parts.pop();parts.forEach(function(k){obj=obj[k]||(obj[k]={});});obj[last]=val;}
+function field(parent,entry,value){
+ var tag=entry[2], wrapper=element("div"), key=entry[0], el=element(tag==="textarea"?"textarea":tag==="select"?"select":"input");
+ el.id="serv-d20-input-"+(++serial);el.dataset.field=key;el.dataset.kind=tag;
+ if(tag==="select"){
+   var e=element("option","Seleccione…");e.value="";el.append(e);
+   entry[3].forEach(function(v,i){var option=element("option",entry[4]?entry[4][i]:v);option.value=v;el.append(option);});
+ }
+ if(tag==="integer") {el.type="number";el.min="0";el.step="1";}
+ if(tag==="money")el.inputMode="decimal";
+ if(value!==undefined&&value!==null) el.value=Array.isArray(value)?value.join("\n"):typeof value==="boolean"?(value?"Sí":"No"):tag==="money"?(value/100).toFixed(2):String(value);
+ var label=element("label",entry[1]);label.htmlFor=el.id;wrapper.append(label,el);parent.append(wrapper);return el;
+}
+function table(container,key,values){
+ var def=tables[key], area=element("fieldset"), rows=element("div"), add=button("Añadir fila","serv-d20-add-"+key);
+ var guided=key==="quality"&&Array.isArray(state.guidedQuality);
+ area.id="serv-d20-table-"+key;area.append(element("legend",def.title),rows);
+ if(!guided)area.append(add);
+ function append(value){
+  if(rows.children.length>=def.max)return;
+  var row=element("fieldset");row.dataset.row=key;row.append(element("legend","Fila "+(rows.children.length+1)));
+  def.fields.forEach(function(f){var el=field(row,f,value&&value[f[0]]);if(guided&&f[0]!=="proof")el.readOnly=true;});
+  var remove=button("Quitar fila","serv-d20-remove-"+(++serial));
+  remove.onclick=function(){if(rows.children.length>def.min){row.remove();syncFields();dirty();}};
+  if(!guided)row.append(remove);rows.append(row);
+ }
+ (Array.isArray(values)?values:[]).forEach(append);
+ while(rows.children.length<def.min)append();
+ add.onclick=function(){append();syncFields();dirty();};
+ container.append(area);
+}
+function input(el,optional){
+ var v=el.value.trim(), label=el.previousElementSibling.textContent;
+ if(!v){if(optional)return undefined;throw new Error("Complete: "+label+".");}
+ if(el.dataset.kind==="money"){
+  if(!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(v))throw new Error("Importe no válido en "+label+". No use separadores de miles.");
+  var p=v.replace(",",".").split(".");return Number(p[0])*100+Number((p[1]||"").padEnd(2,"0"));
+ }
+ if(el.dataset.kind==="integer"){
+  if(!/^\d{1,9}$/.test(v))throw new Error("Número no válido en "+label+".");return Number(v);
+ }
+ return v;
+}
+function fields(container,def,optional){var out={};def.forEach(function(f){var el=container.querySelector('[data-field="'+f[0]+'"]');out[f[0]]=input(el,optional&&optional.indexOf(f[0])>=0);});return out;}
+function rowValues(key){
+ var out=[];
+ form.querySelectorAll('[data-row="'+key+'"]').forEach(function(r){
+  if(key!=="components"){out.push(fields(r,tables[key].fields));return;}
+  var mode=input(r.querySelector('[data-field="mode"]')), valid=tables[key].fields.filter(function(f){return (mode==="FIXED"?["quantity","rateCents","unit"]:["amountCents"]).indexOf(f[0])<0;});
+  var x=fields(r,valid);
+  if(mode==="UNIT") x.amountCents=x.quantity*x.rateCents;
+  out.push(x);
+ });return out;
+}
+function collect(){
+ var optional=["service.documentTitle","technical.executionLocality","service.paymentType"];
+ var x=fields(form,common,optional); optional.forEach(function(k){x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
+ var rows=rowValues("components"), annualities=rowValues("annualities"), quality=rowValues("quality"), tasks=rowValues("tasks");
+ var review={}, choices=fields(form,[groups[3][2][2],groups[4][2][0]]);
+ groups.forEach(function(g){g[2].forEach(function(f){
+   var k=f[0];if(k==="increase"||k==="subrogation.required")return;
+   if(k.indexOf("modification.increase.")===0&&choices.increase!=="Sí")return;
+   if(k==="subrogation.source"&&choices["subrogation.required"]!=="Sí")return;
+   if(k==="award.singleJustification"&&quality.length)return;
+   if(k==="award.guidedPriceMethod"&&!state.guidedPrice)return;
+   set(review,k,input(form.querySelector('[data-field="'+k+'"]')));
+ });});
+ if(choices.increase!=="Sí")review.modification.increase=null;
+ review.subrogation.required=choices["subrogation.required"]==="Sí";
+ review.subrogation.staff=review.subrogation.required?rowValues("staff"):[];
+ review.award.quality=quality;review.budget.annualities=annualities;review.technical.tasks=tasks;
+ x["service.priceComponents"]=rows;x["service.asaReviewDecisions"]=review;
+ x.baseTenderBudgetCents=rows.reduce(function(s,r){return s+r.amountCents;},0);
+ x["economic.initialPblVatIncludedCents"]=x.baseTenderBudgetCents+x["economic.initialVatAmountCents"];
+ var change=review.modification.increase, row=change&&rows.find(function(r){return r.label===change.component;});
+ x["economic.legalEstimatedValueCents"]=x.baseTenderBudgetCents+review.modification.extensionCents+(row&&row.mode==="UNIT"?row.rateCents*change.extraUnits:0);
+ return x;
+}
+function status(message,kind){
+ note.textContent=message;note.className=kind||"muted";
+ detail.replaceChildren(element("span",message));detail.className=kind||"muted";
+ if(kind!=="warning")return;
+ var links=[
+  [/título breve/i,'[data-field="service.documentTitle"]','Completar título breve'],
+  [/anualidades/i,'#serv-d20-table-annualities','Revisar anualidades'],
+  [/costes directos/i,'[data-field="budget.directCents"]','Revisar desglose de costes'],
+  [/100 puntos|anormal/i,'[data-field="award.pricePoints"]','Revisar criterios'],
+  [/valor estimado|modificación|prestación estimada/i,'[data-field="increase"]','Revisar modificación'],
+  [/subrogación|Anexo XIV/i,'[data-field="subrogation.required"]','Revisar subrogación'],
+  [/inventario|sede|lugar de ejecución/i,'[data-field="technical.executionLocations"]','Revisar sedes y alcance']
+ ];
+ var hit=links.find(function(x){return x[0].test(message);});
+ if(hit){
+   var target=form.querySelector(hit[1]);if(!target)return;
+   var jump=button(hit[2],"serv-d20-correct");
+   jump.onclick=function(){target.scrollIntoView({block:"start"});var focus=target.matches("input,textarea,select")?target:target.querySelector("input,textarea,select");if(focus)focus.focus({preventScroll:true});};
+   detail.append(jump);
+ }
+}
+function dirty(){++edits;var check=document.getElementById("serv-d20-data-check");if(check)check.checked=false;loaded=false;preview=null;downloaded=false;result.replaceChildren();status("Hay cambios sin guardar. Confirme los datos y vuelva a comprobar el borrador.");}
+function now(){return localStorage.getItem(CASE)||"";}
+async function request(action,body,key){
+ var current=key||id;
+ var response=await fetch("/api/adaptive/cases/"+encodeURIComponent(current)+"/lb120-service-review"+(action?"/"+action:""),{
+   credentials:"same-origin",method:body?"POST":"GET",headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined});
+ if(!response.ok){var err=await response.json().catch(function(){return {};});throw new Error(err.error||"No se pudo completar la revisión.");}
+ if(current!==id||current!==now())throw new Error("Cambió el expediente activo. Vuelva a abrir el borrador.");
+ return action==="download"?response:response.json();
+}
+function syncFields(){
+ var change=form.querySelector('[data-field="increase"]'),sub=form.querySelector('[data-field="subrogation.required"]');
+ if(!change||!sub)return;
+ form.querySelectorAll('[data-field^="modification.increase."]').forEach(function(e){e.parentNode.hidden=change.value!=="Sí";});
+ form.querySelector('[data-field="subrogation.source"]').parentNode.hidden=sub.value!=="Sí";
+ document.getElementById("serv-d20-table-staff").hidden=sub.value!=="Sí";
+ form.querySelector('[data-field="award.singleJustification"]').parentNode.hidden=!!form.querySelector('[data-row="quality"]');
+ form.querySelectorAll('[data-row="components"]').forEach(function(row){
+   if(state.guidedPayment&&state.guidedPayment.mode==="SINGLE"){
+     var payment=row.querySelector('[data-field="paymentCondition"]');payment.readOnly=true;payment.value=state.guidedPayment.statement;
+   }
+   var unit=row.querySelector('[data-field="mode"]').value==="UNIT";
+   ["quantity","rateCents","unit","amountCents"].forEach(function(k){row.querySelector('[data-field="'+k+'"]').parentNode.hidden=k==="amountCents"?unit:!unit;});
+ });
+}
+function editView(){
+ form.replaceChildren();var values=state.values||{}, data=values["service.asaReviewDecisions"]||{};
+ var section=element("fieldset");section.append(element("legend","Datos del expediente"));common.forEach(function(f){field(section,f,values[f[0]]);});form.append(section);
+ var paymentType=section.querySelector('[data-field="service.paymentType"]');
+ if(state.guidedPayment){
+   paymentType.disabled=true;
+   section.append(element("p","Régimen validado en Ejecución: "+state.guidedPayment.statement+" Cambie la modalidad en ese paso.","info"));
+ }
+ if(state.paymentGuidanceError)section.append(element("p",state.paymentGuidanceError,"warning"));
+ table(form,"components",values["service.priceComponents"]);
+ groups.forEach(function(g){
+  var area=element("fieldset");area.append(element("legend",g[1]));
+  g[2].forEach(function(f){var value=f[0]==="increase"?(get(data,"modification")?!!get(data,"modification.increase"):undefined):get(data,f[0]);field(area,f,value);});
+  if(g[0]==="cost")table(area,"annualities",get(data,"budget.annualities"));
+  if(g[0]==="award"){
+   var method=area.querySelector('[data-field="award.guidedPriceMethod"]');method.readOnly=true;
+   method.parentNode.hidden=!state.guidedPrice;
+   var points=area.querySelector('[data-field="award.pricePoints"]');points.readOnly=!!state.guidedPrice;
+   if(state.guidedPrice)area.append(element("p","La fórmula, la modalidad de precio y sus puntos se cambian en el paso 3, no en D20.","info"));
+   if(state.priceGuidanceError)area.append(element("p",state.priceGuidanceError,"warning"));
+   if(Array.isArray(state.guidedQuality))area.append(element("p","La calidad se modifica en Criterios de adjudicación. Aquí solo se completa cómo acreditar cada criterio.","info"));
+   table(area,"quality",get(data,"award.quality"));
+  }
+  if(g[0]==="technical")table(area,"tasks",get(data,"technical.tasks"));
+  if(g[0]==="staff")table(area,"staff",get(data,"subrogation.staff"));
+  form.append(area);
+ });
+ syncFields();
+}
+function displayReview(record){
+ if(!record)return;
+ result.append(element("p","Revisión técnica registrada. No es aprobación para publicar.","ok"));
+ result.append(element("p","Huella del paquete revisado: "+record.packageSha256));
+}
+function prepResults(p){
+ result.replaceChildren();
+ result.append(element("h3","Vista previa del borrador"),element("p","Huella del ZIP: "+p.packageSha256));
+ var vals=state.values, euro=new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"});
+ result.append(element("p","Presupuesto con IVA: "+euro.format(vals["economic.initialPblVatIncludedCents"]/100)+" · Valor estimado sin IVA: "+euro.format(vals["economic.legalEstimatedValueCents"]/100)));
+ var list=element("ul");
+ p.documents.forEach(function(d){list.append(element("li",d.kind+" · "+d.name+" · "+d.sha256));});result.append(list);
+ (p.pending||[]).forEach(function(t){result.append(element("p",t,"warning"));});displayReview(p.review);
+ var download=button("Descargar los tres ODT para revisión","serv-d20-download"), confirm=button("Registrar revisión técnica","serv-d20-confirm");confirm.disabled=true;
+ var check=element("input");check.type="checkbox";check.id="serv-d20-confirm-check";
+ var label=element("label"," He revisado los tres ODT de esta versión. No estoy aprobando su publicación.");label.prepend(check);check.onchange=function(){confirm.disabled=!(downloaded&&check.checked);};
+ result.append(download,label,confirm);
+ download.onclick=async function(){
+  try{
+   var r=await request("download",{revision:p.revision,packageSha256:p.packageSha256});var blob=await r.blob();
+   if(window.crypto&&window.crypto.subtle){
+     var hash=Array.from(new Uint8Array(await window.crypto.subtle.digest("SHA-256",await blob.arrayBuffer())),function(x){return x.toString(16).padStart(2,"0");}).join("");
+     if(hash!==p.packageSha256)throw new Error("La huella del archivo descargado no coincide con la vista previa.");
+   }
+   if(preview!==p||now()!==id||r.headers.get("x-contrata-ia-package-sha256")!==p.packageSha256)throw new Error("El ZIP no coincide con esta revisión.");
+   var a=element("a");a.href=URL.createObjectURL(blob);a.download="BORRADOR_D20_NO_PUBLICABLE_"+id+".zip";document.body.append(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+   downloaded=true;confirm.disabled=!check.checked;status("ZIP de revisión descargado.","ok");
+  }catch(e){status(e.message,"warning");}
+ };
+ confirm.onclick=async function(){
+  try{
+   var answer=await request("confirm",{revision:p.revision,packageSha256:p.packageSha256,confirmReview:check.checked});
+   if(preview!==p)return;
+   state=answer;p.review=answer.review;prepResults(p);status("Revisión técnica registrada; publicación no habilitada.","ok");
+  }catch(e){status(e.message,"warning");}
+ };
+}
+function bootstrap(){
+ var marker=document.getElementById("newAdaptiveCase");if(!marker||document.getElementById("serv-d20-open"))return;
+ var open=button("D20 · Revisar borrador de servicios","serv-d20-open");open.className="secondary";marker.parentNode.append(open);
+ root=element("section",null,"card");root.id="lb120ServiceReviewBlock";root.hidden=true;
+ var d20=document.getElementById("lb120Block")||document.getElementById("work");d20.parentNode.insertBefore(root,d20);
+ root.append(element("h2","D20 · Revisión documental de servicios"),element("p","Servicios por abierto simplificado abreviado, con fondos propios y sin lotes. La revisión de este borrador no sustituye el cierre final de los pasos guiados ni permite publicar.","info"));
+ note=element("p");note.id="serv-d20-status";note.setAttribute("role","status");root.append(note);
+ form=element("div");form.id="serv-d20-form";root.append(form);
+ var dataCheck=element("input");dataCheck.id="serv-d20-data-check";dataCheck.type="checkbox";
+ var label=element("label"," He contrastado y confirmo estos datos para el borrador de revisión.");label.prepend(dataCheck);
+ var save=button("Guardar y validar los datos","serv-d20-save"), prepare=button("Comprobar y preparar vista previa","serv-d20-preview");
+ result=element("div");result.id="serv-d20-result";detail=element("p");detail.id="serv-d20-detail";root.append(label,save,prepare,detail,result);
+ form.addEventListener("input",function(){dataCheck.checked=false;dirty();});
+ form.addEventListener("change",function(){syncFields();dirty();});
+ open.onclick=async function(){
+  var attempt=++opening; id=now();loaded=false;preview=null;downloaded=false;state=null;root.hidden=false;form.replaceChildren();result.replaceChildren();dataCheck.checked=false;
+  root.scrollIntoView({block:"start"});save.disabled=true;prepare.disabled=true;
+  if(!id){status("Pulse «Nuevo expediente» o abra un expediente antes de iniciar la revisión.","warning");return;}
+  try{
+   var opened=await request(null,null,id);if(attempt!==opening)return;
+   state=opened;if(!state.compatible){status("El expediente seleccionado no corresponde a este perfil. Sus datos no se han modificado.","warning");return;}
+   editView();loaded=state.selected;save.disabled=false;prepare.disabled=false;
+   status("Revise los datos y confirme los que falten.");displayReview(state.review);
+  }catch(e){if(attempt===opening)status(e.message,"warning");}
+ };
+ save.onclick=async function(){
+  try{
+   if(!dataCheck.checked)throw new Error("Confirme expresamente los datos antes de guardar.");
+   save.disabled=true;prepare.disabled=true;
+   var editVersion=edits,response=await request("save",{revision:state.revision,confirmData:true,values:collect()});
+   state=response;loaded=editVersion===edits;preview=null;downloaded=false;result.replaceChildren();
+   status(loaded?"Datos guardados. Ya puede comprobar el borrador.":"Se guardó la versión anterior; todavía hay cambios sin guardar.",loaded?"ok":"warning");
+  }catch(e){status(e.message,"warning");}finally{save.disabled=false;prepare.disabled=false;}
+ };
+ prepare.onclick=async function(){
+  try{
+   if(!loaded)throw new Error("Guarde y confirme los datos antes de preparar el borrador.");
+   preview=null;downloaded=false;result.replaceChildren();prepare.disabled=true;
+   var revision=state.revision,p=await request("preview",{revision:revision});
+   if(loaded&&state.revision===revision){preview=p;prepResults(p);status("Vista previa preparada. Descargue y revise los documentos.","ok");}
+  }catch(e){status(e.message,"warning");}finally{prepare.disabled=false;}
+ };
+ document.addEventListener("contrata-ia:adaptive-saved",function(){if(id&&now()!==id){++opening;id="";root.hidden=true;state=null;loaded=false;preview=null;form.replaceChildren();result.replaceChildren();}});
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bootstrap);else bootstrap();
+})();`;

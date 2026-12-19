@@ -118,7 +118,22 @@ interface CpvContextProfile {
   preferredCodes: readonly string[];
 }
 
+const buildingCleaning = (text: string) =>
+  /\b(limpieza|aseo)\b/.test(text) &&
+  /\b(edificios?|oficinas?|sedes?|dependencias?|locales?|centros? administrativ[oa]s?)\b/.test(text);
+
 const CPV_CONTEXT_PROFILES: readonly CpvContextProfile[] = [
+  {
+    matches: (text, type) => type === "SERVICE" && buildingCleaning(text),
+    accepts: entry => ["90911200-8", "90919200-4", "90911300-9"].includes(entry.codigo),
+    preferredCodes: ["90911200-8"],
+  },
+  {
+    matches: (text, type) => type === "SUPPLY" &&
+      /\b(material de oficina|papeleria|papel para fotocopiadora)\b/.test(text),
+    accepts: entry => /^3019/.test(entry.codigo),
+    preferredCodes: ["30192000-1", "30192700-8"],
+  },
   {
     matches: (text, type) => type === "SERVICE" &&
       /\b(mantenimiento|reparacion)\b/.test(text) &&
@@ -145,6 +160,8 @@ const CPV_CONTEXT_PROFILES: readonly CpvContextProfile[] = [
 ];
 
 const CPV_SELECTION_GUIDANCE: Readonly<Record<string, string>> = {
+  "90911200-8": "Candidato para limpieza de edificios. Confirme el alcance efectivo antes de validarlo.",
+  "90919200-4": "Alternativa si el servicio se limita a oficinas.",
   "50730000-1": "Candidato para mantenimiento y reparación del sistema de climatización cuando incluye los equipos de refrigeración. Confirme el alcance técnico antes de validarlo.",
   "50700000-2": "Código general de mantenimiento de equipos de edificios. Revíselo como alternativa si el objeto incluye varias instalaciones, no como duplicado del código específico.",
   "80580000-3": "Código específico para la impartición de cursos de idiomas; es el candidato más directo cuando el lote tiene por objeto formación lingüística.",
@@ -173,8 +190,12 @@ function contractType(description: string): InitialProposalResult["contractType"
   const serviceTerms = ["servicio", "mantenimiento", "limpieza", "consultoria", "asistencia", "desarrollo", "formacion", "gestion", "soporte", "vigilancia", "redaccion"];
   const supplyScore = supplyTerms.filter(term => text.includes(term)).length;
   const serviceScore = serviceTerms.filter(term => text.includes(term)).length;
-  const recommended: InitialContractType = supplyScore > serviceScore ? "SUPPLY" : "SERVICE";
-  const difference = Math.abs(supplyScore - serviceScore);
+  // Cuando la acción principal es limpiar un edificio, que la empresa
+  // aporte productos o maquinaria no convierte el objeto en un suministro.
+  const cleaningActivity = buildingCleaning(text) &&
+    /^(?:(?:necesit(?:o|amos)|se necesita|se requiere|queremos|quiero) )?(?:(?:contratar|contratacion de) )?(?:(?:la|el|un) )?(?:(?:servicio de) )?limpieza\b/.test(text);
+  const recommended: InitialContractType = !cleaningActivity && supplyScore > serviceScore ? "SUPPLY" : "SERVICE";
+  const difference = cleaningActivity ? 2 : Math.abs(supplyScore - serviceScore);
   const confidence = difference >= 2 ? "HIGH" : difference === 1 ? "MEDIUM" : "LOW";
   const reasoning = recommended === "SUPPLY"
     ? "La descripción se orienta principalmente a adquirir o recibir bienes muebles. Debe comprobarse si los trabajos accesorios alteran la prestación principal."
@@ -238,6 +259,16 @@ function suggestedLotDefinitions(description: string): InitialProposalResult["lo
 
 function lotsProposal(description: string): InitialProposalResult["lots"] {
   const text = normalize(description);
+  const singleVenue = /\b(?:un unico centro|una unica sede|un solo centro|una sola sede|un unico edificio|una unica instalacion|los mismos equipos)\b/u.test(text);
+  const relatedMaintenance = /\bmantenimiento\b/u.test(text) && /\bpreventiv\w*\b/u.test(text) && /\bcorrectiv\w*\b/u.test(text);
+  const independentlyDescribed = /\b(?:lote\s+\d|varias sedes|distintas sedes|prestaciones diferenciadas|por zonas)\b/u.test(text);
+  if (singleVenue && relatedMaintenance && !independentlyDescribed) return {
+    recommended: false,
+    confidence: "MEDIUM",
+    reasoning: "Se describe mantenimiento preventivo y correctivo coordinado en un único ámbito. No se convierte cada frase sobre plazos, medios o incidencias en un lote. Confirme si las prestaciones pueden ejecutarse de forma independiente.",
+    suggestedDefinitions: [],
+    noDivisionJustificationDraft: "El mantenimiento preventivo y el correctivo afectan a los mismos equipos o al mismo centro. Confirme si un registro común de intervenciones y la atribución de responsabilidades justifican su ejecución coordinada.",
+  };
   const suggestedDefinitions = suggestedLotDefinitions(description);
   const integrated = ["integral", "unidad funcional", "coordinacion unica", "interdependiente", "solucion unica"].some(term => text.includes(term));
   const separated = ["familias", "categorias", "sedes", "especialidades", "prestaciones diferenciadas", "por zonas"].some(term => text.includes(term)) || suggestedDefinitions.length >= 2;
@@ -276,9 +307,10 @@ export function createInitialProposal(description: string, catalog: readonly CPV
   if (sourceDescription.length > 6000) throw new Error("La descripción inicial no puede superar 6.000 caracteres.");
   const type = contractType(sourceDescription);
   const clean = cleanDescription(sourceDescription);
-  const serviceObject = clean.replace(/^contratar\s+(?:(?:el|la|los|las|un|una)\s+)?/iu, "");
-  const objectDraft = type.recommended === "SUPPLY" ? `Suministro de ${clean}` :
-    /^servicios?\b/iu.test(serviceObject) ? serviceObject.charAt(0).toUpperCase() + serviceObject.slice(1) : `Servicio de ${serviceObject}`;
+  const actionObject = clean.replace(/^contratar\s+(?:(?:el|la|los|las|un|una)\s+)?/iu, "");
+  const typeLabel = type.recommended === "SUPPLY" ? "Suministro" : "Servicio";
+  const alreadyLabelled = type.recommended === "SUPPLY" ? /^suministros?\b/iu : /^servicios?\b/iu;
+  const objectDraft = alreadyLabelled.test(actionObject) ? actionObject.charAt(0).toUpperCase() + actionObject.slice(1) : `${typeLabel} de ${actionObject}`;
   const scopeDraft = type.recommended === "SUPPLY"
     ? `La prestación comprende la entrega de los bienes y elementos descritos, en las condiciones que se concreten posteriormente en el PPT.`
     : `La prestación comprende la realización de las actividades y la obtención de los resultados descritos, con el alcance que se concrete posteriormente en el PPT.`;

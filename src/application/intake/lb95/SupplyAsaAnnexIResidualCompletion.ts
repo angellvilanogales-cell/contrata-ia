@@ -352,6 +352,10 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
   let section=content.slice(offer,next);
   section=replaceParagraph(section,/^T[IÍ]TULO:\s*_{3,}/i,xml=>materialize(xml,visible(xml),identity.title));
   if(!divided) section=replaceParagraph(section,/^LOTE.*_{3,}\s*$/i,xml=>materialize(xml,visible(xml),"No procede (lote único)"));
+  if(divided) section=replaceParagraph(section,/^Cada persona licitadora solamente podr[aá] presentar una proposici[oó]n econ[oó]mica,/i,xml=>{
+    const open=xml.slice(0,xml.indexOf(">")+1);
+    return `${open}Cada persona licitadora solo podrá presentar una oferta económica por cada lote al que licite. No se admitirá una oferta que supere el presupuesto de licitación del lote correspondiente.</text:p>`;
+  });
   if(String(residual?.goodsAsPayment??"").trim().toLowerCase()==="no"){
     section=replaceParagraph(section,/^Valoración de los bienes entregados por la Administración/i,
       xml=>materialize(xml,visible(xml),"No procede"));
@@ -360,7 +364,7 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
     const headers=unitary?["Referencia y artículo",countingLabel,"Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"]:
       ["Lote","Referencia y artículo",countingLabel,"Importe por artículo (no se solicita)"];
     section=completeOfficialArticleTable(section,/Denominaci[oó]n(?: del)? art[íi]culo/i,headers,
-      rows.map(row=>unitary?[`${row.ref} · ${row.label}`,quantityLabel(row),"________","________"]:
+      rows.map(row=>unitary?[`${divided?row.lot+" · ":""}${row.ref} · ${row.label}`,quantityLabel(row),"________","________"]:
         [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),"No procede"]));
   }
   section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>{
@@ -421,6 +425,10 @@ export function auditSupplyAsaMaterializedCatalogue(bytes: Uint8Array, record: U
   }
   if(/T[IÍ]TULO:\s*_{3,}|proyecto cuyas obras|por la cantidad de por la cantidad de/i.test(offer)) {
     issues.push("PCAP: el Anexo V conserva el título sin completar o texto residual de otra prestación.");
+  }
+  if(record.fields["lots.divisionIntoLots"]?.value===true &&
+      !offer.includes("por cada lote al que licite. No se admitirá una oferta que supere el presupuesto de licitación del lote correspondiente.")){
+    issues.push("PCAP: el Anexo V debe indicar una oferta por cada lote y el límite presupuestario correspondiente.");
   }
   const bidderIdentity=topLevelParagraphs(xml.slice(annexStart(xml,"V"),annexStart(xml,"VI")))
     .find(p=>/^D\.\s*\/D/i.test(visible(p.xml).trim()));

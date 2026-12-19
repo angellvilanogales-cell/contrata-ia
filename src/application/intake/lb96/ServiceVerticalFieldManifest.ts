@@ -2,6 +2,33 @@ export type ServiceVariant = "CLEANING" | "TRAINING" | "MAINTENANCE" | "OTHER_SE
 
 export const SERVICE_VERTICAL_FIELD_MANIFEST = [
   {
+    fieldPath:"service.guidedPaymentMode",
+    label:"Modalidad de pago validada en Ejecución",
+    control:"SELECT" as const,
+    section:"EXECUTION" as const,
+    options:["SINGLE","SUCCESSIVE"] as const,
+    requiredForWorkflowReview:false,
+    humanValidationRequired:true as const,
+  },
+  {
+    fieldPath: "service.asaReviewDecisions",
+    label: "Decisiones de revisión del borrador de servicios abreviados",
+    control: "TABLE" as const,
+    section: "EXECUTION" as const,
+    requiredForWorkflowReview: false,
+    humanValidationRequired: true as const,
+    help: "Reúne presupuesto y anualidades, oferta, modificación, alcance, condición especial y subrogación.",
+  },
+  {
+    fieldPath: "service.priceComponents",
+    label: "Prestaciones: sistema de precio y forma de abono",
+    control: "TABLE" as const,
+    section: "EXECUTION" as const,
+    requiredForWorkflowReview: false,
+    humanValidationRequired: true as const,
+    help: "Distinga el tanto alzado de las unidades y confirme qué conformidad da derecho al abono de cada prestación.",
+  },
+  {
     fieldPath: "service.variant",
     label: "Subfamilia técnica del servicio",
     control: "SELECT" as const,

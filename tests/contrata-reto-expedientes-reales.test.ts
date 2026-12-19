@@ -154,6 +154,57 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     expect(documents.some(d=>d.text.includes("control de vectores trimestral"))).toBe(true);
   });
 
+  // Referente: CONTR/2026/137523 (Junta, papelería en tres lotes). El ensayo usa solo dos y cantidades firmes.
+  // Datos, entidades y precios de esta variante son ficticios.
+  it.skipIf(!assets)("papelería de dos lotes: conserva partidas y tramita el PCAP en D20", async()=>{
+    const names=["Material general", "Papelería corporativa"];
+    const rows=[
+      {reference:"PAP-01",description:"Caja de sobres",quantity:120,unit:"caja",unitPriceCents:3000,technicalDescription:"Caja con 200 sobres C5 de papel reciclado.",lot:names[0]},
+      {reference:"PAP-02",description:"Paquete de carpetas",quantity:80,unit:"paquete",unitPriceCents:6000,technicalDescription:"Paquete de 20 carpetas A4, con impresión a una tinta.",lot:names[1]},
+    ];
+    const lotValues=rows.map((entry,i)=>{
+      const net=entry.quantity*entry.unitPriceCents;
+      return {id:"LOTE-"+(i+1),name:sourceField("name",entry.lot),cpv:sourceField("cpv",i===0?"30199230-1":"30199500-5"),baseTenderBudgetCents:sourceField("baseTenderBudgetCents",net),estimatedValueCents:sourceField("estimatedValueCents",net)};
+    });
+    const newTest=putTestCase("papeleria-dos-lotes",{
+      ...FIRM.values, object:"Suministro de papelería general y corporativa para una delegación simulada",cpvMain:"30192000-1",
+      need:"Se requiere material diferenciado para operaciones ordinarias y presentación externa.",
+      "lots.divisionIntoLots":true, "lots.lots":lotValues, "lots.maxOfferableLots":2,"lots.maxAwardableLots":2,
+      baseTenderBudgetCents:840000,"economic.initialVatAmountCents":176400,"economic.initialPblVatIncludedCents":1016400,
+      "economic.legalEstimatedValueCents":840000,"economic.unitPrices":rows,
+      "economic.annualityBudgetRows":[{year:2027,amountCents:1016400,vatIncluded:true,budgetApplication:"APLICACIÓN SIMULADA"}],
+      "economic.pblCostBreakdown":[{concept:"Bienes y entrega de los lotes",amountExVatCents:840000}],
+      "technical.technicalPurpose":"Reponer sobres C5 y carpetas A4.", "technical.technicalRequirements":"Se comprobarán formatos, impresión y contenido por envase.",
+      "technical.verificationMethods":"Se cotejará albarán y pedido y se comprobará una muestra por referencia.",
+      "execution.performanceMonitoringRegime":"Cada lote se recibe por separado; se deja constancia de las incidencias.",
+      "execution.receiptAndAcceptanceRegime":"Comprobación de las cantidades, formatos y referencias.",
+      "execution.paymentRegime":"Abonos por remesas recibidas de conformidad, según factura independiente por lote.",
+      "administrative.pcapAnnexIResidualDecisions":{
+        ...FIRM.values["administrative.pcapAnnexIResidualDecisions"] as object,
+        objectSpecification:"200 envases de papelería: 120 cajas y 80 paquetes.",
+        totalUnits:"200",totalAmount:"8.400,00",lotsDescription:"Dos lotes: material general y papelería corporativa.",
+        lot1:names[0],lot2:names[1],maxOfferableLots:"2",maxAwardableLots:"2",
+      },
+    });
+    const pre=await (await request(newTest.caseId,"lb103-preflight")).json();
+    expect(pre.generationReady,JSON.stringify(pre.blockers)).toBe(true);
+    const seals={snapshotSha256:pre.snapshot.sha256,documentarySelectionSha256:pre.documentarySelection.sha256};
+    const res=await request(newTest.caseId,"lb120-review-package",seals);
+    const payload=Buffer.from(await res.arrayBuffer());
+    expect(res.status,res.ok?undefined:payload.toString()).toBe(200);
+    const {documents}=decodeZip(payload);
+    const pcap=documents.find(d=>d.name.startsWith("PCAP"))!.text;
+    const annexV=pcap.slice(pcap.indexOf("ANEXO V MODELO DE PROPOSICIÓN ECONÓMICA (SOBRE"));
+    for(const entry of rows){
+      expect(pcap).toContain(entry.description);
+      expect(annexV).toContain(entry.description);
+      expect(pcap).toContain(entry.lot);
+    }
+    expect(annexV).toContain("por cada lote al que licite. No se admitirá una oferta que supere el presupuesto de licitación del lote correspondiente.");
+    expect(annexV).not.toContain("solamente podrá presentar una proposición económica,");
+    saveZip("papeleria_dos_lotes",payload);
+  },30000);
+
   it.skipIf(!assets).each([FIRM,NEEDS_SYNC, NEEDS_EU])("materializa y comprueba la variante física $id",async c=>{
     const test=putTestCase(c.id,c.values);
     const pre=await (await request(test.caseId,"lb103-preflight")).json();
