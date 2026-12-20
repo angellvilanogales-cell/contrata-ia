@@ -1,6 +1,6 @@
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality } from "./ServiceAsaGuidedReview";
 import { parseServiceAsaEditorialField, type ServiceAsaEditorialField } from "./ServiceAsaEditorialFields";
-import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
+import { assertGuidedComparisonUnits, readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
 import { readOdtZip, writeOdtZip, type OdtZipEntry } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -163,6 +163,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     const fixed=components.some(c=>c.mode==="FIXED"),unit=components.some(c=>c.mode==="UNIT");
     const actual=fixed&&unit?"FIXED_AND_UNIT":fixed?"FIXED_ONLY":"UNIT_ONLY";
     if(actual!==guidedPrice.basis)throw new Error("Las prestaciones de D20 no respetan la modalidad de precio validada en el paso 3. Revise las filas a tanto alzado y por unidades.");
+    assertGuidedComparisonUnits(guidedPrice,components);
     if(award.pricePoints!==guidedPrice.points||award.guidedPriceMethod!==guidedPrice.method){
       throw new Error("La fórmula de precio validada en el paso 3 cambió o no se ha incorporado. Vuelva a abrir D20, revise los datos recuperados y guárdelos de nuevo.");
     }
@@ -178,7 +179,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   }
   const veMethod=`Importe inicial sin IVA: ${cash(base)}; prórrogas: ${cash(modification.extensionCents)}; modificación al alza: ${cash(increaseCents)}.`;
   const costs=[`Costes directos: ${cash(budget.direct)}; costes indirectos: ${cash(budget.indirect)}; restantes gastos y margen: ${cash(budget.other)}.`,`Base de cálculo laboral: ${budget.labour}`,`Fuente y método de precios: ${budget.pricingEvidence}`];
-  const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula validada en el paso 3: ${guidedPrice.method}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
+  const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula validada en el paso 3: ${guidedPrice.method}${guidedPrice.comparisonMode==="AGGREGATE_RATIO"?` Importe de referencia sin IVA = ${comparison}. Se emplean las cantidades estimadas validadas; no garantizan consumo.`:""}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
   const qual=(q:typeof award.quality[number])=>`${q.name} · ${q.points} puntos: ${q.method} Vinculación: ${q.link}`;
   const special=`${condition.text} Comprobación: ${condition.verification}`;
   const more=modification.increase?`Mayores necesidades limitadas a «${target!.label}» (DA 33.ª LCSP). Causa: ${modification.increase.cause}`:"No se prevé modificación al alza por mayores necesidades.";

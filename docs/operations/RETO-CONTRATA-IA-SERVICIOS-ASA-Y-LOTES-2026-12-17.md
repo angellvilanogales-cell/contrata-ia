@@ -98,3 +98,9 @@ La simulación de Arrayán reproduce que el ZIP podía salir con los 15 puntos d
 El paso de Ejecución conserva la modalidad de pago seleccionada del servicio además de la cláusula validada. D20 recupera ambas; si es pago único, usa exclusivamente esa cláusula y no un calendario anterior guardado por prestación. Si son pagos parciales, conserva la cláusula general y permite detallar el abono de cada prestación. No intenta interpretar prosa libre ni deducir una modalidad no registrada. Los expedientes guiados antiguos sin modalidad guardada deben volver a Ejecución para confirmarla.
 
 El recorrido de navegador prueba ambos cambios, con rechazo del borrador anterior y comprobación del PCAP y de la Memoria regenerados. Se mantiene la revisión técnica del borrador, sin cierre administrativo ni habilitación de publicación.
+
+### Una misma cantidad para puntuar y totalizar la oferta
+
+En Arrayán se reprodujo en navegador un ZIP incoherente: el criterio conservaba 100 horas pero el modelo de oferta usaba 120. Cambiar 100 × 48 € por 120 × 40 € no alteraba los 14.400 € de base; dos ofertas admisibles cambiaban de orden con ese ajuste. Ahora se confirma en Criterios una lista de prestaciones unitarias (nombre, unidad y cantidad) y D20 exige correspondencia con todas ellas. Los expedientes antiguos con precios unitarios deben volver a confirmar esos datos.
+
+En la opción de puntuación proporcional al total, el Anexo I y la Memoria usan el mismo importe de referencia que el Anexo V, construido a partir de las prestaciones y sus cantidades confirmadas. La opción de puntuación separada mantiene la fórmula por componentes; las mismas cantidades se usan para totalizar la oferta, pero no se presentan como regla de puntuación. El motor no interpreta ni certifica fórmulas libres. Se mantiene la revisión de borradores sin publicación.

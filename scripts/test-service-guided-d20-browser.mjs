@@ -36,9 +36,11 @@ const val=(x)=>field(x).inputValue();
 async function status(x){if(await field(x).count())console.log(x,await field(x).innerText());}
 const stage=121;
 const mixed=process.env.CONTRATA_GUIDED_MIXED_PRICE==="1";
-const initialMethod=mixed?"Puntos = 85 × menor importe comparable / importe comparable ofertado. Compare el importe fijo de preventivo más 100 veces el precio de la hora de correctivo; redondeo a dos decimales.":"Puntos = 85 × menor importe total sin IVA / importe total ofertado sin IVA; redondeo a dos decimales.";
+const {SERVICE_AGGREGATE_RATIO_METHOD}=await import(pathToFileURL(join(process.cwd(),"dist/application/intake/lb96/ServiceAsaGuidedPrice.js")));
+const initialMethod=mixed?SERVICE_AGGREGATE_RATIO_METHOD:"Puntos = 85 × menor importe total sin IVA / importe total ofertado sin IVA; redondeo a dos decimales.";
 const revisedMethod="Valoración separada: preventivo, 17 puntos × menor importe fijo admitido / importe fijo ofertado; correctivo, 68 puntos × menor tarifa por hora admitida / tarifa por hora ofertada. Sume las dos puntuaciones y redondee a dos decimales.";
  await p.goto(url+"/adaptive",{waitUntil:"domcontentloaded"});
+ await p.waitForTimeout(3300);
 
  await click("newAdaptiveCase");await wait("lb107Description");
  await fill("lb107Description","Servicio de mantenimiento preventivo y correctivo de los equipos de climatización y aire acondicionado del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales y registro de incidencias. "+(mixed?"Preventivo a tanto alzado y 100 horas programadas de correctivo a precio unitario.":"Abono a tanto alzado del servicio integral programado.")+" Duración inicial de doce meses. La unidad promotora no dispone de técnicos ni equipos propios para las revisiones.");
@@ -87,6 +89,10 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  if(stage>=112){
  await p.locator(".lb111Weight").first().fill("85");
  await select("lb111ServicePriceBasis",mixed?"FIXED_AND_UNIT":"FIXED_ONLY");
+ if(mixed){
+   await select("lb111ServicePriceComparisonMode","AGGREGATE_RATIO");
+   await fill("lb111ServicePriceQuantityLines","Correctivo | hora | 100");
+ }
  await p.locator(".lb111Method").first().fill(initialMethod);
  await click("lb111AddCriterion");const q=p.locator(".lb111Name").nth(1); await q.fill("Reducción del plazo de intervención urgente");
  await p.locator(".lb111Weight").nth(1).fill("15");
@@ -190,6 +196,18 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   for(const name of [pcap,memory])assert.ok(odtXml(zipPath,name).includes(initialMethod));
   if(mixed){
     assert.match(odtXml(zipPath,pcap),/Precio unitario ofertado sin IVA/);
+    for(const doc of [pcap,memory])assert.match(odtXml(zipPath,doc),/Importe de referencia sin IVA = importe ofertado de «Preventivo» \+ 100 × precio ofertado por hora/);
+    const scores=(hours)=>[8200+39*hours,9150+30*hours];
+    assert.deepEqual(scores(100),[12100,12150]);assert.deepEqual(scores(120),[12880,12750]);
+    await set(row("components",1),"quantity","120");await set(row("components",1),"rateCents","40");
+    await saveReview();await see("Datos guardados");
+    await click("serv-d20-preview");await see("unidades de D20 no coinciden con las cantidades validadas");
+    assert.equal(await field("serv-d20-download").count(),0);
+    await set(row("components",1),"quantity","100");await set(row("components",1),"rateCents","48");
+    await saveReview();await see("Datos guardados");
+    await click("serv-d20-preview");await see("Vista previa preparada");
+    console.log("D20: bloqueadas 120 horas a 40 euros aunque mantienen el mismo presupuesto");
+
     const qualityMethod="15 puntos si la intervención urgente se inicia en una hora; 0 puntos si se mantiene el plazo de cuatro horas.";
     const qualityProof="Compromiso expreso de una hora y cotejo del registro de avisos e intervenciones.";
     await click("lb111Review");await click("lb111Correct");await p.locator(".lb111Method").nth(1).fill(qualityMethod);
@@ -210,7 +228,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
     }
     await field("serv-d20-confirm-check").check();await click("serv-d20-confirm");await see("Revisión técnica registrada");
     console.log("D20: recuperado el nuevo umbral de calidad, 15 puntos a una hora sin cambios de precio");
-    await click("lb111Review");await click("lb111Correct");await p.locator(".lb111Method").first().fill(revisedMethod);
+    await click("lb111Review");await click("lb111Correct");await select("lb111ServicePriceComparisonMode","COMPONENTS");await p.locator(".lb111Method").first().fill(revisedMethod);
     assert.equal(await p.locator(".lb111Weight").first().inputValue(),"85");
     await click("lb111Analyze");await wait("lb111Confirm");await click("lb111Confirm");await wait("lb111Review");
     await finishGuided();
@@ -227,6 +245,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
     assert.equal(createHash("sha256").update(readFileSync(zipPath)).digest("hex"),second);
     for(const name of [pcap,memory]){
       const x=odtXml(zipPath,name);assert.ok(x.includes(revisedMethod));assert.ok(!x.includes(initialMethod));
+      assert.doesNotMatch(x,/Fórmula validada en el paso 3: Para las ofertas admitidas/);
       assert.match(x,/Abono mensual del preventivo/);assert.match(x,/Abono de horas correctivas efectivamente ejecutadas/);
     }
     assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/Inicio dentro de cuatro horas/);

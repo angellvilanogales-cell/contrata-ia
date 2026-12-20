@@ -181,6 +181,9 @@ function editView(){
    method.parentNode.hidden=!state.guidedPrice;
    var points=area.querySelector('[data-field="award.pricePoints"]');points.readOnly=!!state.guidedPrice;
    if(state.guidedPrice)area.append(element("p","La fórmula, la modalidad de precio y sus puntos se cambian en el paso 3, no en D20.","info"));
+   if(state.guidedPrice&&state.guidedPrice.units){
+     area.append(element("p","Cantidades validadas en Criterios de adjudicación: "+state.guidedPrice.units.map(function(x){return x.label+": "+x.quantity+" ("+x.unit+")";}).join("; ")+". Deben coincidir con las prestaciones de D20.","info"));
+   }
    if(state.priceGuidanceError)area.append(element("p",state.priceGuidanceError,"warning"));
    if(Array.isArray(state.guidedQuality))area.append(element("p","La calidad se modifica en Criterios de adjudicación. Aquí solo se completa cómo acreditar cada criterio.","info"));
    table(area,"quality",get(data,"award.quality"));

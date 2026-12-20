@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
-import { readServiceGuidedPrice } from "../src/application/intake/lb96/ServiceAsaGuidedPrice";
+import { assertGuidedComparisonUnits, parseServiceComparisonUnits, SERVICE_AGGREGATE_RATIO_METHOD, readServiceGuidedPrice } from "../src/application/intake/lb96/ServiceAsaGuidedPrice";
 import { serviceD20State } from "../src/application/intake/lb96/ServiceAsaD20Review";
 import type { AdaptiveStoredCase } from "../src/infrastructure/operations/lb7/AdaptiveCaseStore";
 
 const key="criteria.awardCriteria";
 function guide(method:string,basis?:string):AdaptiveStoredCase{
   return {caseId:"EXP-PRICE-GUIDE-01",answers:{},createdAt:"2026-12-18",updatedAt:"2026-12-18",universalEvidence:{
-    [key]:{key,value:[{nombre:"Precio",kind:"COST",ponderacion:85,evaluableMedianteFormula:true,formulaOrMethod:method,servicePriceBasis:basis}],
+    [key]:{key,value:[{nombre:"Precio",kind:"COST",ponderacion:85,evaluableMedianteFormula:true,formulaOrMethod:method,servicePriceBasis:basis,...(basis&&basis!=="FIXED_ONLY"?{servicePriceComparisonMode:"COMPONENTS",servicePriceQuantityLines:"Correctivo | hora | 100"}:{})}],
       status:"HUMAN_VALIDATED",humanValidated:true,humanValidationRequired:true,humanValidation:{by:"ensayo",at:"2026-12-18"},sources:[]},
     "service.asaReviewDecisions":{key:"service.asaReviewDecisions",value:{budget:{directCents:10000},award:{pricePoints:85,guidedPriceMethod:"Fórmula anterior"}},
       status:"HUMAN_VALIDATED",humanValidated:true,humanValidationRequired:true,humanValidation:{by:"ensayo",at:"2026-12-18"},sources:[]},
@@ -15,7 +15,7 @@ function guide(method:string,basis?:string):AdaptiveStoredCase{
 
 it("recupera la fórmula actual aunque los puntos no cambien y deja intacta la revisión anterior en disco",()=>{
   const state=guide("Fórmula actual por componentes","FIXED_AND_UNIT");
-  expect(readServiceGuidedPrice(state.universalEvidence!)).toEqual({method:"Fórmula actual por componentes",points:85,basis:"FIXED_AND_UNIT"});
+  expect(readServiceGuidedPrice(state.universalEvidence!)).toEqual({method:"Fórmula actual por componentes",points:85,basis:"FIXED_AND_UNIT",comparisonMode:"COMPONENTS",units:[{label:"Correctivo",unit:"hora",quantity:100}]});
   expect(serviceD20State(state).values["service.asaReviewDecisions"]).toEqual({budget:{directCents:10000},award:{pricePoints:85,guidedPriceMethod:"Fórmula actual por componentes",quality:[]}});
   expect(state.universalEvidence!["service.asaReviewDecisions"]?.value).toMatchObject({award:{guidedPriceMethod:"Fórmula anterior"}});
 });
@@ -52,3 +52,21 @@ it("recupera pago único y su texto sin reescribir en disco la revisión anterio
   save("service.guidedPaymentMode","SUCCESSIVE");
   expect(serviceD20State(state).values).toMatchObject({"service.paymentType":"Pagos parciales","service.priceComponents":[{label:"Preventivo",paymentCondition:"Abono mensual"}]});
 });
+
+
+it("vincula todas las filas unitarias por nombre, unidad y cantidad, aunque se reordenen",()=>{
+  const units=parseServiceComparisonUnits("Correctivo | hora | 100\nInspección | visita | 20");
+  const guide={points:85,method:SERVICE_AGGREGATE_RATIO_METHOD,basis:"FIXED_AND_UNIT" as const,comparisonMode:"AGGREGATE_RATIO" as const,units};
+  const rows=[{label:"Preventivo",mode:"FIXED"},{label:"inspección",mode:"UNIT",unit:"visita",quantity:20},{label:"correctivo",mode:"UNIT",unit:"hora",quantity:100}];
+  expect(()=>assertGuidedComparisonUnits(guide,rows)).not.toThrow();
+  for(const changed of [{quantity:120},{unit:"día"},{label:"Otro"}])expect(()=>assertGuidedComparisonUnits(guide,[...rows.slice(0,2),{...rows[2]!,...changed}])).toThrow(/cantidades validadas/);
+  expect(()=>parseServiceComparisonUnits("Correctivo | hora | 100\ncorrectivo | hora | 120")).toThrow(/unidades estimadas/);
+  const old=guideFixtureWithoutQuantities();
+  expect(()=>readServiceGuidedPrice(old.universalEvidence!)).toThrow(/importe agregado o los precios/);
+});
+function guideFixtureWithoutQuantities(){
+  const old=guide("Fórmula antigua con una cantidad","FIXED_AND_UNIT");
+  const row=(old.universalEvidence![key]!.value as Array<Record<string,unknown>>)[0]!;
+  delete row.servicePriceComparisonMode; delete row.servicePriceQuantityLines;
+  return old;
+}
