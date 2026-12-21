@@ -134,6 +134,9 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  if(stage>=118&&from<=118){
  await fill("lb117Manager","Responsable técnico del Centro Cívico Arrayán (prueba)");
  await fill("lb117Locations","Centro Cívico Arrayán");
+ for(const [i,name] of ["Órgano gestor de ensayo","Unidad tramitadora de ensayo","Oficina contable de ensayo"].entries()){
+   await fill("lb117Dir3Name"+i,name);await fill("lb117Dir3Code"+i,"X0000000"+(i+1));
+ }
  if(paymentMode)await select("lb117PaymentMode",paymentMode);
  await p.locator("#lb117Advanced > summary").click();
  await fill("lb117Monitoring","Revisión de los partes trimestrales, comprobación del registro de averías y verificación de las reparaciones.");
@@ -233,6 +236,12 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   assert.match(literal,/texto confirmado en Aptitud/i);
   assert.match(literal,new RegExp("la parte del contrato que tenga previsto subcontratar: "+(mixed?"Sí":"No")));
   assert.match(literal,/Texto confirmado en Subcontratación/);
+  assert.match(literal,/Plazo de garantía: 12 meses/);
+  assert.match(literal,/X00000003/);assert.doesNotMatch(literal,/A01004456/);
+  assert.match(literal,/No procede la revisión de precios/);
+  assert.doesNotMatch(literal,/El tratamiento consistirá en: _{3,}/);
+  assert.doesNotMatch(literal,/EXPEDIENTE:\s*_+|TÍTULO:\s*_+/);
+
   if(mixed)assert.match(literal,/Verificación final de funcionamiento/);
   if(mixed){
     assert.match(odtXml(zipPath,pcap),/Precio unitario ofertado sin IVA/);

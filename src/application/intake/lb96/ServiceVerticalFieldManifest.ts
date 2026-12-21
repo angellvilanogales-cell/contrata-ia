@@ -1,6 +1,10 @@
 export type ServiceVariant = "CLEANING" | "TRAINING" | "MAINTENANCE" | "OTHER_SERVICE";
 
 export const SERVICE_VERTICAL_FIELD_MANIFEST = [
+  {fieldPath:"service.invoiceDir3",label:"Órganos de facturación y códigos DIR3",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.guidedDataScenario",label:"Escenario de tratamiento validado",control:"SELECT" as const,section:"EXECUTION" as const,options:["NO_ACCESS","INCIDENTAL_ACCESS","PROCESSOR"] as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.guidedEnsCategory",label:"Aplicación y categoría ENS validadas",control:"SELECT" as const,section:"EXECUTION" as const,options:["NOT_APPLICABLE","BASIC","MEDIUM","HIGH"] as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+
   {fieldPath:"service.urgencyResolutionDate",label:"Fecha de la resolución de urgencia",control:"TEXT" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
   {fieldPath:"service.professionalAuthorizationRequired",label:"Habilitación empresarial o profesional exigida",control:"BOOLEAN" as const,section:"TECHNICAL" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
   {fieldPath:"service.professionalAuthorizationText",label:"Cláusula revisada sobre habilitación",control:"TEXTAREA" as const,section:"TECHNICAL" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},

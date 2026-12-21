@@ -339,3 +339,36 @@ it.skipIf(!asset)("usa datos validados de tramitación, habilitación y subcontr
   expect(pending.manifest.pending.join(" ")).toContain("confirme la decisión de habilitación");
   expect(inspect(pending.bytes).pcap).not.toContain(input["service.professionalAuthorizationText"]);
 });
+
+it.skipIf(!asset)("rellena datos del órgano y conserva formularios del licitador sin inventar aplicabilidad",()=>{
+  const base=readFileSync(asset!);
+  const c={...CLEAN,"economic.priceRevisionPhysicalProfileSupported":true,"economic.priceRevisionRegime":"No procede la revisión periódica de precios en este ensayo.",
+    "guarantees.warrantyPeriodMonths":3,"guarantees.warrantyPeriodRegime":"Garantía confirmada para corregir defectos del servicio en la simulación.",
+    "execution.invoiceSubmissionRegime":"Factura en el registro electrónico indicado por el órgano en esta simulación.",
+    "service.invoiceDir3":[{name:"Órgano gestor ficticio",code:"X00000001"},{name:"Unidad tramitadora ficticia",code:"X00000002"},{name:"Oficina contable ficticia",code:"X00000003"}],
+    "service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No se prevé acceso a datos personales en esta simulación.",
+    "dataProtection.processorAgreementRegime":"No procede un encargo de tratamiento.",
+    "service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No se requiere conformidad ENS en el escenario validado de simulación."};
+  const no=generateServiceAsaDraft(record(c),base), doc=inspect(no.bytes).pcap;
+  expect(doc).toContain(c["economic.priceRevisionRegime"]);
+  expect(doc).toContain("Plazo de garantía: 3 meses.");
+  expect(doc).toContain("Oficina contable ficticia");
+  expect(doc).toContain("X00000003");
+  expect(doc).not.toContain("A01004456");
+  expect(doc).not.toContain("El tratamiento consistirá en: _______");
+  expect(doc).not.toContain("conformidad de los mismos con el ENS en categoría");
+  expect(doc).toContain("por cuenta de la persona responsable del tratamiento: No");
+  expect(doc).toContain("Expediente:");
+  expect(doc).not.toMatch(/EXPEDIENTE:\s*_______|TÍTULO:\s*_______/);
+  const dru=doc.slice(doc.lastIndexOf("\nANEXO II\n"),doc.lastIndexOf("\nANEXO III\n"));
+  expect(dru).toContain("EXP-SERV-DRAFT-001");
+  expect(dru).toMatch(/con DNI\s+_{3,}/);
+  const yes=generateServiceAsaDraft(record({...c,"service.guidedDataScenario":"PROCESSOR","dataProtection.personalDataRegime":"Tratamiento simulado por cuenta de la Administración.",
+    "service.guidedEnsCategory":"MEDIUM","security.ensRegime":"ENS aplicable: categoría MEDIA, acreditación declarada para la simulación."}),base);
+  expect(inspect(yes.bytes).pcap).toContain("por cuenta de la persona responsable del tratamiento: Sí");
+  expect(inspect(yes.bytes).pcap).toContain("categoría MEDIA, acreditación declarada");
+  expect(yes.manifest.pending.join(" ")).toContain("15.A–E");
+  const unknown=generateServiceAsaDraft(record(CLEAN),base);
+  expect(unknown.manifest.pending.join(" ")).toContain("confirme el escenario de protección de datos");
+  expect(inspect(unknown.bytes).pcap).not.toContain("A01004456");
+});

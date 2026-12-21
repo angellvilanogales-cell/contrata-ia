@@ -1,3 +1,4 @@
+import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
 import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality } from "./ServiceAsaGuidedReview";
 import { parseServiceAsaEditorialField, type ServiceAsaEditorialField } from "./ServiceAsaEditorialFields";
@@ -71,7 +72,7 @@ function physicalParagraphs(xml:string): Array<{start:number;end:number}> {
   if(stack.length)throw new Error("Anclas ODT incompletas.");
   return result;
 }
-type Change={index:number; apply:(original:string)=>string};
+type Change={index:number; through?:number; apply:(original:string)=>string};
 function placeholder(index:number,value:string,match=/>_{3,}(?=<)/u):Change {
   return {index,apply(original){
     if(!match.test(original))throw new Error(`No se encontró el destino físico ${index}.`);
@@ -179,6 +180,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     throw new Error("El abono de D20 no coincide con la modalidad o cláusula validada en Ejecución, conformidad y pago. Revise esos datos allí y guarde de nuevo D20.");
   }
   const sourcePcap=readServiceGuidedPcap(record.fields), sub=sourcePcap.subcontracting;
+  const completion=readServicePcapCompletion(record.fields);
   const processingText=sourcePcap.mode==="ORDINARIA"?"Ordinaria.":
     sourcePcap.mode==="URGENTE"?`Urgente. Fecha de la resolución: ${sourcePcap.urgencyDate||"pendiente de consignar en el paso de Procedimiento"}.`:
     "Pendiente de confirmar en Procedimiento.";
@@ -202,7 +204,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
-    ["Subrogación",subDecision],["Habilitación",sourcePcap.authorization?.text??""],
+    ["Subrogación",subDecision],
+    ...[completion.priceRevisionText,completion.warrantyText,completion.invoicing,completion.data,completion.agreement,completion.ensText].map(description=>["Otras cláusulas confirmadas",description] as const),["Habilitación",sourcePcap.authorization?.text??""],
     ...Object.values(sub.rules).map(rule=>["Subcontratación",rule] as const),["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
@@ -220,6 +223,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...(needsScope===undefined?["Pendiente: confirmar el alcance de la DA 33.ª en el apartado 1.C del Anexo I."]:[]),
     ...(subrogation.required&&!subrogation.informationPenalty?["Pendiente: concretar la penalidad por incumplimiento del deber de información de subrogación (Anexo I, apartado 10)."]:[]),
     ...sourcePcap.issues.map(x=>"Pendiente: "+x.detail),
+    ...completion.issues.map(x=>"Pendiente: "+x.detail),
+    "Pendiente en el Anexo I: reserva y régimen sectorial (§1); variación por objetivos (§2.C); hitos y preaviso si aplican (§3); aclaraciones, mesa, variantes y compensación (§4–5).",
+    "Pendiente en el Anexo I: desempate (§7); consecuencias de condiciones especiales y penalidades (§8 y §10); decisiones adicionales de subcontratación (§9); abonos a cuenta, programa, seguro, cesión, propiedad intelectual y suspensión (§11–13).",
+
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
     ...components.map(row=>row.mode==="FIXED"?
@@ -280,6 +287,24 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:985,apply:()=>p(moreLimit,"P179")},
     {index:986,apply:()=>p(moreProcess,"P180")},
     ...[988,990,991,992].map(index=>({index,apply:()=>""})),
+    ...[1087,1163,1190,1246,1275,1303,1326,1354,1379,1401,1426].flatMap(index=>[placeholder(index,caseId),placeholder(index+1,title)]),
+    ...(!extensions?[{index:728,apply:()=>p("Plazo de preaviso de la prórroga: no procede.","P126")}]:[]),
+    {index:921,apply:()=>p("Plazo y régimen de conformidad: "+(completion.acceptance||"Pendiente de confirmar en Ejecución."),"P126")},
+    {index:923,apply:()=>p("Factura electrónica: "+(completion.invoicing||"Pendiente de confirmar en Ejecución."),"P126")},
+    ...[931,932,934,935,937,938].map((index,j)=>({index,apply:()=>p((j%2?completion.dir3[Math.floor(j/2)]?.code:completion.dir3[Math.floor(j/2)]?.name)||"Pendiente","P126")})),
+    {index:949,apply:()=>p("Plazo de garantía: "+(completion.warrantyMonths===undefined?"Pendiente de confirmar en Garantías.":completion.warrantyMonths===0?"No se establece plazo. "+completion.warrantyText:`${completion.warrantyMonths} ${completion.warrantyMonths===1?"mes":"meses"}. ${completion.warrantyText}`),"P126")},
+    ...(completion.noRevision?[
+      {index:710,through:715,apply:()=>p(completion.priceRevisionText,"P126")},
+    ]:[]),
+    ...(completion.ens?[
+      {index:777,through:783,apply:()=>p((completion.ens==="NOT_APPLICABLE"?"Conformidad ENS: no procede. ":"Categoría ENS validada: "+({BASIC:"Básica",MEDIUM:"Media",HIGH:"Alta"} as const)[completion.ens! as "BASIC"|"MEDIUM"|"HIGH"]+". ")+completion.ensText,"P126")},
+    ]:[]),
+    {index:1000,apply:original=>scoped(original,"Sí/No",completion.scenario==="PROCESSOR"?"Sí":completion.scenario?"No":"Pendiente de confirmar en Datos y seguridad.",1000)},
+    ...(completion.scenario&&completion.scenario!=="PROCESSOR"?[
+      {index:1001,through:1080,apply:()=>[completion.data,completion.agreement].filter(Boolean).map(line=>p(line,"P126")).join("")},
+    ]:completion.scenario==="PROCESSOR"?[
+      after(1000,completion.data,...[completion.agreement,completion.servers,completion.transfers].filter(Boolean)),
+    ]:[]),
     placeholder(1219,caseId),placeholder(1220,title),{index:1221,apply:()=>p("Lote: no procede (contrato sin división en lotes).","P149")},
     {index:1229,apply:original=>{
       if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
@@ -297,8 +322,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   let output=xml;
   for(const change of changes.sort((a,b)=>b.index-a.index)){
     const row=paragraphs[change.index];
-    if(!row||row.end<row.start)throw new Error(`Ancla física ausente: ${change.index}.`);
-    output=output.slice(0,row.start)+change.apply(xml.slice(row.start,row.end))+output.slice(row.end);
+    const end=change.through===undefined?row?.end:paragraphs[change.through]?.end;
+    if(!row||end===undefined||end<row.start)throw new Error(`Ancla física ausente: ${change.index}.`);
+    output=output.slice(0,row.start)+change.apply(xml.slice(row.start,end))+output.slice(end);
   }
   output=replaceTableRows(output,">Año</text:p>",budget.annualities.map(a=>[String(a.year),cash(a.gross),a.budgetCode]));
   const labourHeader=subrogation.required?'>Ref.</text:p>':"Identificador del trabajador/a";

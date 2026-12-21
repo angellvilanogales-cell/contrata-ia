@@ -1,3 +1,4 @@
+import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
 import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality, type GuidedQuality } from "./ServiceAsaGuidedReview";
 import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
@@ -92,7 +93,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
     if(guidedPayment.mode==="SINGLE"&&Array.isArray(rows))values["service.priceComponents"]=rows.map(row=>({...row,paymentCondition:guidedPayment.statement}));
   }
   return {caseId:c.caseId,selected,compatible,revision,review:isObject(prior)&&prior.revision===revision?prior:null,
-    values,guidedPrice,guidedQuality,guidedPayment,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),
+    values,guidedPrice,guidedQuality,guidedPayment,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),pcapCompletion:readServicePcapCompletion(evidence),
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){

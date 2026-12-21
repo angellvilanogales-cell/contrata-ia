@@ -172,7 +172,11 @@ function syncFields(){
 var pcapRoutes={
  processing:["Ir a Procedimiento","lb109ProcedureBlock","lb109Review"],
  authorization:["Ir a Aptitud","lb110CapacityBlock","lb110Review"],
- subcontracting:["Ir a Subcontratación","lb114Block","lb114Review"]
+ subcontracting:["Ir a Subcontratación","lb114Block","lb114Review"],
+ priceRevision:["Ir a Revisión de precios","lb116Block","lb116Review"],
+ guarantees:["Ir a Garantías","lb112GuaranteesBlock","lb112Review"],
+ execution:["Ir a Ejecución","lb117Block","lb117Review"],
+ data:["Ir a Datos y seguridad","lb119Block","lb119Review"]
 };
 function appendSourceNotice(container,item){
  var ref=pcapRoutes[item.block], p=element("p",item.detail,"warning");
@@ -203,7 +207,7 @@ function editView(){
    if(info.mode)sources.append(element("p","Tramitación del expediente: "+(info.mode==="URGENTE"?"urgente":"ordinaria")+(info.urgencyDate?" · Resolución: "+info.urgencyDate:"")+".","info"));
    if(info.authorization)sources.append(element("p",info.authorization.text,"info"));
    if(info.subcontracting.rules.general)sources.append(element("p",info.subcontracting.rules.general,"info"));
-   (info.issues||[]).forEach(function(issue){appendSourceNotice(sources,issue);});
+   (info.issues||[]).concat(state.pcapCompletion?.issues||[]).forEach(function(issue){appendSourceNotice(sources,issue);});
    section.append(sources);
  }
  table(form,"components",values["service.priceComponents"]);

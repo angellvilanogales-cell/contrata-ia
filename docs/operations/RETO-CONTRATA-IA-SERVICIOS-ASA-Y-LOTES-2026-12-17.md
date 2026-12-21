@@ -121,3 +121,11 @@ En el recorrido normal se reprodujo además un refresco tardío que borraba la d
 - **Anexo I §6:** el Sí/No de habilitación y el texto revisado se guardan desde Aptitud y se reproducen sin pedirlos de nuevo en D20. No se reutiliza el texto de solvencia para justificar habilitación.
 - **Anexo I §9:** las decisiones sobre tareas críticas e información de oferta se trasladan junto con los textos de régimen general, comunicación/autorización y control de pagos. El texto sobre facultad de comprobación no se transforma en un «Sí» injustificado. Servidores, pagos directos, reserva y demás decisiones condicionadas no resueltas se mantienen pendientes en el perfil.
 - El borrador lee evidencia validada. Si faltan decisiones estructuradas, D20 muestra el aviso y lleva a la pantalla de origen, conservando el borrador. No transforma un dato ausente en «No». Los expedientes antiguos pueden requerir confirmar en su paso una decisión que no se guardaba de forma estructurada; no se exige transcribirla a D20.
+
+### Auditoría de los huecos del PCAP de Arrayán
+
+Se revisaron el ODT generado y el modelo físico, incluidos los anexos del licitador. La [matriz de 33 puntos](AUDITORIA-HUECOS-PCAP-ARRAYAN-2026-12-21.tsv) documenta cada grupo, su titular y lo que continúa pendiente. Se completan las cabeceras de expediente y título en los formularios; no se rellenan DNI, NIF, precio ni firma del licitador.
+
+En el Anexo I se reutilizan el régimen sin revisión de precios y el plazo de garantía confirmados, y los textos de facturación y conformidad. Los datos DIR3 se confirman en Ejecución: cada par nombre/código facilitado se conserva y los pendientes no heredan la oficina contable del modelo. Los escenarios de Datos y seguridad resuelven qué secciones de encargo proceden y trasladan solo la categoría ENS validada; cuando existe encargo real, el detalle de §15.A–E permanece pendiente. Se distingue de cualquier aprobación administrativa y no se habilita publicación.
+
+D20 nombra los apartados que faltan y enlaza a Revisión de precios, Garantías, Ejecución o Datos y seguridad cuando falta evidencia de esos pasos. La matriz conserva separados los campos todavía sin integración, como mesa, reservas, variantes, reglas de desempate y varias consecuencias contractuales.
