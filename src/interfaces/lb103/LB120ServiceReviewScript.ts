@@ -176,7 +176,9 @@ var pcapRoutes={
  priceRevision:["Ir a Revisión de precios","lb116Block","lb116Review"],
  guarantees:["Ir a Garantías","lb112GuaranteesBlock","lb112Review"],
  execution:["Ir a Ejecución","lb117Block","lb117Review"],
- data:["Ir a Datos y seguridad","lb119Block","lb119Review"]
+ data:["Ir a Datos y seguridad","lb119Block","lb119Review"],
+ criteria:["Ir a Criterios de adjudicación","lb111AwardBlock","lb111Review"],
+ conditions:["Ir a Condiciones especiales","lb113Block","lb113Review"]
 };
 function appendSourceNotice(container,item){
  var ref=pcapRoutes[item.block], p=element("p",item.detail,"warning");
@@ -207,7 +209,13 @@ function editView(){
    if(info.mode)sources.append(element("p","Tramitación del expediente: "+(info.mode==="URGENTE"?"urgente":"ordinaria")+(info.urgencyDate?" · Resolución: "+info.urgencyDate:"")+".","info"));
    if(info.authorization)sources.append(element("p",info.authorization.text,"info"));
    if(info.subcontracting.rules.general)sources.append(element("p",info.subcontracting.rules.general,"info"));
-   (info.issues||[]).concat(state.pcapCompletion?.issues||[]).forEach(function(issue){appendSourceNotice(sources,issue);});
+   var opts=state.tenderDecisions?.options;
+   if(opts){
+     function chosen(x){return x==="YES"?"Sí":x==="NO"?"No":"Pendiente";}
+     var reserve4={NO:"No",CEE:"Centros especiales de empleo de iniciativa social",EI:"Empresas de inserción",BOTH:"Ambos tipos"};
+     sources.append(element("p","Mesa: "+chosen(opts.mesa)+" · Variantes: "+chosen(opts.variants)+" · Reserva DA 4.ª: "+(reserve4[opts.reserve4]||"Pendiente")+" · DA 48.ª: "+chosen(opts.reserve48)+".","info"));
+   }
+   (info.issues||[]).concat(state.pcapCompletion?.issues||[],state.tenderDecisions?.issues||[]).forEach(function(issue){appendSourceNotice(sources,issue);});
    section.append(sources);
  }
  table(form,"components",values["service.priceComponents"]);

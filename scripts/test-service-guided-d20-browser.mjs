@@ -43,7 +43,10 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await p.goto(url+"/adaptive",{waitUntil:"domcontentloaded"});
  await p.waitForTimeout(3300);
 
- await click("newAdaptiveCase");await wait("lb107Description");
+ const previousCase=await p.evaluate(()=>localStorage.getItem("contrataIaAdaptiveCaseId"));
+ await click("newAdaptiveCase");
+ await p.waitForFunction(old=>{const current=localStorage.getItem("contrataIaAdaptiveCaseId");return current?.startsWith("EXP-")&&current!==old;},previousCase);
+ await wait("lb107Description");
  await fill("lb107Description","Servicio de mantenimiento preventivo y correctivo de los equipos de climatización y aire acondicionado del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales y registro de incidencias. "+(mixed?"Preventivo a tanto alzado y 100 horas programadas de correctivo a precio unitario.":"Abono a tanto alzado del servicio integral programado.")+" Duración inicial de doce meses. La unidad promotora no dispone de técnicos ni equipos propios para las revisiones.");
  await p.evaluate(()=>document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"late-init-retry"}})));
  await p.waitForTimeout(100);
@@ -86,6 +89,10 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await p.evaluate(()=>document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"late-init-retry"}})));
  await p.waitForTimeout(100);
  assert.equal(await val("lb109Funding"),"AUTOFINANCED");
+ for(const [fieldName,value] of [["mesa","YES"],["reserve4","NO"],["reserve48","NO"],["variants","NO"]]){
+   await select("lb109Tender-"+fieldName,value);
+ }
+
  if(urgent)await field("lb109UrgencyResolutionDate").waitFor();
  await click("lb109Confirm");await wait("lb109Review");console.log("109 validado");
  }
@@ -116,7 +123,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await fill("lb112WarrantyWhy","Doce meses para detectar defectos de las reparaciones en condiciones estacionales de funcionamiento.");
  await click("lb112Analyze");await wait("lb112Confirm");await click("lb112Confirm");await wait("lb112Review");console.log("112 validado");
  }
- if(stage>=114&&from<=114){await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado"); }
+ if(stage>=114&&from<=114){await p.locator(".lb113ConsequenceDetail").first().fill("Penalidad ficticia de 1 % del precio sin IVA por incumplimiento acreditado, previa audiencia.");await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado"); }
  if(stage>=115&&from<=115){
    assert.equal(await val("lb114Ve"),"14400.00");
    await select("lb114Disclosure",mixed?"YES":"NO");
@@ -236,6 +243,11 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   assert.match(literal,/texto confirmado en Aptitud/i);
   assert.match(literal,new RegExp("la parte del contrato que tenga previsto subcontratar: "+(mixed?"Sí":"No")));
   assert.match(literal,/Texto confirmado en Subcontratación/);
+  assert.match(literal,/Constitución de mesa de contratación: Sí/);
+  assert.match(literal,/Si persiste el empate tras las preferencias anteriores/);
+  assert.match(literal,/Penalidad ficticia de 1 %/);
+  assert.doesNotMatch(literal,/Uno o varios lotes. En este caso, indicar lotes reservados/);
+
   assert.match(literal,/Plazo de garantía: 12 meses/);
   assert.match(literal,/X00000003/);assert.doesNotMatch(literal,/A01004456/);
   assert.match(literal,/No procede la revisión de precios/);

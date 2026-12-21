@@ -372,3 +372,28 @@ it.skipIf(!asset)("rellena datos del órgano y conserva formularios del licitado
   expect(unknown.manifest.pending.join(" ")).toContain("confirme el escenario de protección de datos");
   expect(inspect(unknown.bytes).pcap).not.toContain("A01004456");
 });
+
+it.skipIf(!asset)("traslada mesa, reservas, variantes, desempate y consecuencias sin falsas decisiones",()=>{
+  const base=readFileSync(asset!);
+  const choices={mesa:"NO",reserve4:"CEE",reserve48:"NO",reserve48Detail:"",variants:"YES",variantDetail:"Se admite en la simulación un sistema equivalente de registro, sin cambiar prestaciones, periodicidad ni presupuesto."};
+  const consequences=[{obligation:"Entregar los residuos de la instalación a gestor autorizado.",verification:"Parte trimestral y justificante de entrega.",kind:"PENALTY",detail:"En el ensayo, 1 % del precio sin IVA por omitir la entrega acreditada, previa audiencia."}];
+  const fixture={...HVAC,"service.tenderOptions":[choices],"service.tieBreakMode":"STATUTORY_ART147_2",
+    "criteria.tieBreakCriteria":"Se aplica la regla supletoria validada.","service.executionConsequences":consequences};
+  const pack=generateServiceAsaDraft(record(fixture),base), doc=inspect(pack.bytes).pcap;
+  expect(doc).toContain("Constitución de mesa de contratación: No");
+  expect(doc).toContain("Reservado a Centros Especiales de Empleo de iniciativa social");
+  expect(doc).toContain("Ámbito: totalidad del contrato (sin lotes).");
+  expect(doc).not.toContain("Uno o varios lotes. En este caso, indicar lotes reservados");
+  expect(doc).toContain(choices.variantDetail);
+  expect(doc).toContain("Si persiste el empate tras las preferencias anteriores");
+  expect(doc).toContain(consequences[0]!.detail);
+  const declined=inspect(generateServiceAsaDraft(record({...fixture,"service.tenderOptions":[{...choices,mesa:"YES",reserve4:"NO",variants:"NO"}]}),base).bytes).pcap;
+  expect(declined).toContain("Constitución de mesa de contratación: Sí");
+  expect(declined).not.toContain(choices.variantDetail);
+  const generic=generateServiceAsaDraft(record({...fixture,"service.executionConsequences":[{...consequences[0]!,detail:"Penalidad proporcional definida en el PCAP."}]}),base);
+  expect(generic.manifest.pending.join(" ")).toContain("concrete las consecuencias");
+  expect(inspect(generic.bytes).pcap).toContain("pendiente de concretar en Condiciones especiales");
+  const priceOnly={...HVAC_REVIEW.award,pricePoints:100,quality:[],singleJustification:"Justificación de ensayo para un caso de precio único."};
+  expect(()=>generateServiceAsaDraft(record({...fixture,"service.asaReviewDecisions":{...HVAC_REVIEW,award:priceOnly}}),base)).toThrow(/variantes.*criterio único/);
+  expect(()=>generateServiceAsaDraft(record({...fixture,"service.tenderOptions":[{...choices,reserve48:"YES",reserve48Detail:"Ámbito de ensayo."}]}),base)).toThrow(/dos regímenes de reserva/);
+});

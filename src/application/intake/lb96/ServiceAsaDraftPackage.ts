@@ -1,3 +1,4 @@
+import { isGenericPenalty, readServiceTenderDecisions } from "./ServiceAsaTenderDecisions";
 import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
 import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality } from "./ServiceAsaGuidedReview";
@@ -139,9 +140,16 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     throw new Error("Este borrador se limita a servicios por abierto simplificado abreviado, autofinanciados y sin división en lotes.");
   }
   const caseId=record.caseId, object=text(record,"object"), cpv=text(record,"cpvMain");
-  const title=editorial(record,"service.documentTitle")||
+  const baseTitle=editorial(record,"service.documentTitle")||
     (object.length<=160&&!/[\r\n\t]/u.test(object)?object:"");
-  if(!title)throw new Error("Indique en D20 un título breve del contrato; el objeto detallado se conserva por separado.");
+  if(!baseTitle)throw new Error("Indique en D20 un título breve del contrato; el objeto detallado se conserva por separado.");
+  const tender=readServiceTenderDecisions(record.fields), options=tender.options;
+  const reserve4=options?.reserve4||"", reserve48=options?.reserve48||"";
+  const reserved4=!!reserve4&&reserve4!=="NO", reserved48=reserve48==="YES";
+  const reserveName=reserve4==="CEE"?"Centros Especiales de Empleo de iniciativa social":reserve4==="EI"?"empresas de inserción":"Centros Especiales de Empleo de iniciativa social y empresas de inserción";
+  const reservationCaption=reserved4?(reserve4==="BOTH"?"Reservado, disposición adicional 4.ª LCSP":`Reservado a ${reserveName}, disposición adicional 4.ª LCSP`):reserved48?"Reservado, disposición adicional 48.ª LCSP":"";
+  const title=reservationCaption&&!baseTitle.includes(reservationCaption)?`${baseTitle} (${reservationCaption})`:baseTitle;
+  const answer=(value:string|undefined)=>value==="YES"?"Sí":value==="NO"?"No":"Pendiente de confirmar en Procedimiento.";
   const locality=editorial(record,"technical.executionLocality");
   const paymentType=editorial(record,"service.paymentType");
   if(!/^\d{8}-\d$/u.test(cpv))throw new Error("Valide un código CPV principal completo.");
@@ -159,7 +167,12 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   if(components.reduce((sum,row)=>sum+row.amountCents,0)!==base)throw new Error("La suma de las prestaciones debe igualar la base sin IVA.");
   const review=parseServiceAsaReview(confirmed(record,"service.asaReviewDecisions"));
   const {increaseCents,target,comparison}=reconcileServiceAsaReview(review,base,gross,ve,extensions,components);
-  const {budget,award,condition,technical,modification,subrogation}=review;
+  const {budget,award,technical,modification,subrogation}=review;
+  if(options?.variants==="YES"&&!award.quality.length)throw new Error("No se pueden admitir variantes con un criterio único de precio. Revise las variantes en Procedimiento o los criterios en Adjudicación.");
+  const consequences=tender.consequences;
+  const condition=consequences?{text:consequences.map(c=>c.obligation).join(" "),verification:consequences.map(c=>c.verification).join(" ")}:review.condition;
+  const consequencesBy=(kind:string)=>consequences?.filter(c=>c.kind===kind).map(c=>`${c.obligation} Consecuencia: ${kind==="PENALTY"&&isGenericPenalty(c.detail)?"pendiente de concretar en Condiciones especiales.":c.detail}`)??[];
+  const essential=consequencesBy("ESSENTIAL_OBLIGATION"), serious=consequencesBy("SERIOUS_INFRINGEMENT"), penalties=consequencesBy("PENALTY");
   const guidedPrice=readServiceGuidedPrice(record.fields);
   if(guidedPrice){
     const fixed=components.some(c=>c.mode==="FIXED"),unit=components.some(c=>c.mode==="UNIT");
@@ -204,7 +217,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
-    ["Subrogación",subDecision],
+    ["Subrogación",subDecision],["Reserva de participación",options?.reserve48Detail??""],["Variantes",options?.variantDetail??""],
+    ...[...essential,...serious,...penalties].map(x=>["Consecuencias de ejecución",x] as const),
     ...[completion.priceRevisionText,completion.warrantyText,completion.invoicing,completion.data,completion.agreement,completion.ensText].map(description=>["Otras cláusulas confirmadas",description] as const),["Habilitación",sourcePcap.authorization?.text??""],
     ...Object.values(sub.rules).map(rule=>["Subcontratación",rule] as const),["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
@@ -224,8 +238,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...(subrogation.required&&!subrogation.informationPenalty?["Pendiente: concretar la penalidad por incumplimiento del deber de información de subrogación (Anexo I, apartado 10)."]:[]),
     ...sourcePcap.issues.map(x=>"Pendiente: "+x.detail),
     ...completion.issues.map(x=>"Pendiente: "+x.detail),
-    "Pendiente en el Anexo I: reserva y régimen sectorial (§1); variación por objetivos (§2.C); hitos y preaviso si aplican (§3); aclaraciones, mesa, variantes y compensación (§4–5).",
-    "Pendiente en el Anexo I: desempate (§7); consecuencias de condiciones especiales y penalidades (§8 y §10); decisiones adicionales de subcontratación (§9); abonos a cuenta, programa, seguro, cesión, propiedad intelectual y suspensión (§11–13).",
+    ...tender.issues.map(x=>"Pendiente: "+x.detail),
+    "Pendiente en el Anexo I: régimen sectorial (§1); variación por objetivos (§2.C); hitos y preaviso si aplican (§3); aclaraciones y compensación (§4–5).",
+    "Pendiente en el Anexo I: otras penalidades (§10); decisiones adicionales de subcontratación (§9); abonos a cuenta, programa, seguro, cesión, propiedad intelectual y suspensión (§11–13).",
 
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
@@ -248,6 +263,14 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:642,apply:()=>p("Limitación de adjudicación de lotes: no procede.","P126")},
     {index:650,apply:original=>scoped(original,"Sí/No","No procede.",650)},
     ...[631,632,633,634,635,637,639,640,641,643,644,645,646,647,648,649,651].map(index=>({index,apply:()=>""})),
+    {index:654,apply:original=>{
+      const end=original.lastIndexOf("> Sí/</text:span>");
+      if(end<0)throw new Error("No se reconoce la casilla de reserva del modelo.");
+      return original.slice(0,end+1)+(reserved4?" Sí":reserve4==="NO"?" No":" Pendiente de confirmar en Procedimiento.")+"</text:span></text:span></text:p>";
+    }},
+    {index:657,through:661,apply:()=>reserved4?p(`Entidades a las que se reserva: ${reserveName}. Ámbito: totalidad del contrato (sin lotes).`,"P126"):""},
+    {index:663,apply:original=>scoped(original,"Sí/No",answer(reserve48),663)},
+    {index:665,through:667,apply:()=>reserved48?p("Ámbito: totalidad del contrato. Requisitos declarados: "+options?.reserve48Detail,"P126"):""},
     {index:669,apply:original=>scoped(original,"Sí/No",escape(needsStatement),669)},
     placeholder(678,eur(base)),placeholder(679,eur(vat)),placeholder(680,eur(gross)),
     {index:683,apply:()=>costs.map(x=>p(x,"P121")).join("")},
@@ -261,6 +284,21 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     placeholder(736,authority),
     {index:749,apply:()=>p(processingText,"P126")},
     {index:750,apply:()=>""},
+    {index:752,apply:original=>scoped(original,"Sí/No",answer(options?.mesa),752)},
+    {index:754,apply:original=>scoped(original,"Sí/No",answer(options?.variants),754)},
+    {index:756,apply:original=>options?.variants==="YES"?placeholder(756,options.variantDetail).apply(original):""},
+    ...(reserve4==="NO"&&reserve48==="NO"?[{index:785,through:790,apply:()=>""}]:
+      reserved4?[{index:786,apply:(original:string)=>reserve4==="EI"?"":original},{index:787,apply:(original:string)=>reserve4==="CEE"?"":original},{index:789,through:790,apply:()=>""}]:
+      reserved48?[{index:785,through:790,apply:()=>p("Requisitos de las entidades en la reserva de la DA 48.ª: "+options?.reserve48Detail,"P126")}]:[]),
+    {index:819,through:820,apply:()=>p(!tender.tie?"Pendiente: confirme en Criterios si procede añadir un criterio específico o aplicar el orden supletorio.":
+      tender.tie.mode==="STATUTORY_ART147_2"?"Si persiste el empate tras las preferencias anteriores, se aplicará el orden supletorio del artículo 147.2 LCSP.":tender.tie.text,"P126")},
+    ...(consequences?[
+      {index:843,through:844,apply:()=>essential.map(x=>p(x,"P126")).join("")},
+      {index:847,through:848,apply:()=>serious.length?serious.map(x=>p(x,"P126")).join(""):p("No se establecen otras condiciones tipificadas como infracción grave.","P126")},
+      {index:850,apply:(original:string)=>scoped(original,"Sí/No",penalties.length?"Sí":"No",850)},
+      {index:851,apply:()=>penalties.map(x=>p(x,"P126")).join("")},
+    ]:[]),
+    ...(completion.scenario==="NO_ACCESS"||completion.scenario==="INCIDENTAL_ACCESS"?[{index:842,apply:()=>""}]:[]),
     {index:774,apply:original=>scoped(original,'S<text:span text:style-name="T1562">í</text:span>/No',sourcePcap.authorization?(sourcePcap.authorization.required?"Sí":"No"):"Pendiente de confirmar en Aptitud.",774)},
     {index:775,apply:()=>sourcePcap.authorization?p(sourcePcap.authorization.text,"P126"):""},
     ...(sub.rules.general?[after(853,sub.rules.general)]:[]),

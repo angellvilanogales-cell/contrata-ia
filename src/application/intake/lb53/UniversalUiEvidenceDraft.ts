@@ -1,3 +1,4 @@
+import { parseServiceTenderOptions, parseServiceConsequences } from "../lb96/ServiceAsaTenderDecisions";
 import { parseServiceInvoiceDir3 } from "../lb96/ServiceAsaPcapCompletion";
 import { isServiceAsaEditorialField, parseServiceAsaEditorialField } from "../lb96/ServiceAsaEditorialFields";
 import { SERVICE_VERTICAL_FIELD_MANIFEST } from "../lb96/ServiceVerticalFieldManifest";
@@ -53,6 +54,10 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
     assertSupplyAsaAnnexIResidualDecisions(mutation.value);
   } else if (mutation.fieldPath === "service.asaReviewDecisions") {
     parseServiceAsaReview(mutation.value);
+  } else if (mutation.fieldPath === "service.tenderOptions") {
+    parseServiceTenderOptions(mutation.value);
+  } else if (mutation.fieldPath === "service.executionConsequences") {
+    parseServiceConsequences(mutation.value);
   } else if (mutation.fieldPath === "service.invoiceDir3") {
     parseServiceInvoiceDir3(mutation.value);
   } else if (mutation.fieldPath === "service.priceComponents") {
