@@ -1,4 +1,4 @@
-import { isGenericPenalty, readServiceTenderDecisions } from "./ServiceAsaTenderDecisions";
+import { checkServiceDa48Scope, DA48_ORGANISATIONS, isGenericPenalty, readServiceTenderDecisions, serviceVariantLines } from "./ServiceAsaTenderDecisions";
 import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
 import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality } from "./ServiceAsaGuidedReview";
@@ -161,6 +161,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
 
   if(base+vat!==gross || ve<base || ve>=6_000_000) throw new Error("La base, el IVA, el PBL o el valor estimado no concilian con el perfil abreviado.");
   const duration=integer(record,"durationMonths",1), extensions=integer(record,"extensionMonths");
+  if(reserved48){
+    const conflict=checkServiceDa48Scope(cpv,duration,extensions).find(x=>x.incompatible);
+    if(conflict)throw new Error(conflict.detail);
+  }
   const requirements=text(record,"technical.technicalRequirements"), control=text(record,"service.performanceControlRegime");
   const conforming=text(record,"execution.receiptAndAcceptanceRegime");
   const components=parseServicePriceComponents(confirmed(record,"service.priceComponents"));
@@ -169,6 +173,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const {increaseCents,target,comparison}=reconcileServiceAsaReview(review,base,gross,ve,extensions,components);
   const {budget,award,technical,modification,subrogation}=review;
   if(options?.variants==="YES"&&!award.quality.length)throw new Error("No se pueden admitir variantes con un criterio único de precio. Revise las variantes en Procedimiento o los criterios en Adjudicación.");
+  if(reserved48&&award.pricePoints>49)throw new Error("DA 48.ª: estos servicios del Anexo IV requieren al menos 51 puntos de calidad (art. 145.4 LCSP). Revise Criterios de adjudicación.");
+  const variantLines=options?.variantRules?serviceVariantLines(options.variantRules):options?.variantDetail?[options.variantDetail]:[];
   const consequences=tender.consequences;
   const condition=consequences?{text:consequences.map(c=>c.obligation).join(" "),verification:consequences.map(c=>c.verification).join(" ")}:review.condition;
   const consequencesBy=(kind:string)=>consequences?.filter(c=>c.kind===kind).map(c=>`${c.obligation} Consecuencia: ${kind==="PENALTY"&&isGenericPenalty(c.detail)?"pendiente de concretar en Condiciones especiales.":c.detail}`)??[];
@@ -217,7 +223,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
-    ["Subrogación",subDecision],["Reserva de participación",options?.reserve48Detail??""],["Variantes",options?.variantDetail??""],
+    ["Subrogación",subDecision],["Reserva de participación",options?.reserve48Detail??""],["Variantes",variantLines.join(" ")],
     ...[...essential,...serious,...penalties].map(x=>["Consecuencias de ejecución",x] as const),
     ...[completion.priceRevisionText,completion.warrantyText,completion.invoicing,completion.data,completion.agreement,completion.ensText].map(description=>["Otras cláusulas confirmadas",description] as const),["Habilitación",sourcePcap.authorization?.text??""],
     ...Object.values(sub.rules).map(rule=>["Subcontratación",rule] as const),["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
@@ -286,10 +292,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:750,apply:()=>""},
     {index:752,apply:original=>scoped(original,"Sí/No",answer(options?.mesa),752)},
     {index:754,apply:original=>scoped(original,"Sí/No",answer(options?.variants),754)},
-    {index:756,apply:original=>options?.variants==="YES"?placeholder(756,options.variantDetail).apply(original):""},
+    {index:756,apply:original=>options?.variants==="YES"?placeholder(756,variantLines[0]!).apply(original)+variantLines.slice(1).map(line=>p(line,"P126")).join(""):""},
     ...(reserve4==="NO"&&reserve48==="NO"?[{index:785,through:790,apply:()=>""}]:
       reserved4?[{index:786,apply:(original:string)=>reserve4==="EI"?"":original},{index:787,apply:(original:string)=>reserve4==="CEE"?"":original},{index:789,through:790,apply:()=>""}]:
-      reserved48?[{index:785,through:790,apply:()=>p("Requisitos de las entidades en la reserva de la DA 48.ª: "+options?.reserve48Detail,"P126")}]:[]),
+      reserved48?[{index:785,through:790,apply:()=>p("Las entidades deben cumplir conjuntamente los requisitos de la DA 48.ª.2 LCSP:","P126")+DA48_ORGANISATIONS.map(line=>p(line,"P126")).join("")}]:[]),
     {index:819,through:820,apply:()=>p(!tender.tie?"Pendiente: confirme en Criterios si procede añadir un criterio específico o aplicar el orden supletorio.":
       tender.tie.mode==="STATUTORY_ART147_2"?"Si persiste el empate tras las preferencias anteriores, se aplicará el orden supletorio del artículo 147.2 LCSP.":tender.tie.text,"P126")},
     ...(consequences?[
@@ -388,7 +394,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       ]],["División en lotes",[lots]],
       ["Presupuesto, precio y valor estimado",[...totals,...costs,...economics,...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`)]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
       ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),
-        "Tramitación del expediente: "+processingText,...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
+        "Tramitación del expediente: "+processingText,
+        ...(reserved48?["Reserva de la DA 48.ª sobre todo el contrato. Justificación declarada: "+options?.reserve48Detail]:[]),
+        ...(options?.variants==="YES"?["Se admiten variantes en las condiciones indicadas en el PCAP.",...variantLines]:[]),...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
         ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[

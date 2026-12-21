@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+const withVariants=process.env.CONTRATA_GUIDED_VARIANTS==="1";
+const variantRules={elements:"Sondas de medición térmica.",minimum:"Misma precisión de las sondas.",modalities:"Ficha técnica separada con descripción de la alternativa.",characteristics:"Sin conexión exterior.",link:"Permite controlar la temperatura sin alterar la prestación."};
 const asset=process.env.CONTRATA_SERVICE_ASA_ODT;
 if(!asset)throw new Error("Indique CONTRATA_SERVICE_ASA_ODT.");
 const dir=await mkdtemp(join(tmpdir(),"contrata-guided-service-"));
@@ -89,8 +91,14 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await p.evaluate(()=>document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"late-init-retry"}})));
  await p.waitForTimeout(100);
  assert.equal(await val("lb109Funding"),"AUTOFINANCED");
- for(const [fieldName,value] of [["mesa","YES"],["reserve4","NO"],["reserve48","NO"],["variants","NO"]]){
+ for(const [fieldName,value] of [["mesa","YES"],["reserve4","NO"],["reserve48","NO"],["variants",withVariants?"YES":"NO"]]){
    await select("lb109Tender-"+fieldName,value);
+ }
+
+ if(withVariants){
+   await click("lb109Confirm");
+   await p.waitForFunction(()=>document.getElementById("lb109Status").textContent.includes("Complete la información de variantes"));
+   for(const [name,value] of Object.entries(variantRules))await fill("lb109Tender-variant-"+name,value);
  }
 
  if(urgent)await field("lb109UrgencyResolutionDate").waitFor();
@@ -244,6 +252,15 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   assert.match(literal,new RegExp("la parte del contrato que tenga previsto subcontratar: "+(mixed?"Sí":"No")));
   assert.match(literal,/Texto confirmado en Subcontratación/);
   assert.match(literal,/Constitución de mesa de contratación: Sí/);
+  if(withVariants){
+    for(const detail of Object.values(variantRules)){
+      assert.ok(literal.includes(detail),detail);
+      assert.ok(odtXml(zipPath,memory).includes(detail),detail);
+    }
+    const manifest=JSON.parse(Buffer.from(readOdtZip(readFileSync(zipPath)).find(x=>x.name==="manifest.json").bytes).toString());
+    assert.ok(manifest.pending.some(x=>x.includes("modelo de oferta y su reflejo en el anuncio")));
+  }
+
   assert.match(literal,/Si persiste el empate tras las preferencias anteriores/);
   assert.match(literal,/Penalidad ficticia de 1 %/);
   assert.doesNotMatch(literal,/Uno o varios lotes. En este caso, indicar lotes reservados/);

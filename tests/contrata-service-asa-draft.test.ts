@@ -397,3 +397,30 @@ it.skipIf(!asset)("traslada mesa, reservas, variantes, desempate y consecuencias
   expect(()=>generateServiceAsaDraft(record({...fixture,"service.asaReviewDecisions":{...HVAC_REVIEW,award:priceOnly}}),base)).toThrow(/variantes.*criterio único/);
   expect(()=>generateServiceAsaDraft(record({...fixture,"service.tenderOptions":[{...choices,reserve48:"YES",reserve48Detail:"Ámbito de ensayo."}]}),base)).toThrow(/dos regímenes de reserva/);
 });
+
+it.skipIf(!asset)("aplica el perímetro DA 48.ª al borrador oficial sin certificar elegibilidad",()=>{
+  const base=readFileSync(asset!);
+  const scope={...HVAC,object:"Servicio simulado de formación por aprendizaje electrónico",cpvMain:"80420000-4",
+    "service.tenderOptions":[{mesa:"YES",reserve4:"NO",reserve48:"YES",reserve48Detail:"Justificación de ensayo para reservar toda la prestación formativa.",variants:"NO"}],
+    "service.asaReviewDecisions":{...HVAC_REVIEW,award:{...HVAC_REVIEW.award,pricePoints:49,quality:quality.map(x=>({...x,points:51,method:"51 puntos por compromiso verificable de reducir de 4 a 2 horas el plazo de respuesta de la plataforma, 0 en otro caso.",link:"Reduce el tiempo de indisponibilidad de la plataforma formativa."}))}}};
+  const pack=generateServiceAsaDraft(record(scope),base);
+  const parsed=inspect(pack.bytes);
+  expect(parsed.pcap).toContain("Reservado, disposición adicional 48.ª LCSP");
+  expect(parsed.pcap).toContain("en los tres años precedentes");
+  expect(parsed.pcap).toContain("Misión de servicio público");
+  expect(pack.manifest.pending.join(" ")).toContain("la mención expresa de la DA 48.ª en el anuncio");
+  expect(pack.manifest.productionReady).toBe(false);
+  expect(()=>generateServiceAsaDraft(record({...scope,cpvMain:"50730000-1"}),base)).toThrow(/CPV principal.*no está comprendido/);
+  expect(()=>generateServiceAsaDraft(record({...scope,durationMonths:37}),base)).toThrow(/36 meses/);
+  expect(()=>generateServiceAsaDraft(record({...scope,"service.asaReviewDecisions":HVAC_REVIEW}),base)).toThrow(/51 puntos de calidad/);
+});
+
+it.skipIf(!asset)("traslada cinco condiciones de variantes a PCAP y Memoria y no cierra oferta o anuncio",()=>{
+  const variantRules={elements:"Sondas de medición.",minimum:"Misma precisión.",modalities:"Ficha separada.",characteristics:"Sin enlace exterior.",link:"Permite controlar la temperatura."};
+  const pack=generateServiceAsaDraft(record({...HVAC,"service.tenderOptions":[{mesa:"YES",reserve4:"NO",reserve48:"NO",variants:"YES",variantRules}]}),readFileSync(asset!));
+  const parsed=inspect(pack.bytes);
+  expect(parsed.pcap).toContain("Requisitos mínimos: Misma precisión.");
+  expect(parsed.pcap).toContain("Vinculación con el objeto: Permite controlar la temperatura.");
+  expect(parsed.memory).toContain("Requisitos mínimos: Misma precisión.");
+  expect(pack.manifest.pending.join(" ")).toContain("modelo de oferta y su reflejo en el anuncio");
+});

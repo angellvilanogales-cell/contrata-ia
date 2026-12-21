@@ -1,7 +1,34 @@
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 type Fields=UniversalEvidenceRecord["fields"];
 type Value=Record<string,unknown>;
-type Options={mesa:""|"YES"|"NO";reserve4:""|"NO"|"CEE"|"EI"|"BOTH";reserve48:""|"YES"|"NO";reserve48Detail:string;variants:""|"YES"|"NO";variantDetail:string};
+const variantFields={
+  elements:"Elementos del contrato sobre los que se admiten variantes",
+  minimum:"Requisitos mínimos",
+  modalities:"Modalidades y condiciones de presentación",
+  characteristics:"Características admisibles",
+  link:"Vinculación con el objeto",
+} as const;
+type VariantRules=Record<keyof typeof variantFields,string>;
+type Options={mesa:""|"YES"|"NO";reserve4:""|"NO"|"CEE"|"EI"|"BOTH";reserve48:""|"YES"|"NO";reserve48Detail:string;variants:""|"YES"|"NO";variantDetail:string;variantRules?:VariantRules};
+const reservedCpvs=new Set(["75121000-0","75122000-7","75123000-4","79622000-0","79624000-4","79625000-1","80110000-8","80300000-7","80420000-4","80430000-7","80511000-9","80520000-5","80590000-6","92500000-6","92600000-7","98133000-4","98133110-8"]);
+export function checkServiceDa48Scope(cpv:unknown,duration:unknown,extensions:unknown) {
+  const issues:{detail:string;incompatible:boolean}[]=[];
+  if(typeof cpv!=="string"||!/^\d{8}-\d$/.test(cpv))issues.push({detail:"DA 48.ª: falta un CPV principal validado para comprobar la reserva.",incompatible:false});
+  else if(!reservedCpvs.has(cpv)&&!(Number(cpv.slice(0,8))>=85000000&&Number(cpv.slice(0,8))<=85323000)){
+    issues.push({detail:`DA 48.ª: el CPV principal ${cpv} no está comprendido en esa reserva para todo el contrato. Revise la elección en Procedimiento; no cambie el CPV si describe correctamente el objeto.`,incompatible:true});
+  }
+  if(typeof duration!=="number"||typeof extensions!=="number"||!Number.isSafeInteger(duration)||!Number.isSafeInteger(extensions)||duration<1||extensions<0)issues.push({detail:"DA 48.ª: confirme el plazo y la duración máxima de las prórrogas.",incompatible:false});
+  else if(duration+extensions>36)issues.push({detail:`DA 48.ª: el plazo total de ${duration+extensions} meses, incluidas las prórrogas, excede el máximo de 36 meses. Revise el plazo o la decisión de reserva.`,incompatible:true});
+  return issues;
+}
+export const serviceVariantLines=(rules:VariantRules)=>Object.entries(variantFields).map(([key,label])=>`${label}: ${rules[key as keyof VariantRules]}`);
+export const DA48_ORGANISATIONS=[
+  "Misión de servicio público vinculada a los servicios objeto de la reserva.",
+  "Reinversión de beneficios para alcanzar el objetivo de la organización o reparto con criterios de participación.",
+  "Dirección o propiedad basada en los empleados o en principios de participación, o participación activa de empleados, usuarios o partes interesadas.",
+  "El mismo poder adjudicador no le ha adjudicado, al amparo de esta reserva, un contrato para los servicios en cuestión en los tres años precedentes.",
+];
+
 export type Consequence={obligation:string;verification:string;kind:"PENALTY"|"ESSENTIAL_OBLIGATION"|"SERIOUS_INFRINGEMENT";detail:string};
 function confirmed(fields:Fields,key:string) {
   const x=fields[key];
@@ -28,8 +55,10 @@ export function parseServiceTenderOptions(value:unknown):Options{
   const variants=listed(x.variants,["","YES","NO"] as const,"las variantes");
   if(reserve4&&reserve4!=="NO"&&reserve48==="YES")throw new Error("El perfil sin lotes no admite declarar a la vez dos regímenes de reserva para todo el contrato.");
   const reserve48Detail=reserve48==="YES"?phrase(x.reserve48Detail,"el ámbito y requisitos de la reserva de la DA 48.ª"):"";
-  const variantDetail=variants==="YES"?phrase(x.variantDetail,"los requisitos, límites y modalidades de las variantes"):"";
-  return {mesa,reserve4,reserve48,reserve48Detail,variants,variantDetail};
+  const structured=variants==="YES"&&x.variantRules!=null?item(x.variantRules,"las reglas de variantes"):undefined;
+  const variantRules=structured?Object.fromEntries(Object.entries(variantFields).map(([key,label])=>[key,phrase(structured[key],label)])) as VariantRules:undefined;
+  const variantDetail=variants==="YES"&&!variantRules?phrase(x.variantDetail,"los requisitos, límites y modalidades de las variantes"):"";
+  return {mesa,reserve4,reserve48,reserve48Detail,variants,variantDetail,...(variantRules?{variantRules}:{})};
 }
 export function parseServiceConsequences(value:unknown):Consequence[]{
   if(!Array.isArray(value)||!value.length||value.length>20)throw new Error("Revise las condiciones especiales de ejecución.");
@@ -48,8 +77,12 @@ export function readServiceTenderDecisions(fields:Fields){
   const raw=confirmed(fields,"service.tenderOptions"), options=raw===undefined?undefined:parseServiceTenderOptions(raw);
   if(!options?.mesa||!options.variants)issues.push({block:"processing",detail:"Anexo I §5: confirme mesa y variantes en Procedimiento."});
   if(!options?.reserve4||!options.reserve48)issues.push({block:"processing",detail:"Anexo I §1.B: confirme la reserva aplicable o su no aplicación en Procedimiento."});
+  if(options?.variants==="YES"&&!options.variantRules)issues.push({block:"processing",detail:"Anexo I §5: desglose las reglas de variantes en Procedimiento: elementos, mínimos, modalidades, características y vínculo con el objeto."});
   if(options?.variants==="YES")issues.push({block:"processing",detail:"Anexo V: si se admiten variantes, falta verificar el modelo de oferta y su reflejo en el anuncio; indicar variantes en el Anexo I no completa ese supuesto."});
-  if(options?.reserve48==="YES")issues.push({block:"processing",detail:"Anexo I §1.B: la reserva DA 48.ª exige contrastar la elegibilidad y los requisitos de las entidades antes de cerrar el expediente."});
+  if(options?.reserve48==="YES"){
+    issues.push(...checkServiceDa48Scope(confirmed(fields,"cpvMain"),confirmed(fields,"durationMonths"),confirmed(fields,"extensionMonths")).map(x=>({block:"processing" as const,detail:x.detail})));
+    issues.push({block:"processing",detail:"Anexos I §1.B y §6: revise el encaje material, la acreditación de las entidades y la mención expresa de la DA 48.ª en el anuncio."});
+  }
   const tieMode=confirmed(fields,"service.tieBreakMode"), tieValue=confirmed(fields,"criteria.tieBreakCriteria");
   const tie=typeof tieValue==="string"&&tieValue.trim()&&(tieMode==="STATUTORY_ART147_2"||tieMode==="SPECIFIC_OBJECT_LINKED")?
     {mode:tieMode,text:tieValue.trim()}:null;

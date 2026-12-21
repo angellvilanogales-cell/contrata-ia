@@ -1,0 +1,20 @@
+# Cobertura verificable para ampliar Contrata-IA
+Fecha de corte: 21 de diciembre de 2026.
+
+**La cobertura del generador no define qué es legal.** Un perfil legal sin modelo probado se indica como «aún no cubierto», no como «no permitido». La selección debe distinguir incompatibilidad normativa, información pendiente y limitación del aplicativo. La persona responsable valida; el sistema reutiliza sus decisiones y verifica nuevamente al generar.
+
+## Primer perfil probado
+Servicios autofinanciados, abierto simplificado abreviado y sin lotes, con el [modelo oficial de la Junta](https://www.juntadeandalucia.es/temas/contratacion-publica/gestion/comision-consultiva/paginas/pliegos.html). La terna sigue siendo borrador para revisión técnica.
+
+| Caso | Regla | Resultado y cobertura pendiente |
+|---|---|---|
+| Variantes no decididas / no / sí | [LCSP art. 142](https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902#a1-54) | Son tres estados distintos. Al admitirlas, recoger elementos afectados, requisitos mínimos, modalidades, características y vínculo con el objeto. Trasladar al PCAP y Memoria. Queda probar formulario de oferta y coherencia con el anuncio. No admitir variantes cuando el precio es el único criterio. Si la valoración exige juicio de valor, revisar el perfil abreviado y el procedimiento, no forzar ese perfil. |
+| Reserva DA 48.ª | [DA 48.ª y art. 145.4 LCSP](https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902#da-48) | Decisión expresa e independiente de la DA 4.ª. En el piloto de reserva total, comprobar el CPV principal frente a la lista tasada, duración inicial más prórrogas hasta 36 meses y al menos 51 puntos de calidad. Incorporar los cuatro requisitos cumulativos de las organizaciones en el pliego. El CPV no acredita el encaje material ni la elegibilidad de un participante. Queda validar cómo se acreditará cada requisito y que el anuncio cite expresamente la DA 48.ª. |
+| Reserva por lotes y combinaciones | [Art. 99.4 LCSP](https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902#a9-11) | Pendiente en este generador. Decisión por lote con ámbito y régimen propios; comprobar el CPV de la prestación reservada, no extrapolar el principal común a todos los lotes. La restricción del piloto sin lotes contra dos regímenes simultáneos para todo el contrato no debe convertirse en prohibición genérica para lotes distintos. |
+
+Orden: cerrar las casuísticas afirmativas en oferta y anuncio en el primer perfil; extender a suministros con lotes y después a más perfiles (servicios, suministros, obras, concesiones y mixtos, y procedimientos y fuentes de financiación aplicables). Para declarar un perfil cubierto: fuente oficial versionada, al menos casos afirmativos/negativos pertinentes, prueba en la interfaz normal desde expediente nuevo hasta D20 y cotejo de documentos. Tratar figuras con documentación distinta con su propio recorrido, no como PCAP genérico.
+
+## Render
+La [PR 18](https://github.com/angellvilanogales-cell/contrata-ia/pull/18) sigue en borrador y apila PR 17 y 16. El [endpoint de versión](https://contrata-ia.onrender.com/api/runtime-version) respondió con el commit `774132727f8802565912a540fcd5c0891a67480b`, diferente al de la PR; declara que no está listo para producción. El Blueprint del repositorio señala `agent/lb91-universalizacion-operativa` y autodespliegue por commit: confirmar en el panel antes de cambiar nada.
+
+Para probar en Render, no apuntar la instancia de uso actual a la rama del borrador. Usar [una instancia de ensayo o un service preview](https://render.com/docs/service-previews), con acceso autenticado y persistencia aislada, datos ficticios, commit identificado, ODT oficial comprobado y bandera `CONTRATA_IA_SERVICE_ASA_DRAFT=1` solo en el entorno de prueba. Verificar versión y recorrido normal completo, descargar los documentos y distinguir aceptación técnica de aprobación del órgano y publicación. Antes de promover, verificar dependencias entre las tres PR, configuración, reversión y que se mantienen los controles de aprobación. No habilitar el cierre real por el mero despliegue.

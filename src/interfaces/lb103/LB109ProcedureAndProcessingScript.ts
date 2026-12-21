@@ -15,13 +15,29 @@ var tenderChoices=[
  ["reserve48","¿Se reserva el contrato conforme a la DA 48.ª?",[["YES","Sí"],["NO","No"]]],
  ["variants","¿Se admiten variantes?",[["YES","Sí"],["NO","No"]]]
 ];
+var variantFields=[
+ ["elements","Elementos del contrato sobre los que se admite una alternativa"],
+ ["minimum","Requisitos mínimos que debe cumplir"],
+ ["modalities","Modalidades y condiciones de presentación"],
+ ["characteristics","Características admisibles"],
+ ["link","Vinculación de la variante con el objeto del contrato"]
+];
 function tenderFields(saved){
  return '<fieldset id="lb109TenderOptions"><legend>Decisiones para el Anexo I del PCAP</legend><p class="muted">Confirme solo lo que esté decidido. Un campo pendiente no se trasladará como «No».</p>'+tenderChoices.map(function(row){return '<label>'+row[1]+'<select id="lb109Tender-'+row[0]+'"><option value="">Pendiente</option>'+row[2].map(function(option){return '<option value="'+option[0]+'"'+(saved[row[0]]===option[0]?' selected':'')+'>'+option[1]+'</option>';}).join("")+'</select></label>';}).join("")+
- '<label id="lb109Tender-reserve48Wrap">Ámbito y requisitos de la reserva<textarea id="lb109Tender-reserve48Detail">'+esc(saved.reserve48Detail||"")+'</textarea></label><label id="lb109Tender-variantsWrap">Requisitos, límites y modalidades de las variantes<textarea id="lb109Tender-variantDetail">'+esc(saved.variantDetail||"")+'</textarea></label></fieldset>';
+ '<div id="lb109Tender-reserve48Wrap"><p class="muted">La reserva no se aplica por defecto ni a todos los servicios del Anexo IV. Revise el CPV, la duración máxima de tres años y la acreditación de las entidades. <a href="https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902#da-48" target="_blank" rel="noopener noreferrer">DA 48.ª LCSP</a></p><label>Justificación y alcance de la reserva<textarea id="lb109Tender-reserve48Detail" maxlength="2400">'+esc(saved.reserve48Detail||"")+'</textarea></label></div>'+
+ '<div id="lb109Tender-variantsWrap"><p class="muted">El equipo técnico propone el alcance; el órgano de contratación decide. Debe haber criterios distintos del precio. En el abreviado todos los criterios deben ser automáticos. Lo autorizado debe constar también en el anuncio. <a href="https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902#a1-54" target="_blank" rel="noopener noreferrer">Art. 142 LCSP</a></p>'+
+ (saved.variantDetail?'<p class="info">Texto confirmado anteriormente. Úselo para completar los apartados sin perder lo ya decidido: '+esc(saved.variantDetail)+'</p>':'')+
+ variantFields.map(function(row){return '<label>'+row[1]+'<textarea id="lb109Tender-variant-'+row[0]+'" maxlength="2400">'+esc((saved.variantRules||{})[row[0]]||"")+'</textarea></label>';}).join("")+'</div></fieldset>';
 }
 function readTender(){
  var v=function(k){return document.getElementById("lb109Tender-"+k).value.trim();};
- return {mesa:v("mesa"),reserve4:v("reserve4"),reserve48:v("reserve48"),reserve48Detail:v("reserve48")==="YES"?v("reserve48Detail"):"",variants:v("variants"),variantDetail:v("variants")==="YES"?v("variantDetail"):""};
+ var result={mesa:v("mesa"),reserve4:v("reserve4"),reserve48:v("reserve48"),reserve48Detail:v("reserve48")==="YES"?v("reserve48Detail"):"",variants:v("variants"),variantDetail:""};
+ if(result.variants==="YES"){
+   result.variantRules=Object.fromEntries(variantFields.map(function(row){return [row[0],v("variant-"+row[0])];}));
+   var missing=variantFields.find(function(row){return !result.variantRules[row[0]];});
+   if(missing){document.getElementById("lb109Tender-variant-"+missing[0]).focus();throw new Error("Complete la información de variantes: "+missing[1]+".");}
+ }
+ return result;
 }
 function help(title,meaning,effect,article){return '<div class="info" style="margin:.6rem 0;padding:.8rem"><strong>'+title+'</strong><br>'+meaning+'<br><span class="muted">Por qué importa: '+effect+'</span><br><a href="https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902" target="_blank" rel="noopener noreferrer">Fundamento: LCSP, art. '+article+' (BOE)</a></div>';}
 function cpvProposal(a){var x=a.__lb107&&a.__lb107.validated||{},groups=(x.cpvByLot||[]).flatMap(function(lot){return (lot.cpvs||[]).map(function(c){return {lot:lot.lot||lot.name||lot.lotId||"Lote",code:c.code||c,description:c.officialDescription||""};});});if(!groups.length)groups=[x.cpvMain].concat(x.cpvAdditional||[]).filter(Boolean).map(function(c){return {lot:"Contrato",code:c.code||c,description:c.officialDescription||""};});var entries=groups.map(function(row){var n=parseInt(String(row.code).replace(/[^0-9]/g,"").slice(0,8),10);return {label:row.lot+": "+row.code+(row.description?" · "+row.description:""),education:Number.isFinite(n)&&n>=80000000&&n<=80660000};});if(!entries.length)return {answer:"",message:"No encuentro CPV validados. Revise los CPV del paso 1."};var special=entries.filter(function(row){return row.education;});var list=entries.map(function(row){return "• "+row.label+(row.education?" → formación: incluido en el intervalo educativo del anexo IV":" → requiere revisar su categoría en el anexo IV");}).join("\n");if(special.length)return {answer:"yes",message:"Propuesta: SÍ para al menos un lote, porque hay CPV educativos o de formación en el intervalo 80000000-4 a 80660000-8 del anexo IV. Revise las demás categorías por separado.\nCPV validados en el paso 1:\n"+list};return {answer:"",message:"No se ha identificado un CPV de formación en el intervalo 80000000-4 a 80660000-8. El anexo IV contiene otras categorías: compruebe las que aparecen a continuación antes de elegir No.\nCPV validados en el paso 1:\n"+list};}
