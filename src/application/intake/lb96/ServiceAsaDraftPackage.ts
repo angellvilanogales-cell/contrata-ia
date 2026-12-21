@@ -1,3 +1,4 @@
+import { serviceDa48Accreditation, serviceDa48Declaration, serviceTenderNoticeDraft } from "./ServiceAsaTenderPublicationDraft";
 import { checkServiceDa48Scope, DA48_ORGANISATIONS, isGenericPenalty, readServiceTenderDecisions, serviceVariantLines } from "./ServiceAsaTenderDecisions";
 import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
 import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
@@ -238,6 +239,17 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...(guidedPayment?[guidedPayment.statement]:[]),...components.map(row=>`${row.label}: ${row.paymentCondition}`)
   ];
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
+  const structuredVariants=!!options?.variantRules;
+  const notice=serviceTenderNoticeDraft({caseId,title,authority,cpv,variantLines,variants:options?.variants??"",
+    structuredVariants,reserve48:reserved48,reserve4Caption:reserved4?reservationCaption:""});
+  const offerLimits="Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del "+(guidedPrice?"importe de referencia.":"importe de comparación.");
+  const offerInstructions="Una proposición por licitador, sin perjuicio de aportar, en esa proposición, únicamente las variantes autorizadas. Cada alternativa se identificará separadamente y se presentará en los términos del apartado 5 del Anexo I.";
+  const variantOfferInputs=[
+    "Identificación de esta ficha: oferta base o variante autorizada: ________________________.",
+    "Si es variante, referencia y título: ________________________; elementos afectados: ________________________.",
+    "Referencia a la documentación que acredita los mínimos, características y modalidad autorizada: ________________________.",
+    "Utilice una ficha de precios y criterios automáticos separada para cada variante presentada. Aplique los mismos límites, unidades de comparación y criterios establecidos en los apartados 5 y 7 del Anexo I.",
+  ];
   const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación.",
     ...(!locality?["Pendiente: confirmar la localidad principal de ejecución."]:[]),
     ...(needsScope===undefined?["Pendiente: confirmar el alcance de la DA 33.ª en el apartado 1.C del Anexo I."]:[]),
@@ -292,10 +304,11 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:750,apply:()=>""},
     {index:752,apply:original=>scoped(original,"Sí/No",answer(options?.mesa),752)},
     {index:754,apply:original=>scoped(original,"Sí/No",answer(options?.variants),754)},
+    ...(structuredVariants?[{index:195,apply:(original:string)=>scoped(original,"Cada persona licitadora no podrá presentar más de una proposición, ni","Cada persona licitadora no podrá presentar más de una proposición, sin perjuicio de las variantes autorizadas por el apartado 5 del Anexo I, de conformidad con los artículos 139.3 y 142 LCSP. Tampoco podrá",195)}]:[]),
     {index:756,apply:original=>options?.variants==="YES"?placeholder(756,variantLines[0]!).apply(original)+variantLines.slice(1).map(line=>p(line,"P126")).join(""):""},
     ...(reserve4==="NO"&&reserve48==="NO"?[{index:785,through:790,apply:()=>""}]:
       reserved4?[{index:786,apply:(original:string)=>reserve4==="EI"?"":original},{index:787,apply:(original:string)=>reserve4==="CEE"?"":original},{index:789,through:790,apply:()=>""}]:
-      reserved48?[{index:785,through:790,apply:()=>p("Las entidades deben cumplir conjuntamente los requisitos de la DA 48.ª.2 LCSP:","P126")+DA48_ORGANISATIONS.map(line=>p(line,"P126")).join("")}]:[]),
+      reserved48?[{index:785,through:790,apply:()=>p("Las entidades deben cumplir conjuntamente los requisitos de la DA 48.ª.2 LCSP:","P126")+DA48_ORGANISATIONS.map(line=>p(line,"P126")).join("")+p("Declaración inicial en el Anexo II. Medios de acreditación cuando proceda el requerimiento, sin excluir pruebas equivalentes admisibles:","P126")+serviceDa48Accreditation.map(line=>p(line,"P126")).join("")}]:[]),
     {index:819,through:820,apply:()=>p(!tender.tie?"Pendiente: confirme en Criterios si procede añadir un criterio específico o aplicar el orden supletorio.":
       tender.tie.mode==="STATUTORY_ART147_2"?"Si persiste el empate tras las preferencias anteriores, se aplicará el orden supletorio del artículo 147.2 LCSP.":tender.tie.text,"P126")},
     ...(consequences?[
@@ -349,13 +362,15 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ]:completion.scenario==="PROCESSOR"?[
       after(1000,completion.data,...[completion.agreement,completion.servers,completion.transfers].filter(Boolean)),
     ]:[]),
+    ...(reserved48?[{index:1155,apply:()=>serviceDa48Declaration.map(line=>p(line,"P126")).join("")}]:[]),
+    ...(structuredVariants?[{index:1223,apply:()=>p(offerInstructions,"P149")+p("Rellene los campos con su oferta; las condiciones autorizadas constan en el apartado 5 del Anexo I.","P149")}]:[]),
     placeholder(1219,caseId),placeholder(1220,title),{index:1221,apply:()=>p("Lote: no procede (contrato sin división en lotes).","P149")},
     {index:1229,apply:original=>{
       if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
-      return [...annexOffer,guidedPrice?`Importe de referencia sin IVA para totalizar la oferta = ${comparison}: _____________________ €. La puntuación se obtiene aplicando la fórmula del apartado 7 del Anexo I.`:`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
+      return [...(structuredVariants?variantOfferInputs:[]),...annexOffer,guidedPrice?`Importe de referencia sin IVA para totalizar la oferta = ${comparison}: _____________________ €. La puntuación se obtiene aplicando la fórmula del apartado 7 del Anexo I.`:`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
     }},
     {index:1232,apply:original=>scoped(original,'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>',guidedPrice?"IVA separado, calculado sobre el importe de referencia sin IVA (al tipo o tipos aplicables):":"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
-    {index:1238,apply:()=>p("Solo se admitirá una oferta por licitador. Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del "+(guidedPrice?"importe de referencia.":"importe de comparación."),"P149")},
+    {index:1238,apply:()=>p((structuredVariants?"Los límites se aplican por separado a la oferta base, en su caso, y a cada variante autorizada. ":"Solo se admitirá una oferta por licitador. ")+offerLimits,"P149")},
     {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${sentence(subrogation.source)}`,"P226")+p("La referencia identifica la fila sin mostrar el nombre. La tabla recoge el tipo de contrato, la fecha de antigüedad (alta), el vencimiento (fin), el salario bruto anual y la base mensual de cotización.","P226"):p("No procede en este expediente de prueba.","P226")},
   ];
   if(subrogation.required){
@@ -406,8 +421,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       ["Prescripciones técnicas",[technical.inventory,...tasks]],["Seguimiento y conformidad",[control,conforming,special]],
     ])},
   ];
+  const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];
   const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
-    pending,source:{url:SERVICE_ASA_BASE_URL,sha256:SERVICE_ASA_BASE_SHA},documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)}))};
-  const bytes=zipStoredFiles([...docs.map(d=>({name:d.name,bytes:d.bytes})),{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
+    pending,source:{url:SERVICE_ASA_BASE_URL,sha256:SERVICE_ASA_BASE_SHA},documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
+    supplements:supplements.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)}))};
+  const bytes=zipStoredFiles([...docs.concat(supplements).map(d=>({name:d.name,bytes:d.bytes})),{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
   return {bytes,sha256:hash(bytes),manifest,fileName:`BORRADOR_SERVICIOS_NO_PUBLICABLE_${caseId}.zip`};
 }

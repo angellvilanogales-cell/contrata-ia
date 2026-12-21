@@ -385,7 +385,7 @@ export function createLB103AuthoritativeServer(
             const latest=caseStore.get(id);
             if(serviceD20Revision(latest)!==state.revision)throw new Error("El expediente ha cambiado. Prepare una nueva vista previa.");
             if(action==="preview"){
-              sendJson(response,200,{revision:state.revision,packageSha256:pack.sha256,documents:pack.manifest.documents,pending:pack.manifest.pending,review:state.review?.packageSha256===pack.sha256?state.review:null,draftOnly:true,productionReady:false});return;
+              sendJson(response,200,{revision:state.revision,packageSha256:pack.sha256,documents:pack.manifest.documents,supplements:pack.manifest.supplements,pending:pack.manifest.pending,review:state.review?.packageSha256===pack.sha256?state.review:null,draftOnly:true,productionReady:false});return;
             }
             if(body.packageSha256!==pack.sha256)throw new Error("La huella del paquete no coincide con la vista previa vigente.");
             if(action==="download"){
@@ -394,7 +394,7 @@ export function createLB103AuthoritativeServer(
               response.setHeader("x-contrata-ia-package-sha256",pack.sha256);
               sendZip(response,pack.bytes,pack.fileName);return;
             }
-            if(body.confirmReview!==true)throw new Error("Confirme que ha revisado los tres ODT del borrador.");
+            if(body.confirmReview!==true)throw new Error("Confirme que ha revisado los documentos del borrador y sus complementos, si los hay.");
             if(!serviceD20HasDownload(latest,pack.sha256,actor.id))throw new Error("Descargue con su sesión el ZIP de esta versión antes de registrar la revisión.");
             const saved=caseStore.saveUniversalEvidence(latest.caseId,makeServiceD20Record(latest,pack,actor.id));
             await persistAdaptiveCase(saved);

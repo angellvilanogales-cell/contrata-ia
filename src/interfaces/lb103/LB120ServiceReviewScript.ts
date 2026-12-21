@@ -253,10 +253,16 @@ function prepResults(p){
  result.append(element("p","Presupuesto con IVA: "+euro.format(vals["economic.initialPblVatIncludedCents"]/100)+" · Valor estimado sin IVA: "+euro.format(vals["economic.legalEstimatedValueCents"]/100)));
  var list=element("ul");
  p.documents.forEach(function(d){list.append(element("li",d.kind+" · "+d.name+" · "+d.sha256));});result.append(list);
+ var extra=p.supplements||[];
+ if(extra.length){
+   var attachments=element("ul");
+   extra.forEach(function(d){attachments.append(element("li",d.name+" · "+d.sha256));});
+   result.append(element("p","Complemento: texto para trasladar al anuncio oficial tras revisión. No es el anuncio completo.","info"),attachments);
+ }
  (p.pending||[]).forEach(function(t){result.append(element("p",t,"warning"));});displayReview(p.review);
- var download=button("Descargar los tres ODT para revisión","serv-d20-download"), confirm=button("Registrar revisión técnica","serv-d20-confirm");confirm.disabled=true;
+ var download=button(extra.length?"Descargar el borrador y el texto para el anuncio":"Descargar los tres ODT para revisión","serv-d20-download"), confirm=button("Registrar revisión técnica","serv-d20-confirm");confirm.disabled=true;
  var check=element("input");check.type="checkbox";check.id="serv-d20-confirm-check";
- var label=element("label"," He revisado los tres ODT de esta versión. No estoy aprobando su publicación.");label.prepend(check);check.onchange=function(){confirm.disabled=!(downloaded&&check.checked);};
+ var label=element("label",extra.length?" He revisado los tres ODT y el texto para el anuncio de esta versión. No estoy aprobando su publicación.":" He revisado los tres ODT de esta versión. No estoy aprobando su publicación.");label.prepend(check);check.onchange=function(){confirm.disabled=!(downloaded&&check.checked);};
  result.append(download,label,confirm);
  download.onclick=async function(){
   try{

@@ -258,7 +258,16 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
       assert.ok(odtXml(zipPath,memory).includes(detail),detail);
     }
     const manifest=JSON.parse(Buffer.from(readOdtZip(readFileSync(zipPath)).find(x=>x.name==="manifest.json").bytes).toString());
-    assert.ok(manifest.pending.some(x=>x.includes("modelo de oferta y su reflejo en el anuncio")));
+    assert.ok(manifest.pending.some(x=>x.includes("No se ha comprobado el formulario electrónico")));
+    assert.match(literal,/sin perjuicio de las variantes autorizadas por el apartado 5 del Anexo I/);
+    assert.match(literal,/Identificación de esta ficha: oferta base o variante autorizada/);
+    const supplement=manifest.supplements[0];
+    assert.equal(supplement.name,"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt");
+    assert.equal(approved.review.supplementHashes[0].sha256,supplement.sha256);
+    const notice=Buffer.from(readOdtZip(readFileSync(zipPath)).find(x=>x.name===supplement.name).bytes);
+    assert.equal(createHash("sha256").update(notice).digest("hex"),supplement.sha256);
+    assert.match(notice.toString(),/Variantes: sí/);
+    for(const detail of Object.values(variantRules))assert.ok(notice.toString().includes(detail),detail);
   }
 
   assert.match(literal,/Si persiste el empate tras las preferencias anteriores/);

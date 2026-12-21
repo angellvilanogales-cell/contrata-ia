@@ -81,7 +81,7 @@ function inspect(pack:Uint8Array) {
   const files=readOdtZip(pack);
   const manifest=JSON.parse(Buffer.from(files.find(x=>x.name==="manifest.json")!.bytes).toString("utf8"));
   const xmls=Object.fromEntries(files.filter(x=>x.name.endsWith(".odt")).map(x=>[x.name,content(x.bytes)]));
-  for (const document of manifest.documents) expect(sha(files.find(x=>x.name===document.name)!.bytes)).toBe(document.sha256);
+  for (const document of [...manifest.documents,...manifest.supplements]) expect(sha(files.find(x=>x.name===document.name)!.bytes)).toBe(document.sha256);
   expect(Object.keys(xmls)).toHaveLength(3);
   expect(Object.values(xmls).every(doc=>doc.includes("BORRADOR DE REVISIÓN · NO PUBLICABLE"))).toBe(true);
   expect(manifest).toMatchObject({draftOnly:true,productionReady:false});
@@ -400,27 +400,74 @@ it.skipIf(!asset)("traslada mesa, reservas, variantes, desempate y consecuencias
 
 it.skipIf(!asset)("aplica el perímetro DA 48.ª al borrador oficial sin certificar elegibilidad",()=>{
   const base=readFileSync(asset!);
-  const scope={...HVAC,object:"Servicio simulado de formación por aprendizaje electrónico",cpvMain:"80420000-4",
-    "service.tenderOptions":[{mesa:"YES",reserve4:"NO",reserve48:"YES",reserve48Detail:"Justificación de ensayo para reservar toda la prestación formativa.",variants:"NO"}],
-    "service.asaReviewDecisions":{...HVAC_REVIEW,award:{...HVAC_REVIEW.award,pricePoints:49,quality:quality.map(x=>({...x,points:51,method:"51 puntos por compromiso verificable de reducir de 4 a 2 horas el plazo de respuesta de la plataforma, 0 en otro caso.",link:"Reduce el tiempo de indisponibilidad de la plataforma formativa."}))}}};
+  const trainingAward={pricePoints:49,quality:[
+    {name:"Respuesta a consultas",points:26,method:"26 puntos por compromiso de respuesta en un día hábil; 0 en otro caso.",proof:"Compromiso expreso y registro de tutoría.",link:"Facilita el seguimiento del itinerario."},
+    {name:"Disponibilidad de la plataforma",points:25,method:"25 puntos por disponibilidad mensual ofrecida de al menos el 99,8 %; 0 en otro caso.",proof:"Compromiso expreso e informe mensual de disponibilidad.",link:"Reduce las interrupciones del servicio de formación."},
+  ],abnormal:"En el ensayo se revisan conjuntamente el precio y los compromisos de calidad conforme a los parámetros que deben validarse para el expediente real."};
+  const trainingReview={
+    ...HVAC_REVIEW,
+    budget:{directCents:1_620_000,indirectCents:130_000,otherCents:50_000,processing:"Ordinaria",
+      annualities:[{year:2027,grossCents:2_178_000,budgetCode:"PARTIDA SIMULADA 227"}],
+      labour:"Ensayo sin validez administrativa: 450 horas de tutoría, contenidos y soporte a 36 euros por hora de coste directo. Tipos impositivos y costes sujetos a comprobación.",pricingEvidence:"Presupuesto ficticio: seis ediciones tutorizadas a 3.000 euros sin IVA."},
+    award:trainingAward,
+    condition:{text:"Cada módulo se impartirá con materiales accesibles a las personas participantes.",verification:"Informe de accesibilidad y revisión por muestreo antes del inicio de cada edición."},
+    technical:{inventory:"Una plataforma de formación y seis itinerarios de competencias digitales básicas.",tasks:[
+      {scope:"Preparación y tutoría de las ediciones",frequency:"Seis ediciones",deadline:"Según calendario aprobado antes del inicio.",proof:"Acta de inicio, registro de tutoría e informe de cada edición."},
+    ]},
+    modification:{reductionPercent:10,extensionCents:0,needsBasedComponents:[],increase:null},
+  };
+  const scope={...common,object:"Alfabetización digital tutorizada en línea del programa ficticio Albor",cpvMain:"80420000-4",
+    need:"Facilitar el acceso de la población adulta a herramientas y trámites digitales mediante tutorías y prácticas accesibles.",
+    "lots.noDivisionJustification":"Las seis ediciones comparten plataforma, itinerario base y equipo de tutoría, con evaluación conjunta.",
+    "technical.executionLocations":["Plataforma virtual del programa ficticio Albor"],
+    "technical.technicalRequirements":"Seis ediciones de formación básica con ejercicios prácticos, tutoría y materiales accesibles. Cada edición finalizará con evaluación individual.",
+    "service.performanceControlRegime":"Informe de participación, seguimiento de consultas y disponibilidad de la plataforma.",
+    baseTenderBudgetCents:1_800_000,"economic.initialVatAmountCents":378_000,"economic.initialPblVatIncludedCents":2_178_000,"economic.legalEstimatedValueCents":1_800_000,
+    "service.priceComponents":[{label:"Formación en línea tutorizada",mode:"FIXED",amountCents:1_800_000,paymentCondition:"Abono tras la conformidad del servicio y de los informes de las seis ediciones."}],
+    "service.tenderOptions":[{mesa:"YES",reserve4:"NO",reserve48:"YES",reserve48Detail:"Ensayo de reserva para toda la prestación formativa del programa Albor, orientada a personas adultas con dificultades de acceso digital. Su encaje material requiere validación.",variants:"NO"}],
+    "service.asaReviewDecisions":trainingReview};
   const pack=generateServiceAsaDraft(record(scope),base);
   const parsed=inspect(pack.bytes);
   expect(parsed.pcap).toContain("Reservado, disposición adicional 48.ª LCSP");
   expect(parsed.pcap).toContain("en los tres años precedentes");
   expect(parsed.pcap).toContain("Misión de servicio público");
-  expect(pack.manifest.pending.join(" ")).toContain("la mención expresa de la DA 48.ª en el anuncio");
+  expect(pack.manifest.pending.join(" ")).toContain("el régimen de acreditación propuesto");
+  expect(parsed.pcap).toContain("Declaración adicional para la reserva");
+  expect(parsed.pcap).toContain("Medios de acreditación cuando proceda el requerimiento");
+  expect(parsed.pcap).toContain("el órgano de contratación comprobará en sus registros");
+  const notice=Buffer.from(readOdtZip(pack.bytes).find(x=>x.name==="TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt")!.bytes).toString();
+  expect(notice).toContain("disposición adicional cuadragésima octava de la Ley 9/2017");
+  expect(notice).toContain("Variantes: no se admiten.");
+  expect(notice).not.toContain("Criterios de participación");
+  const unrestricted=generateServiceAsaDraft(record({...scope,"service.tenderOptions":[{mesa:"YES",reserve4:"NO",reserve48:"NO",variants:"NO"}]}),base);
+  expect(unrestricted.manifest.supplements).toEqual([]);
+  expect(inspect(unrestricted.bytes).pcap).not.toContain("Declaración adicional para la reserva");
   expect(pack.manifest.productionReady).toBe(false);
   expect(()=>generateServiceAsaDraft(record({...scope,cpvMain:"50730000-1"}),base)).toThrow(/CPV principal.*no está comprendido/);
   expect(()=>generateServiceAsaDraft(record({...scope,durationMonths:37}),base)).toThrow(/36 meses/);
-  expect(()=>generateServiceAsaDraft(record({...scope,"service.asaReviewDecisions":HVAC_REVIEW}),base)).toThrow(/51 puntos de calidad/);
+  expect(()=>generateServiceAsaDraft(record({...scope,"service.asaReviewDecisions":{...trainingReview,award:{...trainingAward,pricePoints:50,
+    quality:trainingAward.quality.map(q=>({...q,points:25}))}}}),base)).toThrow(/51 puntos de calidad/);
+  if(out){
+    mkdirSync(out,{recursive:true});
+    writeFileSync(join(out,"ALBOR_RESERVA_DA48_NO_PUBLICABLE.zip"),pack.bytes);
+  }
 });
 
-it.skipIf(!asset)("traslada cinco condiciones de variantes a PCAP y Memoria y no cierra oferta o anuncio",()=>{
+it.skipIf(!asset)("alinea PCAP, Memoria, modelo de oferta y texto para anuncio sin habilitar publicación",()=>{
   const variantRules={elements:"Sondas de medición.",minimum:"Misma precisión.",modalities:"Ficha separada.",characteristics:"Sin enlace exterior.",link:"Permite controlar la temperatura."};
   const pack=generateServiceAsaDraft(record({...HVAC,"service.tenderOptions":[{mesa:"YES",reserve4:"NO",reserve48:"NO",variants:"YES",variantRules}]}),readFileSync(asset!));
   const parsed=inspect(pack.bytes);
   expect(parsed.pcap).toContain("Requisitos mínimos: Misma precisión.");
   expect(parsed.pcap).toContain("Vinculación con el objeto: Permite controlar la temperatura.");
   expect(parsed.memory).toContain("Requisitos mínimos: Misma precisión.");
-  expect(pack.manifest.pending.join(" ")).toContain("modelo de oferta y su reflejo en el anuncio");
+  expect(parsed.pcap).toContain("sin perjuicio de las variantes autorizadas por el apartado 5 del Anexo I");
+  expect(parsed.pcap).toContain("Identificación de esta ficha: oferta base o variante autorizada:");
+  expect(parsed.pcap).toContain("Los límites se aplican por separado");
+  expect(parsed.pcap).not.toContain("Solo se admitirá una oferta por licitador.");
+  const notice=Buffer.from(readOdtZip(pack.bytes).find(x=>x.name==="TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt")!.bytes).toString();
+  expect(notice).toContain("Variantes: sí.");
+  expect(notice).toContain("Requisitos mínimos: Misma precisión.");
+  expect(notice).toContain("Modalidades y condiciones de presentación: Ficha separada.");
+  expect(notice).not.toContain("Contrato reservado a las organizaciones");
+  expect(pack.manifest.pending.join(" ")).toContain("No se ha comprobado el formulario electrónico");
 });

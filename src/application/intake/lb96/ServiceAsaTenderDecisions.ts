@@ -78,10 +78,10 @@ export function readServiceTenderDecisions(fields:Fields){
   if(!options?.mesa||!options.variants)issues.push({block:"processing",detail:"Anexo I §5: confirme mesa y variantes en Procedimiento."});
   if(!options?.reserve4||!options.reserve48)issues.push({block:"processing",detail:"Anexo I §1.B: confirme la reserva aplicable o su no aplicación en Procedimiento."});
   if(options?.variants==="YES"&&!options.variantRules)issues.push({block:"processing",detail:"Anexo I §5: desglose las reglas de variantes en Procedimiento: elementos, mínimos, modalidades, características y vínculo con el objeto."});
-  if(options?.variants==="YES")issues.push({block:"processing",detail:"Anexo V: si se admiten variantes, falta verificar el modelo de oferta y su reflejo en el anuncio; indicar variantes en el Anexo I no completa ese supuesto."});
+  if(options?.variantRules)issues.push({block:"processing",detail:"Contraste en la plataforma de licitación el Anexo V y el texto preparado para el anuncio. No se ha comprobado el formulario electrónico ni publicado el anuncio."});
   if(options?.reserve48==="YES"){
     issues.push(...checkServiceDa48Scope(confirmed(fields,"cpvMain"),confirmed(fields,"durationMonths"),confirmed(fields,"extensionMonths")).map(x=>({block:"processing" as const,detail:x.detail})));
-    issues.push({block:"processing",detail:"Anexos I §1.B y §6: revise el encaje material, la acreditación de las entidades y la mención expresa de la DA 48.ª en el anuncio."});
+    issues.push({block:"processing",detail:"DA 48.ª: valide el encaje material y el régimen de acreditación propuesto; compruebe la mención de la reserva en el anuncio final. El borrador no acredita a ninguna entidad."});
   }
   const tieMode=confirmed(fields,"service.tieBreakMode"), tieValue=confirmed(fields,"criteria.tieBreakCriteria");
   const tie=typeof tieValue==="string"&&tieValue.trim()&&(tieMode==="STATUTORY_ART147_2"||tieMode==="SPECIFIC_OBJECT_LINKED")?

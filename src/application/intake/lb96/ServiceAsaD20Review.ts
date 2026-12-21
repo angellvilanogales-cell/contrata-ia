@@ -135,6 +135,6 @@ export function serviceD20HasDownload(c:AdaptiveStoredCase,sha:string,by:string)
 }
 export function makeServiceD20Record(c:AdaptiveStoredCase,pack:ReturnType<typeof generateServiceAsaDraft>,by:string):EvidenceField<unknown>{
   const at=new Date().toISOString();
-  const value={revision:serviceD20Revision(c),packageSha256:pack.sha256,documentHashes:pack.manifest.documents,reviewedBy:by,reviewedAt:at,draftOnly:true,productionReady:false};
+  const value={revision:serviceD20Revision(c),packageSha256:pack.sha256,documentHashes:pack.manifest.documents,supplementHashes:pack.manifest.supplements,reviewedBy:by,reviewedAt:at,draftOnly:true,productionReady:false};
   return {key:SERVICE_ASA_D20_RECORD,value,status:"HUMAN_VALIDATED",humanValidated:true,humanValidationRequired:true,humanValidation:{by,at},sources:[{kind:"USER_INPUT",sourceId:"ui:lb120:service-draft-technical-review"}]};
 }
