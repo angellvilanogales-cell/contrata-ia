@@ -79,6 +79,7 @@ export function readServiceTenderDecisions(fields:Fields){
   if(!options?.reserve4||!options.reserve48)issues.push({block:"processing",detail:"Anexo I §1.B: confirme la reserva aplicable o su no aplicación en Procedimiento."});
   if(options?.variants==="YES"&&!options.variantRules)issues.push({block:"processing",detail:"Anexo I §5: desglose las reglas de variantes en Procedimiento: elementos, mínimos, modalidades, características y vínculo con el objeto."});
   if(options?.variantRules)issues.push({block:"processing",detail:"Contraste en la plataforma de licitación el Anexo V y el texto preparado para el anuncio. No se ha comprobado el formulario electrónico ni publicado el anuncio."});
+  if(options?.reserve4&&options.reserve4!=="NO")issues.push({block:"processing",detail:"DA 4.ª: compruebe el título y el campo específico de reserva en el anuncio final, incluido el valor si lo cumplimenta ERIS-GIRO."});
   if(options?.reserve48==="YES"){
     issues.push(...checkServiceDa48Scope(confirmed(fields,"cpvMain"),confirmed(fields,"durationMonths"),confirmed(fields,"extensionMonths")).map(x=>({block:"processing" as const,detail:x.detail})));
     issues.push({block:"processing",detail:"DA 48.ª: valide el encaje material y el régimen de acreditación propuesto; compruebe la mención de la reserva en el anuncio final. El borrador no acredita a ninguna entidad."});

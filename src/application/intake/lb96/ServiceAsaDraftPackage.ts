@@ -241,7 +241,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
   const structuredVariants=!!options?.variantRules;
   const notice=serviceTenderNoticeDraft({caseId,title,authority,cpv,variantLines,variants:options?.variants??"",
-    structuredVariants,reserve48:reserved48,reserve4Caption:reserved4?reservationCaption:""});
+    structuredVariants,reserve48:reserved48,reserve4,reserve4Caption:reserved4?reservationCaption:""});
   const offerLimits="Compruébense los límites del Anexo I: para cada prestación, importe fijo máximo o tarifa unitaria máxima, según corresponda; y límite global sin IVA del "+(guidedPrice?"importe de referencia.":"importe de comparación.");
   const offerInstructions="Una proposición por licitador, sin perjuicio de aportar, en esa proposición, únicamente las variantes autorizadas. Cada alternativa se identificará separadamente y se presentará en los términos del apartado 5 del Anexo I.";
   const variantOfferInputs=[

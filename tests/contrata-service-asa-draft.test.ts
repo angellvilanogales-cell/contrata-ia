@@ -471,3 +471,36 @@ it.skipIf(!asset)("alinea PCAP, Memoria, modelo de oferta y texto para anuncio s
   expect(notice).not.toContain("Contrato reservado a las organizaciones");
   expect(pack.manifest.pending.join(" ")).toContain("No se ha comprobado el formulario electrónico");
 });
+
+it.skipIf(!asset)("incluye la reserva DA 4.ª en el anuncio aunque no se admitan variantes",()=>{
+  const base=readFileSync(asset!);
+  const notices=[
+    ["CEE","Reservado a Centros Especiales de Empleo de iniciativa social, disposición adicional 4.ª LCSP"],
+    ["EI","Reservado a empresas de inserción, disposición adicional 4.ª LCSP"],
+    ["BOTH","Reservado, disposición adicional 4.ª LCSP"],
+  ];
+  for(const [reserve4,caption] of notices) {
+    const pack=generateServiceAsaDraft(record({...HVAC,"service.tenderOptions":[{mesa:"YES",reserve4,reserve48:"NO",variants:"NO"}]}),base);
+    const parsed=inspect(pack.bytes);
+    expect(parsed.pcap).toContain(caption);
+    expect(pack.manifest.supplements).toHaveLength(1);
+    const notice=Buffer.from(readOdtZip(pack.bytes).find(x=>x.name===pack.manifest.supplements[0]!.name)!.bytes).toString();
+    expect(notice).toContain(caption);
+    expect(notice).toContain("Variantes: no se admiten.");
+    expect(notice).toContain("Plataforma de Contratación de la Junta de Andalucía: Sí");
+    expect(notice).toContain("desde ERIS-GIRO, verifique el valor");
+    expect(notice).not.toContain("disposición adicional cuadragésima octava");
+    if(reserve4==="BOTH")expect(notice).toContain("indistintamente centros especiales de empleo de iniciativa social y empresas de inserción");
+    expect(pack.manifest.pending.join(" ")).toContain("campo específico de reserva");
+  }
+  for(const reserve4 of ["","NO"]){
+    const fixture={...HVAC,"service.tenderOptions":[{mesa:"YES",reserve4,reserve48:"NO",variants:"NO"}]};
+    expect(generateServiceAsaDraft(record(fixture),base).manifest.supplements).toEqual([]);
+    const pack=generateServiceAsaDraft(record({...fixture,"service.tenderOptions":[{mesa:"YES",reserve4,reserve48:"NO",variants:"YES",variantRules:{
+      elements:"Sondas de medición.",minimum:"Misma precisión.",modalities:"Ficha separada.",characteristics:"Sin enlace exterior.",link:"Permite controlar la temperatura."},
+    }]}),base);
+    const notice=Buffer.from(readOdtZip(pack.bytes).find(x=>x.name===pack.manifest.supplements[0]!.name)!.bytes).toString();
+    expect(notice).toContain("Plataforma de Contratación de la Junta de Andalucía: "+(reserve4==="NO"?"No":"Pendiente"));
+    expect(notice).not.toContain("La reserva se aplica a todo el contrato");
+  }
+});
