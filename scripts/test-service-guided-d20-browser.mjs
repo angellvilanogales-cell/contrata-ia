@@ -36,6 +36,7 @@ const val=(x)=>field(x).inputValue();
 async function status(x){if(await field(x).count())console.log(x,await field(x).innerText());}
 const stage=121;
 const mixed=process.env.CONTRATA_GUIDED_MIXED_PRICE==="1";
+const urgent=process.env.CONTRATA_GUIDED_URGENT==="1";
 const {SERVICE_AGGREGATE_RATIO_METHOD}=await import(pathToFileURL(join(process.cwd(),"dist/application/intake/lb96/ServiceAsaGuidedPrice.js")));
 const initialMethod=mixed?SERVICE_AGGREGATE_RATIO_METHOD:"Puntos = 85 × menor importe total sin IVA / importe total ofertado sin IVA; redondeo a dos decimales.";
 const revisedMethod="Valoración separada: preventivo, 17 puntos × menor importe fijo admitido / importe fijo ofertado; correctivo, 68 puntos × menor tarifa por hora admitida / tarifa por hora ofertada. Sume las dos puntuaciones y redondee a dos decimales.";
@@ -76,6 +77,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  if(stage>=110){
  for(const key of ["Annex","Intellectual","Split"])await select("lb109"+key,"no");
  await select("lb109Recurrent","yes");
+ if(urgent){await select("lb109Processing","URGENT");await fill("lb109Urgency","Motivación ficticia de interés público: avería general de la climatización de las salas de consulta antes de iniciar las actividades programadas.");}
  await click("lb109Analyze");await wait("lb109Confirm");
  await click("lb109Confirm");
  await p.waitForFunction(()=>document.getElementById("lb109Status").textContent.includes("fuente de financiación")).catch(async err=>{await status("lb109Status");throw err;});
@@ -84,10 +86,15 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await p.evaluate(()=>document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"late-init-retry"}})));
  await p.waitForTimeout(100);
  assert.equal(await val("lb109Funding"),"AUTOFINANCED");
+ if(urgent)await field("lb109UrgencyResolutionDate").waitFor();
  await click("lb109Confirm");await wait("lb109Review");console.log("109 validado");
  }
  if(stage>=111){
- await select("lb110Auth0","no");await click("lb110Analyze");await wait("lb110Confirm");await click("lb110Confirm");await wait("lb110Review");console.log("110 validado");
+ await select("lb110Auth0",mixed?"yes":"no");
+ if(mixed)await fill("lb110AuthDetail0","Requisito ficticio de habilitación sectorial para el Centro Cívico Arrayán; ensayo, no exigencia real.");
+ await click("lb110Analyze");await wait("lb110Confirm");
+ await p.locator('.lb110ReviewText[data-element="PROFESSIONAL_AUTHORIZATION"]').fill(mixed?"Ensayo Arrayán: habilitación sectorial ficticia, texto confirmado en Aptitud.":"Ensayo Arrayán: no se exige habilitación sectorial. Texto confirmado en Aptitud.");
+ await click("lb110Confirm");await wait("lb110Review");console.log("110 validado");
  }
  if(stage>=112){
  await p.locator(".lb111Weight").first().fill("85");
@@ -110,7 +117,18 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await click("lb112Analyze");await wait("lb112Confirm");await click("lb112Confirm");await wait("lb112Review");console.log("112 validado");
  }
  if(stage>=114&&from<=114){await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado"); }
- if(stage>=115&&from<=115){assert.equal(await val("lb114Ve"),"14400.00");await click("lb114Analyze");await wait("lb114Confirm");await click("lb114Confirm");await wait("lb114Review");console.log("114 validado"); }
+ if(stage>=115&&from<=115){
+   assert.equal(await val("lb114Ve"),"14400.00");
+   await select("lb114Disclosure",mixed?"YES":"NO");
+   if(mixed){
+     await click("lb114Add");
+     await p.locator(".lb114TaskName").fill("Verificación final de funcionamiento");
+     await p.locator(".lb114TaskReason").fill("La persona contratista principal debe responder de la validación del resultado.");
+   }
+   await click("lb114Analyze");await wait("lb114Confirm");
+   await p.locator('.lb114Text[data-index="3"]').fill("La persona contratista notificará cada subcontrato por escrito antes de iniciar la intervención. Texto confirmado en Subcontratación.");
+   await click("lb114Confirm");await wait("lb114Review");console.log("114 validado");
+ }
  if(stage>=116&&from<=116){await click("lb115Analyze");await wait("lb115Confirm");await click("lb115Confirm");await wait("lb115Review");console.log("115 validado"); }
  if(stage>=117&&from<=117){await click("lb116Analyze");await wait("lb116Confirm");await click("lb116Confirm");await wait("lb116Review");console.log("116 validado"); }
  if(stage>=118&&from<=118){
@@ -133,6 +151,15 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   const form=p.locator("#serv-d20-form");
   async function set(scope,k,v){const el=scope.locator('[data-field="'+k+'"]');if(await el.evaluate(x=>x.tagName)==="SELECT")await el.selectOption(v);else await el.fill(String(v));}
   const nested=k=>form.locator('[data-field="'+k+'"]');
+  await form.locator('[data-field="object"]').waitFor();
+  assert.match(await form.innerText(),new RegExp("Tramitación del expediente: "+(urgent?"urgente":"ordinaria"),"i"));
+  if(urgent){
+    await form.locator('[data-pcap-origin="processing"]').click();
+    assert.equal(await field("lb109Review").evaluate(el=>el===document.activeElement),true);
+  }
+  assert.match(await form.innerText(),/texto confirmado en Aptitud/i);
+  assert.equal(await nested("service.professionalAuthorizationRequired").count(),0);
+  assert.equal(await nested("service.subcontractingOfferDisclosureRequired").count(),0);
   for(const [k,v] of Object.entries({"technical.executionLocations":"Centro Cívico Arrayán","budget.directCents":"10944.00","budget.indirectCents":"2592.00","budget.otherCents":"864.00","award.pricePoints":"85","economic.initialVatAmountCents":"3024.00","durationMonths":"12"}))
     assert.equal(await nested(k).inputValue(),v,k);
   assert.match(await nested("technical.technicalRequirements").inputValue(),/dos bombas/);
@@ -144,6 +171,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   for(const [k,v] of Object.entries({
    "service.insufficiencyOfOwnMeansJustification":"Ensayo ficticio: la unidad promotora no dispone de técnicos ni equipos propios para las revisiones.",
    "administrative.contractingAuthority":"Órgano de contratación simulado del Centro Arrayán",
+   "budget.processing":"Ordinaria",
    "budget.labour":"Hipótesis del ensayo: 8.400 € de personal técnico y 2.544 € de otros costes directos. No son salarios ni precios acreditados.",
    "technical.inventory":"Inventario inicial simulado: dos bombas de calor y seis unidades interiores del Centro Cívico Arrayán.",
    "modification.reductionPercent":"10",needsBased:"No",increase:"No","subrogation.required":"No",
@@ -197,6 +225,15 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   const odtXml=(zip,doc)=>Buffer.from(readOdtZip(readOdtZip(readFileSync(zip)).find(x=>x.name===doc).bytes).find(x=>x.name==="content.xml").bytes).toString();
   const pcap="PCAP_BORRADOR.odt", memory="MEMORIA_BORRADOR.odt";
   for(const name of [pcap,memory])assert.ok(odtXml(zipPath,name).includes(initialMethod));
+  const rendered=odtXml(zipPath,pcap), literal=rendered.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
+  if(urgent)assert.match(literal,/Urgente\. Fecha de la resolución: pendiente de consignar en el paso de Procedimiento/);
+  else assert.match(literal,/Tramitación del expediente *: Ordinaria\./);
+  assert.doesNotMatch(literal,/Urgente, según Resolución de fecha:/);
+  assert.match(literal,new RegExp("Se exige habilitación empresarial o profesional: "+(mixed?"Sí":"No")));
+  assert.match(literal,/texto confirmado en Aptitud/i);
+  assert.match(literal,new RegExp("la parte del contrato que tenga previsto subcontratar: "+(mixed?"Sí":"No")));
+  assert.match(literal,/Texto confirmado en Subcontratación/);
+  if(mixed)assert.match(literal,/Verificación final de funcionamiento/);
   if(mixed){
     assert.match(odtXml(zipPath,pcap),/Precio unitario ofertado sin IVA/);
     for(const doc of [pcap,memory])assert.match(odtXml(zipPath,doc),/Importe de referencia sin IVA = importe ofertado de «Preventivo» \+ 100 × precio ofertado por hora/);

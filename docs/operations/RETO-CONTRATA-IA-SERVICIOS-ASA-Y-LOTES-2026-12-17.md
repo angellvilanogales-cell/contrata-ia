@@ -114,3 +114,10 @@ La primera intervención hace explícito en D20 el alcance de la DA 33.ª: no se
 La revisión técnica sigue siendo de borradores. Antes del piloto completo quedan, entre otros, aptitud/habilitación, tramitación, suministro de datos de facturación y el volcado condicionado de protección de datos, además de actualización del índice. No se toca Render ni se habilita publicación.
 
 En el recorrido normal se reprodujo además un refresco tardío que borraba la descripción todavía no analizada. El primer paso preserva el texto cuando sigue siendo el mismo expediente y no ha cambiado su estado inicial; la regresión dispara ese evento antes de analizar y continúa hasta D20.
+
+### Decisiones del recorrido que ya se materializan en el PCAP de servicios
+
+- **Anexo I §5:** tramitación ordinaria o urgente desde la decisión validada en Procedimiento. No se imprimen las dos opciones a la vez. La fecha de resolución urgente, si consta, se registra en Procedimiento; una fecha ausente o inválida deja aviso en el borrador. El tratamiento presupuestario del gasto sigue siendo una decisión separada.
+- **Anexo I §6:** el Sí/No de habilitación y el texto revisado se guardan desde Aptitud y se reproducen sin pedirlos de nuevo en D20. No se reutiliza el texto de solvencia para justificar habilitación.
+- **Anexo I §9:** las decisiones sobre tareas críticas e información de oferta se trasladan junto con los textos de régimen general, comunicación/autorización y control de pagos. El texto sobre facultad de comprobación no se transforma en un «Sí» injustificado. Servidores, pagos directos, reserva y demás decisiones condicionadas no resueltas se mantienen pendientes en el perfil.
+- El borrador lee evidencia validada. Si faltan decisiones estructuradas, D20 muestra el aviso y lleva a la pantalla de origen, conservando el borrador. No transforma un dato ausente en «No». Los expedientes antiguos pueden requerir confirmar en su paso una decisión que no se guardaba de forma estructurada; no se exige transcribirla a D20.

@@ -15,7 +15,7 @@ var common=[
 var groups=[
  ["cost","Presupuesto y anualidades",[
  ["budget.directCents","Costes directos (€)","money"],["budget.indirectCents","Costes indirectos (€)","money"],["budget.otherCents","Otros costes y margen (€)","money"],
- ["budget.processing","Tramitación del gasto","select",["Ordinaria","Anticipada"]],["budget.pricingEvidence","Fuente y método del cálculo","textarea"],["budget.labour","Desglose laboral o justificación","textarea"]]],
+ ["budget.processing","Tramitación del gasto (distinta de la del expediente)","select",["Ordinaria","Anticipada"]],["budget.pricingEvidence","Fuente y método del cálculo","textarea"],["budget.labour","Desglose laboral o justificación","textarea"]]],
  ["award","Reglas de oferta y condición especial",[
  ["award.pricePoints","Puntos del precio","integer"],["award.guidedPriceMethod","Fórmula de precio validada en el paso 3","textarea"],["award.singleJustification","Motivación si el precio es el único criterio","textarea"],["award.abnormal","Parámetros objetivos de baja anormal","textarea"],
  ["condition.text","Condición especial de ejecución","textarea"],["condition.verification","Cómo se comprueba la condición especial","textarea"]]],
@@ -169,6 +169,25 @@ function syncFields(){
    ["quantity","rateCents","unit","amountCents"].forEach(function(k){row.querySelector('[data-field="'+k+'"]').parentNode.hidden=k==="amountCents"?unit:!unit;});
  });
 }
+var pcapRoutes={
+ processing:["Ir a Procedimiento","lb109ProcedureBlock","lb109Review"],
+ authorization:["Ir a Aptitud","lb110CapacityBlock","lb110Review"],
+ subcontracting:["Ir a Subcontratación","lb114Block","lb114Review"]
+};
+function appendSourceNotice(container,item){
+ var ref=pcapRoutes[item.block], p=element("p",item.detail,"warning");
+ var origin=ref&&document.getElementById(ref[1]);if(origin&&origin.textContent.trim()){
+   var link=button(ref[0],"serv-d20-origin-"+item.block);
+   link.removeAttribute("id");
+   link.dataset.pcapOrigin=item.block;
+   link.onclick=function(){
+     var target=document.getElementById(ref[2])||origin.querySelector("button");
+     origin.scrollIntoView({block:"start"});if(target)target.focus({preventScroll:true});
+   };
+   p.append(" ",link);
+ }
+ container.append(p);
+}
 function editView(){
  form.replaceChildren();var values=state.values||{}, data=values["service.asaReviewDecisions"]||{};
  var section=element("fieldset");section.append(element("legend","Datos del expediente"));common.forEach(function(f){field(section,f,values[f[0]]);});form.append(section);
@@ -178,6 +197,15 @@ function editView(){
    section.append(element("p","Régimen validado en Ejecución: "+state.guidedPayment.statement+" Cambie la modalidad en ese paso.","info"));
  }
  if(state.paymentGuidanceError)section.append(element("p",state.paymentGuidanceError,"warning"));
+ if(state.pcapSources){
+   var sources=element("fieldset");sources.append(element("legend","Decisiones del PCAP recuperadas del recorrido"));
+   var info=state.pcapSources;
+   if(info.mode)sources.append(element("p","Tramitación del expediente: "+(info.mode==="URGENTE"?"urgente":"ordinaria")+(info.urgencyDate?" · Resolución: "+info.urgencyDate:"")+".","info"));
+   if(info.authorization)sources.append(element("p",info.authorization.text,"info"));
+   if(info.subcontracting.rules.general)sources.append(element("p",info.subcontracting.rules.general,"info"));
+   (info.issues||[]).forEach(function(issue){appendSourceNotice(sources,issue);});
+   section.append(sources);
+ }
  table(form,"components",values["service.priceComponents"]);
  groups.forEach(function(g){
   var area=element("fieldset");area.append(element("legend",g[1]));

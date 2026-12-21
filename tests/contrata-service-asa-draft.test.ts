@@ -308,3 +308,34 @@ it.skipIf(!asset)("revisa redacción y separación documental en dos expedientes
     }
   }
 });
+
+it.skipIf(!asset)("usa datos validados de tramitación, habilitación y subcontratación, no opciones heredadas del modelo",()=>{
+  const base=readFileSync(asset!);
+  const input={...HVAC,"processing.processingType":"URGENTE","service.urgencyResolutionDate":"2027-01-19",
+    "service.professionalAuthorizationRequired":true,"service.professionalAuthorizationText":"Habilitación A confirmada y motivada en Aptitud (simulación).",
+    "service.criticalTasksRequired":true,"service.subcontractingOfferDisclosureRequired":false,
+    "execution.subcontractingRegime":"Régimen general revisado.",
+    "execution.subcontractingCriticalTasks":"La comprobación final es de ejecución directa.",
+    "execution.subcontractingPriorOfferDisclosure":"No se exige detallar la parte subcontratada en la oferta.",
+    "execution.subcontractingCommunicationRegime":"Notifíquese por escrito antes de iniciar la ejecución.",
+    "execution.subcontractingPaymentControlRegime":"No concurre el control obligatorio; se conserva la facultad de comprobación."};
+  const r=record(input), first=generateServiceAsaDraft(r,base);
+  const {pcap,memory}=inspect(first.bytes);
+  expect(pcap).toContain("Urgente. Fecha de la resolución: 19/01/2027.");
+  expect(pcap).not.toContain("Urgente, según Resolución de fecha: ______");
+  expect(pcap).toContain("Se exige habilitación empresarial o profesional: Sí");
+  expect(pcap).toContain(input["service.professionalAuthorizationText"]);
+  expect(memory).toContain(input["service.professionalAuthorizationText"]);
+  for(const key of ["execution.subcontractingRegime","execution.subcontractingCriticalTasks","execution.subcontractingPriorOfferDisclosure","execution.subcontractingCommunicationRegime","execution.subcontractingPaymentControlRegime"] as const)expect(pcap).toContain(input[key]);
+  expect(pcap).toContain("parte del contrato que tenga previsto subcontratar: No");
+  const incomplete=generateServiceAsaDraft(record({...input,"service.urgencyResolutionDate":"2027-02-31",
+    "service.professionalAuthorizationRequired":false,"service.professionalAuthorizationText":"No se exige habilitación específica (simulación)."}),base);
+  expect(incomplete.manifest.pending.join(" ")).toContain("falta la fecha de la resolución de urgencia");
+  expect(inspect(incomplete.bytes).pcap).toContain("Se exige habilitación empresarial o profesional: No");
+  expect(incomplete.sha256).not.toBe(first.sha256);
+  const noValidation=record(input);
+  noValidation.fields["service.professionalAuthorizationRequired"]={...noValidation.fields["service.professionalAuthorizationRequired"]!,status:"SOURCE_DECLARED",humanValidated:false};
+  const pending=generateServiceAsaDraft(noValidation,base);
+  expect(pending.manifest.pending.join(" ")).toContain("confirme la decisión de habilitación");
+  expect(inspect(pending.bytes).pcap).not.toContain(input["service.professionalAuthorizationText"]);
+});

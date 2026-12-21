@@ -1,3 +1,4 @@
+import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality } from "./ServiceAsaGuidedReview";
 import { parseServiceAsaEditorialField, type ServiceAsaEditorialField } from "./ServiceAsaEditorialFields";
 import { assertGuidedComparisonUnits, readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
@@ -177,6 +178,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     (guidedPayment.mode==="SINGLE"&&components.some(row=>row.paymentCondition!==guidedPayment.statement)))) {
     throw new Error("El abono de D20 no coincide con la modalidad o cláusula validada en Ejecución, conformidad y pago. Revise esos datos allí y guarde de nuevo D20.");
   }
+  const sourcePcap=readServiceGuidedPcap(record.fields), sub=sourcePcap.subcontracting;
+  const processingText=sourcePcap.mode==="ORDINARIA"?"Ordinaria.":
+    sourcePcap.mode==="URGENTE"?`Urgente. Fecha de la resolución: ${sourcePcap.urgencyDate||"pendiente de consignar en el paso de Procedimiento"}.`:
+    "Pendiente de confirmar en Procedimiento.";
   const veMethod=`Importe inicial sin IVA: ${cash(base)}; prórrogas: ${cash(modification.extensionCents)}; modificación al alza: ${cash(increaseCents)}.`;
   const costs=[`Costes directos: ${cash(budget.direct)}; costes indirectos: ${cash(budget.indirect)}; restantes gastos y margen: ${cash(budget.other)}.`,`Base de cálculo laboral: ${budget.labour}`,`Fuente y método de precios: ${budget.pricingEvidence}`];
   const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula validada en el paso 3: ${guidedPrice.method}${guidedPrice.comparisonMode==="AGGREGATE_RATIO"?` Importe de referencia sin IVA = ${comparison}. Se emplean las cantidades estimadas validadas; no garantizan consumo.`:""}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
@@ -197,7 +202,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
-    ["Subrogación",subDecision],["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
+    ["Subrogación",subDecision],["Habilitación",sourcePcap.authorization?.text??""],
+    ...Object.values(sub.rules).map(rule=>["Subcontratación",rule] as const),["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
   ] as const;
@@ -213,6 +219,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...(!locality?["Pendiente: confirmar la localidad principal de ejecución."]:[]),
     ...(needsScope===undefined?["Pendiente: confirmar el alcance de la DA 33.ª en el apartado 1.C del Anexo I."]:[]),
     ...(subrogation.required&&!subrogation.informationPenalty?["Pendiente: concretar la penalidad por incumplimiento del deber de información de subrogación (Anexo I, apartado 10)."]:[]),
+    ...sourcePcap.issues.map(x=>"Pendiente: "+x.detail),
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
     ...components.map(row=>row.mode==="FIXED"?
@@ -245,6 +252,18 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:726,apply:original=>scoped(original,"Sí/No",extensions?"Sí":"No",726)},
     placeholder(727,extensions?String(extensions)+" meses":"No procede."),
     placeholder(736,authority),
+    {index:749,apply:()=>p(processingText,"P126")},
+    {index:750,apply:()=>""},
+    {index:774,apply:original=>scoped(original,'S<text:span text:style-name="T1562">í</text:span>/No',sourcePcap.authorization?(sourcePcap.authorization.required?"Sí":"No"):"Pendiente de confirmar en Aptitud.",774)},
+    {index:775,apply:()=>sourcePcap.authorization?p(sourcePcap.authorization.text,"P126"):""},
+    ...(sub.rules.general?[after(853,sub.rules.general)]:[]),
+    {index:855,apply:original=>scoped(original,"Sí/No",sub.critical===undefined?"Pendiente de confirmar en Subcontratación.":sub.critical?"Sí":"No",855)},
+    {index:856,apply:()=>sub.rules.critical?p(sub.rules.critical,"P126"):""},
+    {index:858,apply:original=>scoped(original,"Sí/No",sub.disclosure===undefined?"Pendiente de confirmar en Subcontratación.":sub.disclosure?"Sí":"No",858)},
+    {index:860,apply:()=>sub.rules.disclosure?p(sub.rules.disclosure,"P126"):""},
+    ...(sub.rules.communication?[after(866,sub.rules.communication)]:[]),
+    ...(sub.rules.payments?[{index:877,apply:()=>p("Comprobación de pagos a subcontratistas y suministradoras: "+sub.rules.payments,"P126")}]:[]),
+
     {index:769,apply:original=>scoped(original,"Sí/No",subrogation.required?"Sí":"No",769)+p(subDecision)},
     {index:770,apply:original=>subrogation.required?original:""},
     {index:795,apply:original=>scoped(original,"Sí/No",award.quality.length?"No":"Sí",795)+ (award.singleJustification?p(award.singleJustification):"")},
@@ -304,7 +323,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
         ...(object===title?[]:[object]),`CPV: ${cpv}.`,...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`
       ]],["División en lotes",[lots]],
       ["Presupuesto, precio y valor estimado",[...totals,...costs,...economics,...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`)]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
-      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
+      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),
+        "Tramitación del expediente: "+processingText,...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
+        ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
       ["Objeto técnico",[requirements]],["Lugar y plazo de ejecución",[

@@ -1,6 +1,12 @@
 export type ServiceVariant = "CLEANING" | "TRAINING" | "MAINTENANCE" | "OTHER_SERVICE";
 
 export const SERVICE_VERTICAL_FIELD_MANIFEST = [
+  {fieldPath:"service.urgencyResolutionDate",label:"Fecha de la resolución de urgencia",control:"TEXT" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.professionalAuthorizationRequired",label:"Habilitación empresarial o profesional exigida",control:"BOOLEAN" as const,section:"TECHNICAL" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.professionalAuthorizationText",label:"Cláusula revisada sobre habilitación",control:"TEXTAREA" as const,section:"TECHNICAL" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.criticalTasksRequired",label:"Tareas críticas de ejecución directa",control:"BOOLEAN" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.subcontractingOfferDisclosureRequired",label:"Indicar la subcontratación prevista en la oferta",control:"BOOLEAN" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+
   {
     fieldPath:"service.guidedPaymentMode",
     label:"Modalidad de pago validada en Ejecución",

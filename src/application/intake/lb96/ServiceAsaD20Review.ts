@@ -1,3 +1,4 @@
+import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
 import { readGuidedPayment, readGuidedQuality, sameGuidedQuality, type GuidedQuality } from "./ServiceAsaGuidedReview";
 import { readServiceGuidedPrice } from "./ServiceAsaGuidedPrice";
 import { createHash } from "node:crypto";
@@ -37,7 +38,6 @@ function inheritedGuidedReview(evidence:NonNullable<AdaptiveStoredCase["universa
     const row=Array.isArray(breakdown)?breakdown.find(x=>isObject(x)&&x.concept===caption):undefined;
     if(isObject(row)&&Number.isSafeInteger(row.amountExVatCents))budget[key]=row.amountExVatCents;
   }
-  if(read("processing.processingType")==="ORDINARIA")budget.processing="Ordinaria";
   const docs=read("economic.valuationDocuments"),links=read("economic.valuationPublicReferences");
   const names=Array.isArray(docs)?docs.flatMap(x=>isObject(x)&&typeof x.fileName==="string"?[x.fileName]:[]):[];
   const refs=Array.isArray(links)?links.flatMap(x=>isObject(x)&&typeof x.url==="string"?[x.url]:[]):[];
@@ -92,7 +92,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
     if(guidedPayment.mode==="SINGLE"&&Array.isArray(rows))values["service.priceComponents"]=rows.map(row=>({...row,paymentCondition:guidedPayment.statement}));
   }
   return {caseId:c.caseId,selected,compatible,revision,review:isObject(prior)&&prior.revision===revision?prior:null,
-    values,guidedPrice,guidedQuality,guidedPayment,priceGuidanceError,paymentGuidanceError,
+    values,guidedPrice,guidedQuality,guidedPayment,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){
