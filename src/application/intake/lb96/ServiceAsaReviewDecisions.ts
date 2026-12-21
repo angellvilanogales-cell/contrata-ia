@@ -52,6 +52,9 @@ export function parseServiceAsaReview(value:unknown){
   const inventory=txt(technical.inventory,"el inventario o la descripción inicial comprobable del alcance");
   const m=obj(r.modification,"el régimen de modificación");
   const reductionPercent=num(m.reductionPercent,"límite simulado de reducción presupuestaria",1,20);
+  const needsBasedComponents=m.needsBasedComponents===undefined?undefined:
+    array(m.needsBasedComponents,"el alcance de la contratación por necesidades (DA 33.ª)",0,12,x=>txt(x,"prestación sujeta a la DA 33.ª"));
+  if(needsBasedComponents&&!unique(needsBasedComponents))throw new Error("No repita prestaciones sujetas a la DA 33.ª.");
   let increase:null|{component:string; extraUnits:number; cause:string; procedure:string}=null;
   if(m.increase!==null) {
     const i=obj(m.increase,"la modificación al alza (o indique expresamente que no procede)");
@@ -61,6 +64,8 @@ export function parseServiceAsaReview(value:unknown){
   const required=bool(s.required,"subrogación");
   const reason=txt(s.reason,required?"norma, convenio o acuerdo de subrogación":"motivación de no subrogación");
   const source=required?txt(s.source,"referencia a la información recibida del empleador"):"";
+  const informationPenalty=required&&s.informationPenalty!==undefined?
+    txt(s.informationPenalty,"la penalidad por incumplir el deber de información sobre subrogación"):"";
   const staff=array(s.staff,"las condiciones laborales del Anexo XIV",required?1:0,required?100:0,x=>{
     const w=obj(x,"la fila de condiciones laborales");
     return {code:txt(w.code,"referencia no nominativa"),agreement:txt(w.agreement,"convenio"),category:txt(w.category,"categoría"),contract:txt(w.contract,"tipo de contrato"),hours:txt(w.hours,"jornada"),seniority:txt(w.seniority,"antigüedad"),expiry:txt(w.expiry,"vencimiento o no procede"),salary:num(w.annualGrossCents,"salario bruto anual",1),contribution:num(w.monthlyContributionCents,"base mensual de cotización",1),terms:txt(w.terms,"pactos aplicables o no constan")};
@@ -70,8 +75,8 @@ export function parseServiceAsaReview(value:unknown){
     budget:{direct,indirect,other,annualities,processing:b.processing,pricingEvidence:txt(b.pricingEvidence,"el estudio de precios o su fuente"),labour:txt(b.labour,"el desglose laboral aplicable o su justificación")},
     award:{pricePoints,quality,singleJustification,abnormal,guidedPriceMethod},
     condition:{text:txt(condition.text,"la condición especial"),verification:txt(condition.verification,"la comprobación de la condición especial")},
-    technical:{inventory,tasks}, modification:{reductionPercent,increase,extensionCents:num(m.extensionCents,"valor previsto de las prórrogas")},
-    subrogation:{required,reason,source,staff},
+    technical:{inventory,tasks}, modification:{reductionPercent,needsBasedComponents,increase,extensionCents:num(m.extensionCents,"valor previsto de las prórrogas")},
+    subrogation:{required,reason,source,staff,informationPenalty},
   };
 }
 
@@ -84,6 +89,18 @@ export function reconcileServiceAsaReview(
   if((m.extensionCents>0)!==(extensions>0))throw new Error("El importe de prórrogas no coincide con el plazo de prórroga validado.");
   const target=m.increase?components.find(p=>p.label===m.increase?.component):undefined;
   if(m.increase&&target?.mode!=="UNIT")throw new Error("La previsión de mayores necesidades debe identificar una prestación estimada a precio unitario.");
+  if(m.needsBasedComponents?.some(name=>!components.some(p=>p.label===name&&p.mode==="UNIT"))){
+    throw new Error("La DA 33.ª solo puede asignarse aquí a prestaciones declaradas a precio unitario. Revise las denominaciones y el alcance.");
+  }
+  if((m.needsBasedComponents?.length??0)>1){
+    throw new Error("Este borrador solo admite una prestación por necesidades con su modificación. No se generará una cláusula de la DA 33.ª que deje prestaciones sin cubrir.");
+  }
+  if(m.needsBasedComponents?.length&&!m.increase){
+    throw new Error("La DA 33.ª requiere definir la modificación prevista al alza para la prestación por necesidades.");
+  }
+  if(m.increase&&!m.needsBasedComponents?.includes(m.increase.component)){
+    throw new Error("Antes de prever mayores necesidades, confirme en la DA 33.ª la prestación unitaria que podrá modificarse.");
+  }
   const increaseCents=m.increase?m.increase.extraUnits*target!.rateCents!:0;
   if(increaseCents*5>base)throw new Error("La previsión al alza excede el 20 % del precio inicial sin IVA.");
   if(base+m.extensionCents+increaseCents!==estimated)throw new Error("El valor estimado no concilia con la base, las prórrogas y la modificación prevista.");

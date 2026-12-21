@@ -32,7 +32,7 @@ const HVAC_REVIEW={
   technical:{inventory:"Inventario inicial simulado: dos equipos tipo bomba de calor de 12 kW, tres unidades interiores y dos cuadros de control; acceso en horario lectivo coordinado.",
     tasks:[{scope:"Limpieza de filtros y comprobación de cuadros.",frequency:"Mensual.",deadline:"En la primera semana de cada mes.",proof:"Parte por equipo con lectura y fotografía."},
       {scope:"Diagnóstico correctivo urgente.",frequency:"Tras aviso de parada completa.",deadline:"Intervención en un máximo de 4 horas.",proof:"Registro de hora de entrada, atención y cierre."}]},
-  modification:{reductionPercent:10,extensionCents:0,increase:{component:"Mantenimiento correctivo",extraUnits:10,cause:"Incidencias adicionales acreditadas mediante partes e informe de la persona responsable tras una desviación de la frecuencia de averías.",procedure:"Informe, crédito, audiencia y aprobación por el órgano competente antes de ordenar las horas adicionales."}},
+  modification:{reductionPercent:10,extensionCents:0,needsBasedComponents:["Mantenimiento correctivo"],increase:{component:"Mantenimiento correctivo",extraUnits:10,cause:"Incidencias adicionales acreditadas mediante partes e informe de la persona responsable tras una desviación de la frecuencia de averías.",procedure:"Informe, crédito, audiencia y aprobación por el órgano competente antes de ordenar las horas adicionales."}},
   subrogation:{required:false,reason:"En la simulación no consta norma, convenio o acuerdo aplicable que imponga la subrogación.",staff:[]},
 };
 const CLEAN_REVIEW={
@@ -40,8 +40,8 @@ const CLEAN_REVIEW={
   award:{pricePoints:90,quality:[{name:"Reducción del plazo de subsanación",points:10,method:"10 puntos por compromiso de 12 horas; 0 puntos si se mantiene el máximo de 24 horas.",proof:"Compromiso en la oferta y registro de incidencias.",link:"Reduce el tiempo sin disponibilidad de aseos o zonas comunes."}],abnormal:HVAC_REVIEW.award.abnormal.replace("reducción de plazo","reducción de plazo de subsanación")},
   condition:testCondition,
   technical:{inventory:"Superficies simuladas: 450 m² de oficinas, 80 m² de zonas comunes y cuatro aseos.",tasks:[{scope:"Oficinas y aseos.",frequency:"Cada día hábil.",deadline:"Antes de las 09:00; incidencias en 24 horas.",proof:"Hoja diaria por zona y muestreo semanal."}]},
-  modification:{reductionPercent:10,extensionCents:0,increase:null},
-  subrogation:{required:true,reason:"Supuesto simulado de obligación por cláusula de subrogación del convenio aplicable.",source:"Relación ficticia facilitada por el empleador del ensayo.",staff:[{code:"SIM-01",agreement:"Convenio simulado de limpieza",category:"Personal de limpieza",contract:"Indefinido",hours:"12 horas semanales",seniority:"2022-04-01",expiry:"No procede",annualGrossCents:720_000,monthlyContributionCents:62_000,terms:"No constan pactos adicionales en el ensayo."}]},
+  modification:{reductionPercent:10,extensionCents:0,needsBasedComponents:[],increase:null},
+  subrogation:{required:true,reason:"Supuesto simulado de obligación por cláusula de subrogación del convenio aplicable.",source:"Relación ficticia facilitada por el empleador del ensayo.",informationPenalty:"Cláusula de simulación: la omisión de la información laboral requerida se sancionará con un 1 % del precio del contrato sin IVA, previa audiencia.",staff:[{code:"SIM-01",agreement:"Convenio simulado de limpieza",category:"Personal de limpieza",contract:"Indefinido",hours:"12 horas semanales",seniority:"2022-04-01",expiry:"No procede",annualGrossCents:720_000,monthlyContributionCents:62_000,terms:"No constan pactos adicionales en el ensayo."}]},
 };
 const HVAC={
   ...common,"service.asaReviewDecisions":HVAC_REVIEW,object:"Mantenimiento preventivo y correctivo de la climatización de la sede formativa Encinar",cpvMain:"50730000-1",
@@ -115,6 +115,8 @@ it.skipIf(!asset)("genera dos ternas físicas y separa pago, oferta, sede y pres
       expect(offer).toContain("Precio unitario ofertado sin IVA (letra y cifra, por hora): _____________________");
       expect(docs.ppt).not.toMatch(/48,00|23.232|ofertad[oa]/u);
       expect(docs.pcap).toContain("10 unidades adicionales");
+      expect(docs.pcap).toContain("Prestaciones incluidas: «Mantenimiento correctivo». No se aplica al resto");
+      expect(docs.memory).toContain("Prestaciones incluidas: «Mantenimiento correctivo»");
       expect(docs.pcap).toContain("Precio: 85 puntos");
       expect(offer).toContain("Importe de comparación sin IVA");
       expect(offer).toContain("IVA separado");
@@ -127,6 +129,7 @@ it.skipIf(!asset)("genera dos ternas físicas y separa pago, oferta, sede y pres
       expect(docs.pcap).toContain("21.780,00");
       expect(offer).not.toContain("Precio unitario ofertado");
       expect(docs.pcap).toContain("Subrogación: Sí.");
+      expect(docs.pcap).toContain("la omisión de la información laboral requerida se sancionará");
       expect(docs.pcap).toContain("SIM-01 · Pactos");
       expect(docs.memory).not.toContain("SIM-01");
       expect(docs.ppt).not.toContain("SIM-01");
@@ -138,6 +141,13 @@ it.skipIf(!asset)("genera dos ternas físicas y separa pago, oferta, sede y pres
   }
   expect(()=>generateServiceAsaDraft(record({...HVAC,"economic.initialPblVatIncludedCents":2_300_000}),base)).toThrow(/no concilian/);
   expect(()=>generateServiceAsaDraft(record({...HVAC,"lots.divisionIntoLots":true}),base)).toThrow(/sin división/);
+  for(const scope of [undefined,[],["Mantenimiento preventivo"]]){
+    expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,modification:{...HVAC_REVIEW.modification,needsBasedComponents:scope}}}),base)).toThrow(/DA 33/);
+  }
+  expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,modification:{...HVAC_REVIEW.modification,increase:null}}}),base)).toThrow(/DA 33.*modificación prevista/);
+  const withoutPenalty=generateServiceAsaDraft(record({...CLEAN,"service.asaReviewDecisions":{...CLEAN_REVIEW,subrogation:{...CLEAN_REVIEW.subrogation,informationPenalty:undefined}}}),base);
+  expect(withoutPenalty.manifest.pending.join(" ")).toContain("deber de información de subrogación");
+
   expect(()=>generateServiceAsaDraft(record({...HVAC,"economic.legalEstimatedValueCents":1_920_000}),base)).toThrow(/valor estimado/);
   expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,award:{...HVAC_REVIEW.award,pricePoints:80}}}),base)).toThrow(/100 puntos/);
   expect(()=>generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,budget:{...HVAC_REVIEW.budget,annualities:[{year:2027,grossCents:1,budgetCode:"ENSAYO"}]}}}),base)).toThrow(/anualidades/);
@@ -254,7 +264,7 @@ it.skipIf(!asset)("revisa redacción y separación documental en dos expedientes
         technical:{inventory:"Centro Lentisco: 28 unidades interiores y 12 unidades exteriores, inventariadas con código independiente.",
           tasks:[{scope:"Inspección por equipo",frequency:"Una vez por equipo",deadline:"Dentro del plazo de ejecución de tres meses",proof:"Ficha individual con código y mediciones"},
             {scope:"Informe final",frequency:"Al cerrar la campaña",deadline:"En cinco días hábiles desde la última visita, o el plazo mejorado",proof:"Informe con relación de equipos, resultados y propuesta de conservación"}]},
-        modification:{reductionPercent:10,extensionCents:0,increase:null}}
+        modification:{reductionPercent:10,extensionCents:0,needsBasedComponents:[],increase:null}}
     }]
   ] as const;
   for(const [name,fixture] of cases){

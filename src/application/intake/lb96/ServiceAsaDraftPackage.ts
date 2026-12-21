@@ -185,6 +185,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const more=modification.increase?`Mayores necesidades limitadas a «${target!.label}» (DA 33.ª LCSP). Causa: ${modification.increase.cause}`:"No se prevé modificación al alza por mayores necesidades.";
   const moreLimit=modification.increase?`Hasta ${modification.increase.extraUnits} unidades adicionales al precio unitario adjudicado, sin cambiarlo; máximo estimado sin IVA: ${cash(increaseCents)}. No afecta al tanto alzado ni garantiza consumo.`:"No procede.";
   const moreProcess=modification.increase?`Se tramitará antes de agotar el presupuesto máximo aplicable a esa prestación. ${modification.increase.procedure}`:"No procede.";
+  const needsScope=modification.needsBasedComponents;
+  const needsStatement=needsScope===undefined?"Pendiente de confirmar.":
+    needsScope.length?`Sí. Prestaciones incluidas: ${needsScope.map(label=>`«${label}»`).join(", ")}. No se aplica al resto de prestaciones.`:"No.";
   const subDecision=`Subrogación: ${subrogation.required?"Sí":"No"}. ${subrogation.reason}`;
   const tasks=technical.tasks.map((t,i)=>({heading:`3.${i+1}. ${t.scope}`,rows:[
     ["Frecuencia o activación",t.frequency],["Plazo",t.deadline],["Verificación",t.proof],
@@ -194,7 +197,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
     ["Condición especial",special],["Modificación",more],["Modificación",moreProcess],
-    ["Subrogación",subDecision],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
+    ["Subrogación",subDecision],["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
   ] as const;
@@ -208,6 +211,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const totals=[`Base sin IVA: ${cash(base)}. IVA: ${cash(vat)}. Presupuesto base de licitación (IVA incluido): ${cash(gross)}.`,`Valor estimado: ${cash(ve)} sin IVA. ${veMethod}`];
   const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación.",
     ...(!locality?["Pendiente: confirmar la localidad principal de ejecución."]:[]),
+    ...(needsScope===undefined?["Pendiente: confirmar el alcance de la DA 33.ª en el apartado 1.C del Anexo I."]:[]),
+    ...(subrogation.required&&!subrogation.informationPenalty?["Pendiente: concretar la penalidad por incumplimiento del deber de información de subrogación (Anexo I, apartado 10)."]:[]),
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
     ...components.map(row=>row.mode==="FIXED"?
@@ -229,6 +234,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:642,apply:()=>p("Limitación de adjudicación de lotes: no procede.","P126")},
     {index:650,apply:original=>scoped(original,"Sí/No","No procede.",650)},
     ...[631,632,633,634,635,637,639,640,641,643,644,645,646,647,648,649,651].map(index=>({index,apply:()=>""})),
+    {index:669,apply:original=>scoped(original,"Sí/No",escape(needsStatement),669)},
     placeholder(678,eur(base)),placeholder(679,eur(vat)),placeholder(680,eur(gross)),
     {index:683,apply:()=>costs.map(x=>p(x,"P121")).join("")},
     {index:684,apply:()=>""},
@@ -247,7 +253,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...[806,807].map((index,j)=>({index,apply:()=>award.quality[j]?p(`${award.quality[j]!.name}: ${award.quality[j]!.proof}`):""})),
     placeholder(809,award.abnormal),
     placeholder(825,special),
-    placeholder(909,subrogation.required?"Pendiente de concretar.":"No procede en este expediente."),
+    placeholder(909,subrogation.required?(subrogation.informationPenalty||"Pendiente de concretar."):"No procede en este expediente."),
     placeholder(918,paymentType||"Pendiente de confirmar."),
     {index:919,apply:original=>placeholder(919,paymentType==="Pago único"?"No procede. Condición de abono:":"Véanse las condiciones de abono por prestación:").apply(original)+payments.map(line=>p(line)).join("")},
     {index:980,apply:original=>scoped(scoped(original,">_</text:span>","></text:span>",980),">______</text:span>",`>${modification.reductionPercent}</text:span>`,980)},
@@ -298,7 +304,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
         ...(object===title?[]:[object]),`CPV: ${cpv}.`,...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`
       ]],["División en lotes",[lots]],
       ["Presupuesto, precio y valor estimado",[...totals,...costs,...economics,...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`)]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
-      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",modification.increase?[more,moreLimit,moreProcess]:[more]],["Decisiones pendientes",pending],
+      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
       ["Objeto técnico",[requirements]],["Lugar y plazo de ejecución",[

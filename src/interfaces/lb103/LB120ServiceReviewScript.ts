@@ -22,10 +22,10 @@ var groups=[
  ["technical","Inventario, tareas y plazos",[
  ["technical.inventory","Inventario o alcance de partida","textarea"]]],
  ["changes","Modificación",[
- ["modification.reductionPercent","Límite de reducción presupuestaria (%)","integer"],["modification.extensionCents","Valor de las prórrogas (€; 0 si no hay)","money"],["increase","¿Se prevé modificación al alza por necesidades?","select",["No","Sí"]],
+ ["modification.reductionPercent","Límite de reducción presupuestaria (%)","integer"],["modification.extensionCents","Valor de las prórrogas (€; 0 si no hay)","money"],["needsBased","¿Hay prestaciones por necesidades (DA 33.ª)?","select",["No","Sí"]],["modification.needsBasedComponents","Prestaciones afectadas por la DA 33.ª (nombre exacto, una por línea)","textarea"],["increase","¿Se prevé modificación al alza por necesidades?","select",["No","Sí"]],
  ["modification.increase.component","Nombre exacto de la prestación unitaria afectada","text"],["modification.increase.extraUnits","Máximo de unidades adicionales","integer"],["modification.increase.cause","Causa objetiva de mayores necesidades","textarea"],["modification.increase.procedure","Cómo se tramita","textarea"]]],
  ["staff","Subrogación",[
- ["subrogation.required","¿Existe obligación de subrogación?","select",["No","Sí"]],["subrogation.reason","Motivación o norma/convenio aplicable","textarea"],["subrogation.source","Referencia a los datos aportados por el empleador","text"]]]
+ ["subrogation.required","¿Existe obligación de subrogación?","select",["No","Sí"]],["subrogation.reason","Motivación o norma/convenio aplicable","textarea"],["subrogation.source","Referencia a los datos aportados por el empleador","text"],["subrogation.informationPenalty","Penalidad por incumplir el deber de informar sobre la subrogación (pendiente si no se ha concretado)","textarea"]]]
 ];
 var tables={
  components:{title:"Prestaciones y abono",min:1,max:12,fields:[["label","Denominación","text"],["mode","Sistema de precio","select",["FIXED","UNIT"],["Tanto alzado","Precio unitario"]],["amountCents","Importe sin IVA si es a tanto alzado (€)","money"],["quantity","Unidades estimadas si es unitario","integer"],["unit","Unidad (por ejemplo, hora)","text"],["rateCents","Precio máximo por unidad (€)","money"],["paymentCondition","Condición de pago","textarea"]]},
@@ -96,17 +96,21 @@ function collect(){
  var optional=["service.documentTitle","technical.executionLocality","service.paymentType"];
  var x=fields(form,common,optional); optional.forEach(function(k){x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
  var rows=rowValues("components"), annualities=rowValues("annualities"), quality=rowValues("quality"), tasks=rowValues("tasks");
- var review={}, choices=fields(form,[groups[3][2][2],groups[4][2][0]]);
+ var review={}, choices=fields(form,[groups[3][2].find(function(f){return f[0]==="increase";}),groups[4][2][0]]);
  groups.forEach(function(g){g[2].forEach(function(f){
-   var k=f[0];if(k==="increase"||k==="subrogation.required")return;
+   var k=f[0];if(k==="increase"||k==="needsBased"||k==="modification.needsBasedComponents"||k==="subrogation.required"||k==="subrogation.informationPenalty")return;
    if(k.indexOf("modification.increase.")===0&&choices.increase!=="Sí")return;
    if(k==="subrogation.source"&&choices["subrogation.required"]!=="Sí")return;
    if(k==="award.singleJustification"&&quality.length)return;
    if(k==="award.guidedPriceMethod"&&!state.guidedPrice)return;
    set(review,k,input(form.querySelector('[data-field="'+k+'"]')));
  });});
+ var needs=input(form.querySelector('[data-field="needsBased"]'),true);
+ if(needs==="No")review.modification.needsBasedComponents=[];
+ if(needs==="Sí")review.modification.needsBasedComponents=input(form.querySelector('[data-field="modification.needsBasedComponents"]')).split(/\n+/).map(function(x){return x.trim();}).filter(Boolean);
  if(choices.increase!=="Sí")review.modification.increase=null;
  review.subrogation.required=choices["subrogation.required"]==="Sí";
+ var penalty=review.subrogation.required&&input(form.querySelector('[data-field="subrogation.informationPenalty"]'),true);if(penalty)review.subrogation.informationPenalty=penalty;
  review.subrogation.staff=review.subrogation.required?rowValues("staff"):[];
  review.award.quality=quality;review.budget.annualities=annualities;review.technical.tasks=tasks;
  x["service.priceComponents"]=rows;x["service.asaReviewDecisions"]=review;
@@ -125,6 +129,7 @@ function status(message,kind){
   [/anualidades/i,'#serv-d20-table-annualities','Revisar anualidades'],
   [/costes directos/i,'[data-field="budget.directCents"]','Revisar desglose de costes'],
   [/100 puntos|anormal/i,'[data-field="award.pricePoints"]','Revisar criterios'],
+  [/DA 33/i,'[data-field="needsBased"]','Revisar contratación por necesidades'],
   [/valor estimado|modificación|prestación estimada/i,'[data-field="increase"]','Revisar modificación'],
   [/subrogación|Anexo XIV/i,'[data-field="subrogation.required"]','Revisar subrogación'],
   [/inventario|sede|lugar de ejecución/i,'[data-field="technical.executionLocations"]','Revisar sedes y alcance']
@@ -152,6 +157,8 @@ function syncFields(){
  if(!change||!sub)return;
  form.querySelectorAll('[data-field^="modification.increase."]').forEach(function(e){e.parentNode.hidden=change.value!=="Sí";});
  form.querySelector('[data-field="subrogation.source"]').parentNode.hidden=sub.value!=="Sí";
+ form.querySelector('[data-field="subrogation.informationPenalty"]').parentNode.hidden=sub.value!=="Sí";
+ form.querySelector('[data-field="modification.needsBasedComponents"]').parentNode.hidden=form.querySelector('[data-field="needsBased"]').value!=="Sí";
  document.getElementById("serv-d20-table-staff").hidden=sub.value!=="Sí";
  form.querySelector('[data-field="award.singleJustification"]').parentNode.hidden=!!form.querySelector('[data-row="quality"]');
  form.querySelectorAll('[data-row="components"]').forEach(function(row){
@@ -174,7 +181,7 @@ function editView(){
  table(form,"components",values["service.priceComponents"]);
  groups.forEach(function(g){
   var area=element("fieldset");area.append(element("legend",g[1]));
-  g[2].forEach(function(f){var value=f[0]==="increase"?(get(data,"modification")?!!get(data,"modification.increase"):undefined):get(data,f[0]);field(area,f,value);});
+  g[2].forEach(function(f){var scope=get(data,"modification.needsBasedComponents");var value=f[0]==="needsBased"?(Array.isArray(scope)?scope.length>0:undefined):f[0]==="increase"?(get(data,"modification")?!!get(data,"modification.increase"):undefined):get(data,f[0]);field(area,f,value);});
   if(g[0]==="cost")table(area,"annualities",get(data,"budget.annualities"));
   if(g[0]==="award"){
    var method=area.querySelector('[data-field="award.guidedPriceMethod"]');method.readOnly=true;

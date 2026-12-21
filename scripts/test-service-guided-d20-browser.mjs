@@ -44,6 +44,9 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
 
  await click("newAdaptiveCase");await wait("lb107Description");
  await fill("lb107Description","Servicio de mantenimiento preventivo y correctivo de los equipos de climatización y aire acondicionado del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales y registro de incidencias. "+(mixed?"Preventivo a tanto alzado y 100 horas programadas de correctivo a precio unitario.":"Abono a tanto alzado del servicio integral programado.")+" Duración inicial de doce meses. La unidad promotora no dispone de técnicos ni equipos propios para las revisiones.");
+ await p.evaluate(()=>document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"late-init-retry"}})));
+ await p.waitForTimeout(100);
+ assert.match(await val("lb107Description"),/Centro Cívico Arrayán/);
  await click("lb107Analyze");await wait("lb107Object");
  console.log("107 propuestas",await val("lb107Type"),await val("lb107Lots"),await p.locator(".lb107CpvChoice").evaluateAll(a=>a.map(x=>x.dataset.code)));
  assert.equal(await val("lb107Type"),"SERVICE");
@@ -143,7 +146,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
    "administrative.contractingAuthority":"Órgano de contratación simulado del Centro Arrayán",
    "budget.labour":"Hipótesis del ensayo: 8.400 € de personal técnico y 2.544 € de otros costes directos. No son salarios ni precios acreditados.",
    "technical.inventory":"Inventario inicial simulado: dos bombas de calor y seis unidades interiores del Centro Cívico Arrayán.",
-   "modification.reductionPercent":"10",increase:"No","subrogation.required":"No",
+   "modification.reductionPercent":"10",needsBased:"No",increase:"No","subrogation.required":"No",
    "subrogation.reason":"Hipótesis del ensayo: no consta obligación por norma, convenio o acuerdo aplicable.",
   }))await set(form,k,v);
   const row=(k,i=0)=>form.locator('[data-row="'+k+'"]').nth(i);

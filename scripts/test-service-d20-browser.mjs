@@ -75,7 +75,7 @@ try{
     "award.pricePoints":"90","award.abnormal":"Presunción si el importe queda un 25 % por debajo del máximo y se ofrece el plazo mejorado. Parámetro exclusivo del ensayo.",
     "condition.text":"Entregar los residuos de cada intervención a canal autorizado.","condition.verification":"Comprobar el parte y justificante cuando proceda.",
     "technical.inventory":"Tres bombas de calor y cuatro cuadros eléctricos en el Centro técnico Olivo.",
-    "modification.reductionPercent":"10","modification.extensionCents":"0",increase:"Sí","modification.increase.component":"Correctivo",
+    "modification.reductionPercent":"10","modification.extensionCents":"0",needsBased:"Sí","modification.needsBasedComponents":"Correctivo",increase:"Sí","modification.increase.component":"Correctivo",
     "modification.increase.extraUnits":"7","modification.increase.cause":"Más avisos acreditados de los previstos por los registros de incidencias.",
     "modification.increase.procedure":"Informe, crédito, audiencia y aprobación antes de ordenar horas adicionales.",
     "subrogation.required":"No","subrogation.reason":"Hipótesis de ensayo sin norma o convenio que imponga la obligación."
@@ -93,6 +93,13 @@ try{
   await page.locator("#serv-d20-correct").click();
   assert.equal(await page.locator('[data-row="annualities"] [data-field="year"]').evaluate(el=>el===document.activeElement),true);
   await fill(row("annualities"),"grossCents","15246");
+  await fill(form,"needsBased","No");
+  await save();await check();await status("confirme en la DA 33");
+  assert.equal(await page.locator("#serv-d20-download").count(),0);
+  await page.locator("#serv-d20-correct").click();
+  assert.equal(await form.locator('[data-field="needsBased"]').evaluate(el=>el===document.activeElement),true);
+  await fill(form,"needsBased","Sí");
+  await fill(form,"modification.needsBasedComponents","Correctivo");
   await save();await check();await status("Vista previa preparada");
   const firstHash=(await page.locator("#serv-d20-result p").first().textContent()).split(": ").at(-1);
   assert.equal(await page.locator("#serv-d20-confirm").isDisabled(),true);
@@ -128,7 +135,7 @@ try{
     const e=files.find(x=>x.name===d.name);assert.equal(sha(e.bytes),d.sha256);
     const xml=Buffer.from(readOdtZip(e.bytes).find(x=>x.name==="content.xml").bytes).toString();
     assert.match(xml,/Centro técnico Olivo/);assert.match(xml,/BORRADOR DE REVISIÓN · NO PUBLICABLE/);
-    if(d.kind==="PCAP"){assert.match(xml,/85 puntos/);assert.match(xml,/7 unidades adicionales/);}
+    if(d.kind==="PCAP"){assert.match(xml,/85 puntos/);assert.match(xml,/7 unidades adicionales/);assert.match(xml,/Prestaciones incluidas: «Correctivo»/);}
   }
   const ordinary=await page.request.post(origin+"/api/adaptive/cases/"+id+"/lb120-consent",{data:{}});
   assert.equal(ordinary.status(),409);
