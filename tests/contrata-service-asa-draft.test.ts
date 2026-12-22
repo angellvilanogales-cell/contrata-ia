@@ -367,7 +367,7 @@ it.skipIf(!asset)("rellena datos del órgano y conserva formularios del licitado
     "service.guidedEnsCategory":"MEDIUM","security.ensRegime":"ENS aplicable: categoría MEDIA, acreditación declarada para la simulación."}),base);
   expect(inspect(yes.bytes).pcap).toContain("por cuenta de la persona responsable del tratamiento: Sí");
   expect(inspect(yes.bytes).pcap).toContain("categoría MEDIA, acreditación declarada");
-  expect(yes.manifest.pending.join(" ")).toContain("15.A–E");
+  expect(yes.manifest.pending.join(" ")).toContain("15.A · Objeto, naturaleza y finalidad");
   const unknown=generateServiceAsaDraft(record(CLEAN),base);
   expect(unknown.manifest.pending.join(" ")).toContain("confirme el escenario de protección de datos");
   expect(inspect(unknown.bytes).pcap).not.toContain("A01004456");
@@ -543,4 +543,56 @@ it.skipIf(!asset)("desarrolla la redacción sin completar hechos desconocidos ni
   expect(absent.ppt).toContain("Pendiente de desarrollar");
   const invalid=record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,technical:{...HVAC_REVIEW.technical,tasks:[{...task,method:"__"}]}}});
   expect(()=>generateServiceAsaDraft(invalid,base)).toThrow(/desarrollo y método/);
+});
+
+it.skipIf(!asset)("reutiliza las preguntas del Anexo I, invalida decisiones obsoletas, y completa casos ordinarios sin simular aprobación",async()=>{
+  const {serviceAnnexState,buildServiceAnnexEvidence}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
+  const source=readFileSync(asset!);
+  const rec=record({...HVAC,"execution.assignmentRegime":"Se admite la cesión contractual de forma inequívoca, condicionada al artículo 214 LCSP.",
+     "execution.assignmentRequirements":"Autorización previa y expresa y demás requisitos del artículo 214.",
+     "service.guidedDataScenario":"NO_ACCESS","service.guidedEnsCategory":"NOT_APPLICABLE"});
+  const choices:Record<string,{choice:string;detail?:string}>={
+    nuts:{choice:"ES618"},sectoralRegime:{choice:"YES",detail:"Ensayo RITE (Real Decreto 1027/2007) para las instalaciones térmicas inventariadas."},
+    performancePrice:{choice:"NO"},partialDeadlines:{choice:"YES",detail:"3 | Informe verificable de comprobación trimestral"},
+    bindingClarifications:{choice:"YES"},nonAwardCompensation:{choice:"LEGAL"},withdrawalCompensation:{choice:"LEGAL"},representationReview:{choice:"GENERAL"},article129:{choice:"NO"},
+    subInfringement:{choice:"NO"},subDirectPay:{choice:"NO"},subPaymentCheck:{choice:"NO"},protectedExecution:{choice:"NO"},delayPenalties:{choice:"NO"},defectPenalties:{choice:"NO"},partialPenalties:{choice:"NO"},socialPenalties:{choice:"NO"},advancePayments:{choice:"NO"},workPlan:{choice:"NO"},confidentialInformation:{choice:"NO"},confidentialTerm:{choice:"STATUTORY"},insurance:{choice:"NO"},ipRights:{choice:"NOT_APPLICABLE"},suspensionDamages:{choice:"NO"},subSecurity:{choice:"NO"}
+  };
+  const initial=serviceAnnexState(rec.fields);
+  expect(initial.questions.length).toBeGreaterThan(20);
+  expect(initial.questions.some(q=>q.processorOnly||q.extensionOnly||q.ensOnly||q.key==="assignmentGround")).toBe(false);
+  expect(initial.pending).toHaveLength(initial.questions.length);
+  for(const block of new Set(initial.questions.map(q=>q.block))){
+    const rows=Object.fromEntries(initial.questions.filter(q=>q.block===block).map(q=>[q.key,choices[q.key]]));
+    const evidence=buildServiceAnnexEvidence(rec.fields,block,rows,"revisor-ensayo");
+    rec.fields[evidence.key]=evidence;
+  }
+  expect(serviceAnnexState(rec.fields).pending).toHaveLength(0);
+  const result=generateServiceAsaDraft(rec,source),{pcap}=inspect(result.bytes);
+  expect(pcap).toContain("ES618 · Sevilla");
+  expect(pcap).toContain("Mes 3 desde el inicio contractual: Informe verificable de comprobación trimestral");
+  expect(pcap).toContain("No se fija una cantidad en el pliego");
+  expect(pcap).toContain("5 años desde el conocimiento");
+  expect(pcap).toContain("No se programa un control específico");
+  expect(result.manifest.pending.join(" ")).not.toContain("complete la decisión en su paso de origen");
+  expect(result.manifest.productionReady).toBe(false);
+  const revised=record({...HVAC,object:"Mantenimiento de una sede diferente"});
+  const revisedFields={...rec.fields,object:revised.fields.object!};
+  expect(serviceAnnexState(revisedFields).pending.length).toBe(initial.pending.length);
+  expect(()=>buildServiceAnnexEvidence(rec.fields,"lb109",{nuts:{choice:"ES618"}},"revisor")).toThrow(/ajenas/);
+});
+
+it.skipIf(!asset)("materializa ambas ramas de revisión afirmativa desde la decisión validada y nunca desde un texto aislado",async()=>{
+  const {evaluatePriceRevisionDecision}=await import("../src/application/intake/lb116/PriceRevisionDecisionEngine");
+  for(const long of [false,true]){
+    const facts={contractType:"SERVICE" as const,provisionalPrice:false,manufacturingArmamentOrPublicEquipmentSupply:false,energySupply:false,investmentRecoveryPeriodYears:long?5:3,rawMaterialsIntermediateGoodsAndEnergySharePercent:long?15:30,selectedRegime:"PERIODIC_PREDETERMINED" as const,justification:"Estudio de costes ficticio con participación acreditada solo para la prueba técnica.",formula:"Kt = 0,85 + 0,15 · Et/E0",officialIndices:[{component:"Energía",weightPercent:15,officialIndex:"Índice hipotético E del ensayo; no acredita fuente oficial real"}]};
+    const r=evaluatePriceRevisionDecision(facts);
+    const rec=record({...CLEAN,"service.priceRevisionFacts":facts,"economic.priceRevisionPhysicalProfileSupported":false,"economic.priceRevisionRegime":r.priceRevisionRegime,"economic.priceRevisionFormula":r.formula,"economic.priceRevisionJustification":r.justification,"economic.priceRevisionCostStructure":r.costStructure,"economic.priceRevisionIndices":r.indices,"economic.priceRevisionAccrualLimits":r.accrualLimits});
+    const result=generateServiceAsaDraft(rec,readFileSync(asset!));
+    const {pcap,memory}=inspect(result.bytes);
+    expect(pcap).toContain(long?"igual o superior a cinco años: Sí.":"inferior a cinco años: Sí.");
+    expect(pcap).toContain(facts.formula);expect(memory).toContain(facts.formula);
+    expect(result.manifest.pending.join(" ")).toContain("verificar jurídicamente la procedencia");
+    const incompatible=generateServiceAsaDraft(record({...CLEAN,"economic.priceRevisionPhysicalProfileSupported":false,"economic.priceRevisionRegime":r.priceRevisionRegime}),readFileSync(asset!));
+    expect(inspect(incompatible.bytes).pcap).toContain("Revisión de precios: pendiente de confirmar");
+  }
 });

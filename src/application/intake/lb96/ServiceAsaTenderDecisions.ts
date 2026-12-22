@@ -64,9 +64,9 @@ export function parseServiceConsequences(value:unknown):Consequence[]{
   if(!Array.isArray(value)||!value.length||value.length>20)throw new Error("Revise las condiciones especiales de ejecución.");
   return value.map(row=>{
     const x=item(row,"una condición especial");
-    return {obligation:phrase(x.obligation,"la obligación especial"),verification:phrase(x.verification,"su forma de comprobación"),
-      kind:listed(x.kind,["PENALTY","ESSENTIAL_OBLIGATION","SERIOUS_INFRINGEMENT"] as const,"la consecuencia"),
-      detail:phrase(x.detail,"la consecuencia concreta")};
+    const kind=listed(x.kind,["PENALTY","ESSENTIAL_OBLIGATION","SERIOUS_INFRINGEMENT"] as const,"la consecuencia"),detail=phrase(x.detail,"la consecuencia concreta");
+    if(kind!=="PENALTY"&&/\bpenalidad\b[^.]{0,100}\d+(?:[.,]\d+)?\s*%/iu.test(detail))throw Error("La consecuencia descrita contiene una penalidad porcentual. Seleccione Penalidad o corrija la calificación en Condiciones especiales.");
+    return {obligation:phrase(x.obligation,"la obligación especial"),verification:phrase(x.verification,"su forma de comprobación"),kind,detail};
   });
 }
 export function isGenericPenalty(detail:string) {

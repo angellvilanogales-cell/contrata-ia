@@ -364,6 +364,7 @@ function bootstrap(){
    if(loaded&&state.revision===revision){preview=p;prepResults(p);status("Vista previa preparada. Descargue y revise los documentos.","ok");}
   }catch(e){status(e.message,"warning");}finally{prepare.disabled=false;}
  };
+ document.addEventListener("contrata-ia:service-annex-saved",function(){if(id&&now()===id&&!root.hidden){loaded=false;preview=null;downloaded=false;result.replaceChildren();status("Se ha actualizado el Anexo I. Vuelva a abrir D20 para recuperar las decisiones y preparar una nueva vista previa.","warning");}});
  document.addEventListener("contrata-ia:adaptive-saved",function(){if(id&&now()!==id){++opening;id="";root.hidden=true;state=null;loaded=false;preview=null;form.replaceChildren();result.replaceChildren();}});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bootstrap);else bootstrap();

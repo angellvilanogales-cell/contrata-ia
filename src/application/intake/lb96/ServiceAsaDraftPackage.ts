@@ -1,3 +1,4 @@
+import { renderServiceAnnexI } from "./ServiceAsaAnnexI";
 import { loadProjectCpvCatalog } from "../lb107/InitialProposalEngine";
 import { hasGuidedNoPlannedModification, readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { serviceDa48Accreditation, serviceDa48Declaration, serviceTenderNoticeDraft } from "./ServiceAsaTenderPublicationDraft";
@@ -208,6 +209,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   }
   const sourcePcap=readServiceGuidedPcap(record.fields), sub=sourcePcap.subcontracting;
   const completion=readServicePcapCompletion(record.fields);
+  const annex=renderServiceAnnexI(record.fields);
   const processingText=sourcePcap.mode==="ORDINARIA"?"Ordinaria.":
     sourcePcap.mode==="URGENTE"?`Urgente. Fecha de la resolución: ${sourcePcap.urgencyDate||"pendiente de consignar en el paso de Procedimiento"}.`:
     "Pendiente de confirmar en Procedimiento.";
@@ -239,6 +241,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...[completion.priceRevisionText,completion.warrantyText,completion.invoicing,completion.data,completion.agreement,completion.ensText].map(description=>["Otras cláusulas confirmadas",description] as const),["Habilitación",sourcePcap.authorization?.text??""],
     ...Object.values(sub.rules).map(rule=>["Subcontratación",rule] as const),["Penalidad de información laboral",subrogation.informationPenalty],["Régimen de abono",guidedPayment?.statement??""],["Presupuesto",budget.pricingEvidence],["Presupuesto",budget.labour],
     ["Valoración de ofertas",award.abnormal],["Fórmula de precio",guidedPrice?.method??""],...award.quality.flatMap(q=>[["Valoración de ofertas",qual(q)],["Acreditación de criterios",q.proof]] as const),
+    ...annex.answered.map(description=>["Decisiones particulares del Anexo I",description] as const),
     ...components.flatMap(row=>[["Denominación de la prestación",row.label],["Unidad de precio",row.unit??""],["Condiciones de abono",row.paymentCondition]]),
   ] as const;
   const retired=record.fields["technical.executionLocations"]?.executionLocationHistory?.retired??[];
@@ -269,8 +272,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...completion.issues.map(x=>"Pendiente: "+x.detail),
     ...tender.issues.map(x=>"Pendiente: "+x.detail),
     ...technical.tasks.flatMap((t,i)=>{const missing=[!t.method?"desarrollo de actuaciones":null,!t.means?"medios específicos (o motivar que no procede)":null,!t.acceptance?"criterio de conformidad":null].filter(Boolean);return missing.length?[`Pendiente en PPT, tarea ${i+1}: ${missing.join("; ")}.`]:[];}),
-    "Pendiente en el Anexo I: régimen sectorial (§1); variación por objetivos (§2.C); hitos y preaviso si aplican (§3); aclaraciones y compensación (§4–5).",
-    "Pendiente en el Anexo I: otras penalidades (§10); decisiones adicionales de subcontratación (§9); abonos a cuenta, programa, seguro, cesión, propiedad intelectual y suspensión (§11–13).",
+    ...annex.pending,
 
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
@@ -323,11 +325,14 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       reserved48?[{index:785,through:790,apply:()=>p("Las entidades deben cumplir conjuntamente los requisitos de la DA 48.ª.2 LCSP:","P126")+DA48_ORGANISATIONS.map(line=>p(line,"P126")).join("")+p("Declaración inicial en el Anexo II. Medios de acreditación cuando proceda el requerimiento, sin excluir pruebas equivalentes admisibles:","P126")+serviceDa48Accreditation.map(line=>p(line,"P126")).join("")}]:[]),
     {index:819,through:820,apply:()=>p(!tender.tie?"Pendiente: confirme en Criterios si procede añadir un criterio específico o aplicar el orden supletorio.":
       tender.tie.mode==="STATUTORY_ART147_2"?"Si persiste el empate tras las preferencias anteriores, se aplicará el orden supletorio del artículo 147.2 LCSP.":tender.tie.text,"P126")},
+    ...(completion.ens==="NOT_APPLICABLE"?[{index:828,apply:()=>p("Punto de contacto de seguridad para sistemas de información: no procede la exigencia específica del ENS en el escenario validado.","P126")}]:[]),
+    ...(completion.scenario==="NO_ACCESS"||completion.scenario==="INCIDENTAL_ACCESS"?[{index:831,through:837,apply:()=>p("Condiciones específicas por tratamiento de datos por cuenta de la Administración: no proceden en este escenario. Se mantiene la confidencialidad y el cumplimiento de la normativa aplicable.","P126")}]:[]),
+    {index:838,apply:()=>p(consequences?"Otras condiciones especiales: no se establecen otras distintas de las expresamente enumeradas y validadas en este apartado.":"Otras condiciones especiales: pendiente de confirmar en Condiciones especiales.","P126")},
     ...(consequences?[
-      {index:843,through:844,apply:()=>essential.map(x=>p(x,"P126")).join("")},
+      {index:843,through:844,apply:()=>essential.length?essential.map(x=>p(x,"P126")).join(""):p("No se establecen otras condiciones especiales de ejecución de carácter esencial.","P126")},
       {index:847,through:848,apply:()=>serious.length?serious.map(x=>p(x,"P126")).join(""):p("No se establecen otras condiciones tipificadas como infracción grave.","P126")},
       {index:850,apply:(original:string)=>scoped(original,"Sí/No",penalties.length?"Sí":"No",850)},
-      {index:851,apply:()=>penalties.map(x=>p(x,"P126")).join("")},
+      {index:851,apply:()=>penalties.length?penalties.map(x=>p(x,"P126")).join(""):p("No se fijan penalidades específicas adicionales en este apartado.","P126")},
     ]:[]),
     ...(completion.scenario==="NO_ACCESS"||completion.scenario==="INCIDENTAL_ACCESS"?[{index:842,apply:()=>""}]:[]),
     {index:774,apply:original=>scoped(original,'S<text:span text:style-name="T1562">í</text:span>/No',sourcePcap.authorization?(sourcePcap.authorization.required?"Sí":"No"):"Pendiente de confirmar en Aptitud.",774)},
@@ -338,7 +343,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:858,apply:original=>scoped(original,"Sí/No",sub.disclosure===undefined?"Pendiente de confirmar en Subcontratación.":sub.disclosure?"Sí":"No",858)},
     {index:860,apply:()=>sub.rules.disclosure?p(sub.rules.disclosure,"P126"):""},
     ...(sub.rules.communication?[after(866,sub.rules.communication)]:[]),
-    ...(sub.rules.payments?[{index:877,apply:()=>p("Comprobación de pagos a subcontratistas y suministradoras: "+sub.rules.payments,"P126")}]:[]),
+
 
     {index:769,apply:original=>scoped(original,"Sí/No",subrogation.required?"Sí":"No",769)+p(subDecision)},
     {index:770,apply:original=>subrogation.required?original:""},
@@ -360,22 +365,31 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:986,apply:()=>p(moreProcess,"P180")},
     ...[988,990,991,992].map(index=>({index,apply:()=>""})),
     ...[1087,1163,1190,1246,1275,1303,1326,1354,1379,1401,1426].flatMap(index=>[placeholder(index,caseId),placeholder(index+1,title)]),
-    ...(!extensions?[{index:728,apply:()=>p("Plazo de preaviso de la prórroga: no procede.","P126")}]:[]),
+
     {index:921,apply:()=>p("Plazo y régimen de conformidad: "+(completion.acceptance||"Pendiente de confirmar en Ejecución."),"P126")},
     {index:923,apply:()=>p("Factura electrónica: "+(completion.invoicing||"Pendiente de confirmar en Ejecución."),"P126")},
     ...[931,932,934,935,937,938].map((index,j)=>({index,apply:()=>p((j%2?completion.dir3[Math.floor(j/2)]?.code:completion.dir3[Math.floor(j/2)]?.name)||"Pendiente","P126")})),
     {index:949,apply:()=>p("Plazo de garantía: "+(completion.warrantyMonths===undefined?"Pendiente de confirmar en Garantías.":completion.warrantyMonths===0?"No se establece plazo. "+completion.warrantyText:`${completion.warrantyMonths} ${completion.warrantyMonths===1?"mes":"meses"}. ${completion.warrantyText}`),"P126")},
     ...(completion.noRevision?[
       {index:710,through:715,apply:()=>p(completion.priceRevisionText,"P126")},
-    ]:[]),
+    ]:completion.affirmativeRevision?[
+      {index:710,through:715,apply:()=>{
+        const r=completion.affirmativeRevision!;
+        return [
+          "Revisión de precios en contratos con recuperación de inversión igual o superior a cinco años: "+(r.long?"Sí.":"No procede."),
+          "Revisión de precios en contratos con recuperación inferior a cinco años: "+(!r.long?"Sí.":"No procede."),
+          "Justificación validada: "+r.justification,"Pesos de componentes: "+r.weights,"Índices oficiales declarados: "+r.indices,
+          "Fórmula de revisión: "+r.formula,r.limits,
+          "La fecha de referencia se determina conforme al artículo 103.4 LCSP. Pendiente de comprobación jurídica y económica antes de aprobar el expediente."
+        ].map(x=>p(x,"P126")).join("");
+      }},
+    ]:[{index:710,through:715,apply:()=>p("Revisión de precios: pendiente de confirmar en su paso de origen.","P126")}]),
     ...(completion.ens?[
-      {index:777,through:783,apply:()=>p((completion.ens==="NOT_APPLICABLE"?"Conformidad ENS: no procede. ":"Categoría ENS validada: "+({BASIC:"Básica",MEDIUM:"Media",HIGH:"Alta"} as const)[completion.ens! as "BASIC"|"MEDIUM"|"HIGH"]+". ")+completion.ensText,"P126")},
+      {index:777,through:783,apply:()=>p((completion.ens==="NOT_APPLICABLE"?"Conformidad ENS: no procede. ":"Categoría ENS validada: "+({BASIC:"Básica",MEDIUM:"Media",HIGH:"Alta"} as const)[completion.ens! as "BASIC"|"MEDIUM"|"HIGH"]+". ")+completion.ensText,"P126")+(completion.ens==="NOT_APPLICABLE"?"":p("Otros requisitos necesarios para asegurar la conformidad ENS: "+(annex.answers.ensAdditional?.choice==="NO"?"No se establecen requisitos adicionales.":annex.answers.ensAdditional?.detail||"Pendiente de confirmar en Datos y seguridad."),"P126"))},
     ]:[]),
     {index:1000,apply:original=>scoped(original,"Sí/No",completion.scenario==="PROCESSOR"?"Sí":completion.scenario?"No":"Pendiente de confirmar en Datos y seguridad.",1000)},
     ...(completion.scenario&&completion.scenario!=="PROCESSOR"?[
       {index:1001,through:1080,apply:()=>[completion.data,completion.agreement].filter(Boolean).map(line=>p(line,"P126")).join("")},
-    ]:completion.scenario==="PROCESSOR"?[
-      after(1000,completion.data,...[completion.agreement,completion.servers,completion.transfers].filter(Boolean)),
     ]:[]),
     ...(reserved48?[{index:1155,apply:()=>serviceDa48Declaration.map(line=>p(line,"P126")).join("")}]:[]),
     ...(structuredVariants?[{index:1223,apply:()=>p(offerInstructions,"P149")+p("Rellene los campos con su oferta; las condiciones autorizadas constan en el apartado 5 del Anexo I.","P149")}]:[]),
@@ -388,6 +402,11 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     {index:1238,apply:()=>p((structuredVariants?"Los límites se aplican por separado a la oferta base, en su caso, y a cada variante autorizada. ":"Solo se admitirá una oferta por licitador. ")+offerLimits,"P149")},
     {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${sentence(subrogation.source)}`,"P226")+p("La referencia identifica la fila sin mostrar el nombre. La tabla recoge el tipo de contrato, la fecha de antigüedad (alta), el vencimiento (fin), el salario bruto anual y la base mensual de cotización.","P226"):p("No procede en este expediente de prueba.","P226")},
   ];
+  // All modifications refer to the unchanged, fingerprinted official ODT.
+  for(const c of annex.changes){
+    if(changes.some(x=>x.index<=(c.through??c.index)&&c.index<=(x.through??x.index)))throw Error("Destino del Anexo I duplicado: "+c.index);
+    changes.push({index:c.index,through:c.through,apply:original=>(c.append?original:"")+c.paragraphs.map(line=>p(line,"P126")).join("")});
+  }
   if(subrogation.required){
     const headers=[[1484,"Ref."],[1485,""],[1486,"Convenio"],[1487,"Categoría"],[1488,"Tipo"],
       [1489,"Jornada\n(h/sem.)"],[1490,"Alta"],[1491,"Fin"],[1492,"Bruto anual\n(€)"],[1493,"Base mensual\n(€)"]] as const;
@@ -438,6 +457,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
         "El desglose de costes empleado en la estimación es el siguiente (artículos 100, 101 y 102 de la LCSP):",...costs,
         "El precio se descompone en las prestaciones identificadas a continuación, respetando la modalidad de cada una:",...economics,
         ...(components.some(r=>r.mode==="UNIT")?["En las prestaciones a precio unitario, las cantidades estimadas se utilizan para determinar el presupuesto; la retribución se ajustará a la ejecución y a las condiciones de abono previstas en el PCAP."]:[]),
+        ...(completion.noRevision?[completion.priceRevisionText]:completion.affirmativeRevision?[completion.affirmativeRevision.justification,completion.affirmativeRevision.weights,completion.affirmativeRevision.indices,completion.affirmativeRevision.formula,completion.affirmativeRevision.limits]:[]),
         "El valor estimado se obtiene sin IVA, incorporando los importes de las prórrogas y modificaciones al alza que se hayan previsto; no equivale al presupuesto base con IVA.",
         "La distribución del presupuesto por ejercicio es la siguiente:",...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`),
         "Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda."
@@ -468,7 +488,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
         `Estabilidad presupuestaria: ${modification.reductionPercent} %; ${noReduction?"no se prevé modificación a la baja por esta causa.":"límite máximo confirmado de reducción."}`,
         `Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more]),
         "La previsión anterior no autoriza la ampliación unilateral de las prestaciones: las modificaciones deberán tramitarse conforme al régimen del PCAP y a los artículos 203 a 207 de la LCSP."
-      ]],["Decisiones pendientes",pending],
+      ]],["Decisiones particulares del Anexo I",annex.answered.length?annex.answered:["Las decisiones particulares todavía requieren confirmación en sus pasos de origen."]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
       ["Objeto técnico",[

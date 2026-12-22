@@ -1,3 +1,5 @@
+import { evaluatePriceRevisionDecision } from "../lb116/PriceRevisionDecisionEngine";
+import { evaluateDataProtectionSecurity } from "../lb119/DataProtectionSecurityEngine";
 import { parseServiceTenderOptions, parseServiceConsequences } from "../lb96/ServiceAsaTenderDecisions";
 import { parseServiceInvoiceDir3 } from "../lb96/ServiceAsaPcapCompletion";
 import { isServiceAsaEditorialField, parseServiceAsaEditorialField } from "../lb96/ServiceAsaEditorialFields";
@@ -58,6 +60,10 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
     parseServiceTenderOptions(mutation.value);
   } else if (mutation.fieldPath === "service.executionConsequences") {
     parseServiceConsequences(mutation.value);
+  } else if (mutation.fieldPath === "service.priceRevisionFacts") {
+    const value=mutation.value as Parameters<typeof evaluatePriceRevisionDecision>[0];if(value.contractType!=="SERVICE")throw Error("La decisión de revisión no es de servicios.");evaluatePriceRevisionDecision(value);
+  } else if (mutation.fieldPath === "service.guidedDataFacts") {
+    evaluateDataProtectionSecurity(mutation.value as Parameters<typeof evaluateDataProtectionSecurity>[0]);
   } else if (mutation.fieldPath === "service.invoiceDir3") {
     parseServiceInvoiceDir3(mutation.value);
   } else if (mutation.fieldPath === "service.priceComponents") {

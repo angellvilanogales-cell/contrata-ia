@@ -1,3 +1,4 @@
+import { evaluatePriceRevisionDecision, type PriceRevisionDecisionInput } from "../lb116/PriceRevisionDecisionEngine";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 
 type Fields=UniversalEvidenceRecord["fields"];
@@ -28,9 +29,20 @@ export function readServicePcapCompletion(fields:Fields){
   const priceRevisionSupported=read(fields,"economic.priceRevisionPhysicalProfileSupported");
   const priceRevisionText=text(fields,"economic.priceRevisionRegime");
   const noRevision=priceRevisionSupported===true&&!!priceRevisionText;
-  if(!noRevision)issue("priceRevision",priceRevisionSupported===false?
-    "Anexo I §2.C: la revisión de precios afirmativa no dispone de integración acreditada para este modelo.":
+  let affirmativeRevision:{long:boolean;formula:string;justification:string;weights:string;indices:string;limits:string}|undefined;
+  const facts=read(fields,"service.priceRevisionFacts") as PriceRevisionDecisionInput|undefined;
+  if(!noRevision&&facts?.contractType==="SERVICE"&&facts.selectedRegime==="PERIODIC_PREDETERMINED"&&typeof facts.investmentRecoveryPeriodYears==="number"){
+    try{
+      const r=evaluatePriceRevisionDecision(facts);
+      const comparable=[[r.priceRevisionRegime,"economic.priceRevisionRegime"],[r.formula,"economic.priceRevisionFormula"],[r.justification,"economic.priceRevisionJustification"],[r.costStructure,"economic.priceRevisionCostStructure"],[r.indices,"economic.priceRevisionIndices"],[r.accrualLimits,"economic.priceRevisionAccrualLimits"]] as const;
+      if(comparable.every(([value,key])=>text(fields,key)===value))affirmativeRevision={long:facts.investmentRecoveryPeriodYears>=5,formula:r.formula,justification:r.justification,weights:r.costStructure,indices:r.indices,limits:r.accrualLimits};
+    }catch{/* no inference from a contradictory/incomplete source */}
+  }
+  if(!noRevision&&!affirmativeRevision)issue("priceRevision",priceRevisionSupported===false?
+    "Anexo I §2.C: vuelva a confirmar en Revisión de precios los hechos, tramo de recuperación, fórmula y los índices correspondientes.":
     "Anexo I §2.C: confirme el régimen en Revisión de precios.");
+  if(affirmativeRevision)issue("priceRevision","Anexo I §2.C: verificar jurídicamente la procedencia de la revisión, fórmula, pesos, índices oficiales y soporte económico antes de aprobar el expediente.");
+
   const warranty=read(fields,"guarantees.warrantyPeriodMonths"), warrantyText=text(fields,"guarantees.warrantyPeriodRegime");
   const warrantyMonths=typeof warranty==="number"&&Number.isInteger(warranty)&&warranty>=0&&warrantyText?warranty:undefined;
   if(warrantyMonths===undefined)issue("guarantees","Anexo I §12: confirme el plazo de garantía y su motivación en Garantías.");
@@ -50,7 +62,7 @@ export function readServicePcapCompletion(fields:Fields){
   const ensText=text(fields,"security.ensRegime");
   if(!ens||!ensText)issue("data","Anexo I §6: confirme si aplica el ENS y, en su caso, la categoría en Datos y seguridad.");
   if(!scenario||!data)issue("data","Anexo I §15: confirme el escenario de protección de datos en Datos y seguridad.");
-  if(scenario==="PROCESSOR")issue("data","Anexo I §15.A–E: aún requiere concretar el encargo de tratamiento, sus apartados y anexos aplicables. No se considera completado por la declaración general.");
-  return {noRevision,priceRevisionText,warrantyMonths,warrantyText,acceptance,invoicing,dir3,
+
+  return {noRevision,priceRevisionText,affirmativeRevision,warrantyMonths,warrantyText,acceptance,invoicing,dir3,
     scenario:scenario&&data?scenario:undefined,data,agreement,servers,transfers,ens:ens&&ensText?ens:undefined,ensText,issues};
 }

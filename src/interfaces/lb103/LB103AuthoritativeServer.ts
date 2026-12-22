@@ -1,3 +1,5 @@
+import { buildServiceAnnexEvidence, serviceAnnexState } from "../../application/intake/lb96/ServiceAsaAnnexI";
+import { LB121_SERVICE_ANNEX_SCRIPT } from "./LB121ServiceAnnexScript";
 import { buildServiceD20Evidence, makeServiceD20Record, serviceD20DownloadReceipt, serviceD20HasDownload, serviceD20Revision, serviceD20State } from "../../application/intake/lb96/ServiceAsaD20Review";
 import { LB120_SERVICE_REVIEW_SCRIPT } from "./LB120ServiceReviewScript";
 import { persistAdaptiveCase } from "../lb6/LB6Server";
@@ -132,7 +134,7 @@ function statusFor(error: Error): number {
 function adaptiveUiWithGeneration(): string {
   const tag = '<script src="/lb103-authoritative-generation.js" defer></script><script src="/lb106-virgin-pilot.js" defer></script><script src="/lb107-initial-proposal.js" defer></script><script src="/lb108-economic-starting-point.js" defer></script><script src="/lb109-procedure-processing.js" defer></script><script src="/lb110-capacity-solvency.js" defer></script><script src="/lb111-award-criteria.js" defer></script><script src="/lb112-guarantees.js" defer></script><script src="/lb113-special-execution.js" defer></script><script src="/lb114-subcontracting-assignment.js" defer></script><script src="/lb115-planned-modification.js" defer></script><script src="/lb116-price-revision.js" defer></script><script src="/lb117-execution-receipt-payment.js" defer></script><script src="/lb118-technical-specifications.js" defer></script><script src="/lb119-data-protection-security.js" defer></script><script src="/lb120-document-conclusion.js" defer></script><script src="/lb121-guided-journey.js" defer></script>';
   const ui = namedLoginUi(ADAPTIVE_FLOW_UI);
-  const review = process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1" ? '<script src="/lb120-service-review.js" defer></script>' : "";
+  const review = process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1" ? '<script src="/lb120-service-review.js" defer></script><script src="/lb121-service-annex.js" defer></script>' : "";
   return ui.includes("</body>") ? ui.replace("</body>", `${tag}${review}</body>`) : `${ui}${tag}${review}`;
 }
 
@@ -360,6 +362,25 @@ export function createLB103AuthoritativeServer(
       if (process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1") {
         if(request.method==="GET"&&url.pathname==="/lb120-service-review.js"){
           sendText(response,200,LB120_SERVICE_REVIEW_SCRIPT,"application/javascript; charset=utf-8");return;
+        }
+        if(request.method==="GET"&&url.pathname==="/lb121-service-annex.js"){
+          sendText(response,200,LB121_SERVICE_ANNEX_SCRIPT,"application/javascript; charset=utf-8");return;
+        }
+        const annexRoute=/^\/api\/adaptive\/cases\/([^/]+)\/service-annex-i$/.exec(url.pathname);
+        if(annexRoute&&(request.method==="GET"||request.method==="POST")){
+          const actor=security.authenticate(request);security.require(actor,request.method==="POST"?"REVIEWER":"VIEWER");
+          const id=decodeURIComponent(annexRoute[1]!), current=caseStore.get(id),revision=serviceD20Revision(current);
+          if(request.method==="GET"){sendJson(response,200,{revision,...serviceAnnexState(current.universalEvidence??{})});return;}
+          try{
+            const input=await readJson(request);
+            const latest=caseStore.get(id);
+            if(input.revision!==revision||serviceD20Revision(latest)!==revision)throw Error("El expediente ha cambiado; recupere las decisiones antes de guardar.");
+            if(input.confirmData!==true)throw Error("Confirme expresamente estas decisiones del Anexo I.");
+            const evidence=buildServiceAnnexEvidence(latest.universalEvidence??{},input.block,input.answers,actor.id);
+            const saved=caseStore.saveUniversalEvidence(id,evidence);await persistAdaptiveCase(saved);
+            sendJson(response,200,{revision:serviceD20Revision(saved),...serviceAnnexState(saved.universalEvidence??{})});
+          }catch(error){sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});}
+          return;
         }
         const route=/^\/api\/adaptive\/cases\/([^/]+)\/lb120-service-review(?:\/(save|preview|download|confirm))?$/.exec(url.pathname);
         if(route&&((request.method==="GET"&&!route[2])||(request.method==="POST"&&route[2]))){

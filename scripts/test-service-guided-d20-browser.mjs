@@ -36,6 +36,26 @@ const select=(x,v)=>field(x).selectOption(v);
 const wait=(x)=>field(x).waitFor();
 const val=(x)=>field(x).inputValue();
 async function status(x){if(await field(x).count())console.log(x,await field(x).innerText());}
+const completeAnnex=process.env.CONTRATA_GUIDED_ANNEX==="1";
+const annexChoices={
+  performancePrice:"NO",bindingClarifications:"YES",nonAwardCompensation:"LEGAL",withdrawalCompensation:"LEGAL",article129:"NO",representationReview:"GENERAL",
+  subInfringement:"NO",subDirectPay:"NO",subPaymentCheck:"NO",protectedExecution:"NO",socialPenalties:"NO",
+  nuts:"ES618",partialDeadlines:"NO",delayPenalties:"NO",defectPenalties:"NO",partialPenalties:"NO",advancePayments:"NO",workPlan:"NO",confidentialInformation:"NO",confidentialTerm:"STATUTORY",insurance:"NO",ipRights:"NOT_APPLICABLE",suspensionDamages:"NO",subSecurity:"NO",sectoralRegime:"YES"
+};
+async function fillAnnex(block){
+ if(!completeAnnex)return;
+ const panel=p.locator("#service-annex-"+block);await panel.waitFor({state:"visible"});
+ const qs=panel.locator("[data-annex-key]");
+ for(const row of await qs.all()){
+   const key=await row.getAttribute("data-annex-key");const choice=annexChoices[key];
+   assert.ok(choice,"Sin hipótesis de ensayo para "+key);
+   await row.locator("select").selectOption(choice);
+   if(key==="sectoralRegime")await row.locator("textarea").fill("Ensayo: se considera el RITE (Real Decreto 1027/2007) en las instalaciones térmicas inventariadas; el alcance normativo debe comprobarse en un expediente real.");
+ }
+ await panel.locator(".annex-confirm-check").check();await panel.locator("button[id$='-save']").click();
+ await p.waitForFunction(id=>{const panel=document.getElementById("service-annex-"+id);return panel&&Array.from(panel.querySelectorAll(".annex-question-status")).every(x=>x.textContent==="Decisión validada");},block);
+ console.log("Anexo I validado en",block);
+}
 const stage=121;
 const mixed=process.env.CONTRATA_GUIDED_MIXED_PRICE==="1";
 const urgent=process.env.CONTRATA_GUIDED_URGENT==="1";
@@ -77,7 +97,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  assert.equal(await val("lb108ContractBudget"),"17424");
  assert.equal(await p.locator('.lb108Method[value="COST_STUDY"]').isChecked(),true);
  assert.equal(await p.locator("#lb108Documents").evaluate(el=>el.files.length),1);
- await click("lb108Calculate");await p.waitForTimeout(1000);await status("lb108Status");await wait("lb108Confirm");await click("lb108Confirm");await wait("lb108Review");console.log("108 validado");
+ await click("lb108Calculate");await p.waitForTimeout(1000);await status("lb108Status");await wait("lb108Confirm");await click("lb108Confirm");await wait("lb108Review");console.log("108 validado");await fillAnnex("lb108");
  }
  if(stage>=110){
  for(const key of ["Annex","Intellectual","Split"])await select("lb109"+key,"no");
@@ -102,14 +122,14 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  }
 
  if(urgent)await field("lb109UrgencyResolutionDate").waitFor();
- await click("lb109Confirm");await wait("lb109Review");console.log("109 validado");
+ await click("lb109Confirm");await wait("lb109Review");console.log("109 validado");await fillAnnex("lb109");
  }
  if(stage>=111){
  await select("lb110Auth0",mixed?"yes":"no");
  if(mixed)await fill("lb110AuthDetail0","Requisito ficticio de habilitación sectorial para el Centro Cívico Arrayán; ensayo, no exigencia real.");
  await click("lb110Analyze");await wait("lb110Confirm");
  await p.locator('.lb110ReviewText[data-element="PROFESSIONAL_AUTHORIZATION"]').fill(mixed?"Ensayo Arrayán: habilitación sectorial ficticia, texto confirmado en Aptitud.":"Ensayo Arrayán: no se exige habilitación sectorial. Texto confirmado en Aptitud.");
- await click("lb110Confirm");await wait("lb110Review");console.log("110 validado");
+ await click("lb110Confirm");await wait("lb110Review");console.log("110 validado");await fillAnnex("lb110");
  }
  if(stage>=112){
  await p.locator(".lb111Weight").first().fill("85");
@@ -131,7 +151,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await fill("lb112WarrantyWhy","Doce meses para detectar defectos de las reparaciones en condiciones estacionales de funcionamiento.");
  await click("lb112Analyze");await wait("lb112Confirm");await click("lb112Confirm");await wait("lb112Review");console.log("112 validado");
  }
- if(stage>=114&&from<=114){await p.locator(".lb113ConsequenceDetail").first().fill("Penalidad ficticia de 1 % del precio sin IVA por incumplimiento acreditado, previa audiencia.");await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado"); }
+ if(stage>=114&&from<=114){await p.locator(".lb113Consequence").first().selectOption("PENALTY");await p.locator(".lb113ConsequenceDetail").first().fill("Penalidad ficticia de 1 % del precio sin IVA por incumplimiento acreditado, previa audiencia.");await click("lb113Analyze");await wait("lb113Confirm");await click("lb113Confirm");await wait("lb113Review");console.log("113 validado");await fillAnnex("lb113"); }
  if(stage>=115&&from<=115){
    assert.equal(await val("lb114Ve"),"14400.00");
    await select("lb114Disclosure",mixed?"YES":"NO");
@@ -142,7 +162,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
    }
    await click("lb114Analyze");await wait("lb114Confirm");
    await p.locator('.lb114Text[data-index="3"]').fill("La persona contratista notificará cada subcontrato por escrito antes de iniciar la intervención. Texto confirmado en Subcontratación.");
-   await click("lb114Confirm");await wait("lb114Review");console.log("114 validado");
+   await click("lb114Confirm");await wait("lb114Review");console.log("114 validado");await fillAnnex("lb114");
  }
  if(stage>=116&&from<=116){await click("lb115Analyze");await wait("lb115Confirm");await click("lb115Confirm");await wait("lb115Review");console.log("115 validado"); }
  if(stage>=117&&from<=117){await click("lb116Analyze");await wait("lb116Confirm");await click("lb116Confirm");await wait("lb116Review");console.log("116 validado"); }
@@ -155,12 +175,12 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  if(paymentMode)await select("lb117PaymentMode",paymentMode);
  await p.locator("#lb117Advanced > summary").click();
  await fill("lb117Monitoring","Revisión de los partes trimestrales, comprobación del registro de averías y verificación de las reparaciones.");
- await click("lb117Analyze");await wait("lb117Confirm");await click("lb117Confirm");await wait("lb117Review");console.log("117 validado"); }
+ await click("lb117Analyze");await wait("lb117Confirm");await click("lb117Confirm");await wait("lb117Review");console.log("117 validado");await fillAnnex("lb117"); }
  if(stage>=119&&from<=119){
  await fill("lb118Requirements","Revisión trimestral de los filtros y del funcionamiento de dos bombas de calor y seis unidades interiores del Centro Cívico Arrayán.");
- await click("lb118Analyze");await wait("lb118Confirm");await click("lb118Confirm");await wait("lb118Review");console.log("118 validado"); }
+ await click("lb118Analyze");await wait("lb118Confirm");await click("lb118Confirm");await wait("lb118Review");console.log("118 validado");await fillAnnex("lb118"); }
  if(stage>=120&&from<=120){
- await click("lb119Analyze");await wait("lb119Confirm");await click("lb119Confirm");await wait("lb119Review");console.log("119 validado"); }
+ await click("lb119Analyze");await wait("lb119Confirm");await click("lb119Confirm");await wait("lb119Review");console.log("119 validado");await fillAnnex("lb119"); }
  if(await field("lb120Preview").count()){await click("lb120Preview");await p.waitForTimeout(500);await status("lb120Status");}else{await wait("lb120OpenServiceFromGuided");await status("lb120Status");}
  }
  await finishGuided();
@@ -238,6 +258,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
     await saveReview();await see("Datos guardados");
   }
   await click("serv-d20-preview");await see("Vista previa preparada");
+  if(completeAnnex){const result=await p.locator("#serv-d20-result").innerText();assert.doesNotMatch(result,/Pendiente en Anexo I:/);console.log("ANEXO I: todas las preguntas adicionales aplicables resueltas.");}
   const first=(await p.locator("#serv-d20-result p").first().innerText()).split(": ").at(-1);
   const download=p.waitForEvent("download");await click("serv-d20-download");
   const zipPath=join(out,mixed?"Contrata-IA_Arrayan_Horas_NO_PUBLICABLE.zip":"Contrata-IA_D20_Centro_Civico_Arrayan_NO_PUBLICABLE.zip");
@@ -256,6 +277,14 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   const pcap="PCAP_BORRADOR.odt", memory="MEMORIA_BORRADOR.odt";
   for(const name of [pcap,memory])assert.ok(odtXml(zipPath,name).includes(initialMethod));
   const rendered=odtXml(zipPath,pcap), literal=rendered.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
+  if(completeAnnex){
+    const from=literal.lastIndexOf("CARACTERÍSTICAS DEL CONTRATO"),to=literal.indexOf("DECLARACIÓN RESPONSABLE UNIFICADA",from);
+    assert.ok(from>=0&&to>from,"No se pudo localizar el Anexo I físico");
+    const annex=literal.slice(from,to);
+    assert.doesNotMatch(annex,/_{3,}|Sí\s*\/\s*No|Pendiente de confirmar/i);
+    assert.match(annex,/Otras condiciones especiales: no se establecen otras/);
+    assert.match(literal,/ES618 · Sevilla/);
+  }
   if(urgent)assert.match(literal,/Urgente\. Fecha de la resolución: pendiente de consignar en el paso de Procedimiento/);
   else assert.match(literal,/Tramitación del expediente *: Ordinaria\./);
   assert.doesNotMatch(literal,/Urgente, según Resolución de fecha:/);
