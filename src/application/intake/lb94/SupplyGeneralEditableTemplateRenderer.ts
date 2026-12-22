@@ -56,6 +56,18 @@ function tableXml(value: SupplyGeneralTableValue, slotId: string, content: strin
   return `<table:table table:name="${xmlEscape(value.name)}"${styled ? ` table:style-name="${value.name}"` : ""}>${columns}<table:table-header-rows>${row(value.headers, true)}</table:table-header-rows><table:table-rows>${value.rows.map(item => row(item)).join("")}</table:table-rows></table:table>`;
 }
 
+/** Mantiene texto plano y estilos: los saltos de párrafo se convierten en
+ * párrafos ODF reales cuando el anclaje es de texto; nunca se interpreta XML del usuario. */
+function replaceTextSlot(content:string, token:string, value:string):string {
+  const parts=value.split(/\r?\n[\t ]*\r?\n+/).map(part=>part.trim()).filter(Boolean);
+  const plain=(part:string)=>xmlEscape(part).replace(/\r?\n/g,"<text:line-break/>");
+  if(parts.length<2)return content.replace(token,()=>plain(value));
+  const escapedToken=token.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const p=new RegExp(`<text:p\\b([^>]*)>([^<]*?)${escapedToken}([^<]*?)<\\/text:p>`);
+  if(p.test(content))return content.replace(p,(_whole:string,attrs:string,before:string,after:string)=>parts.map((part,index)=>`<text:p${attrs}>${index===0?before:""}${plain(part)}${index===parts.length-1?after:""}</text:p>`).join(""));
+  return content.replace(token,()=>parts.map(plain).join("<text:line-break/><text:line-break/>"));
+}
+
 function formatDefault(value: unknown, slotId: string): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
@@ -102,7 +114,7 @@ export function renderSupplyGeneralEditableTemplate(input: {
     } else {
       const formatter = input.formatters?.[slotId];
       const formatted = formatter ? formatter(rawValue) : formatDefault(rawValue, slotId);
-      content = content.replace(token, () => xmlEscape(formatted));
+      content = replaceTextSlot(content, token, formatted);
     }
     applied.push(slotId);
   }
