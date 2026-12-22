@@ -21,3 +21,9 @@ services:
         value: /data/contrata-ia
       - key: CONTRATA_IA_USERS_JSON
         sync: false
+      - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES
+        value: "1"
+      - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_URL
+        sync: false
+      - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_TOKEN
+        sync: false

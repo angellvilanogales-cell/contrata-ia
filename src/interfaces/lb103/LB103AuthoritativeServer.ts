@@ -13,7 +13,7 @@ import { SecurityPolicy } from "../lb7/SecurityPolicy";
 import { AdaptiveCaseStore } from "../../infrastructure/operations/lb7/AdaptiveCaseStore";
 import { HttpAdaptiveCaseMirror } from "../../infrastructure/operations/lb85/ExternalAdaptiveCaseMirror";
 import { createHttpPersistedTemplateAssetStoreFromEnv } from "../../application/intake/lb94/HttpPersistedTemplateAssetStore";
-import { createHttpPersistedUniversalTemplateAssetStoreFromEnv } from "../../application/intake/lb96/ServicePersistedTemplateAssetStore";
+import { createHttpPersistedUniversalTemplateAssetStoreFromEnv, supplyReviewTemplateIsolationEnabled } from "../../application/intake/lb96/ServicePersistedTemplateAssetStore";
 import { generateLB103AuthoritativeSupplyPackage } from "../../application/universal/LB103AuthoritativeSupplyGeneration";
 import { evaluateLB103ServerValidatedPreflight } from "../../application/universal/LB103ServerValidatedPreflight";
 import { LB103_AUTHORITATIVE_GENERATION_SCRIPT } from "./LB103AuthoritativeGenerationScript";
@@ -438,7 +438,8 @@ export function createLB103AuthoritativeServer(
         if (!templateStore) { sendJson(response,503,{error:"La vista previa exige la persistencia remota acreditada de plantillas.",productionReady:false}); return; }
         const result = await generateLB103AuthoritativeSupplyPackage({caseValue,presentedSeals:{snapshotSha256:typeof body.snapshotSha256==="string"?body.snapshotSha256:"",documentarySelectionSha256:typeof body.documentarySelectionSha256==="string"?body.documentarySelectionSha256:""},templateStore});
         if (!result.ready || !result.package) { sendJson(response,409,{error:"La vista previa D20 ha sido bloqueada.",blockers:result.blockers,productionReady:false}); return; }
-        sendJson(response,200,createLB120DocumentPreview(result.preflight,result.package)); return;
+        const preview=createLB120DocumentPreview(result.preflight,result.package);
+        sendJson(response,200,supplyReviewTemplateIsolationEnabled()?{...preview,finalizationBlockers:[...preview.finalizationBlockers,"Entorno de ensayo: descarga de borradores para revisión; la aceptación final no está habilitada."]}:preview); return;
       }
 
       const lb120ReviewPackageCaseId = request.method === "POST" ? lb120CaseId(url.pathname, "review-package") : null;
@@ -451,12 +452,14 @@ export function createLB103AuthoritativeServer(
         if (!templateStore) { sendJson(response,503,{error:"La copia de revisión exige la persistencia remota acreditada de plantillas.",productionReady:false}); return; }
         const result = await generateLB103AuthoritativeSupplyPackage({caseValue,presentedSeals:{snapshotSha256:typeof body.snapshotSha256==="string"?body.snapshotSha256:"",documentarySelectionSha256:typeof body.documentarySelectionSha256==="string"?body.documentarySelectionSha256:""},templateStore});
         if (!result.ready || !result.package?.bytes || !result.package.fileName) { sendJson(response,409,{error:"La copia de revisión D20 ha sido bloqueada.",blockers:result.blockers,productionReady:false}); return; }
+        if(supplyReviewTemplateIsolationEnabled())response.setHeader("x-contrata-ia-draft-only","true");
         sendZip(response,result.package.bytes,`BORRADOR_REVISION_${result.package.fileName}`); return;
       }
 
       const lb120ConsentCaseId = request.method === "POST" ? lb120CaseId(url.pathname, "consent") : null;
       if (lb120ConsentCaseId) {
         const actor = security.authenticate(request); security.require(actor, "REVIEWER");
+        if(supplyReviewTemplateIsolationEnabled()){sendJson(response,409,{error:"La aceptación final no está habilitada en el entorno de ensayo.",productionReady:false});return;}
         const body = await readJson(request) as unknown as LB120ConsentInput;
         const caseValue=caseStore.get(lb120ConsentCaseId); const priorBlockers=auditLB120PriorDecisionEvidence(caseValue.universalEvidence??{});
         if(priorBlockers.length){sendJson(response,409,{error:"D20 exige el cierre validado de D01 a D19.",blockers:priorBlockers,productionReady:false});return;}
@@ -503,6 +506,7 @@ export function createLB103AuthoritativeServer(
         const actor = security.authenticate(request);
         security.require(actor, "OPERATOR");
         const body = await readJson(request);
+        if(supplyReviewTemplateIsolationEnabled()){sendJson(response,409,{error:"La descarga definitiva no está habilitada en ensayo. Utilice la copia D20 de revisión.",productionReady:false});return;}
         const snapshotSha256 = typeof body.snapshotSha256 === "string" ? body.snapshotSha256 : "";
         const documentarySelectionSha256 = typeof body.documentarySelectionSha256 === "string" ? body.documentarySelectionSha256 : "";
         const templateStore = createHttpPersistedUniversalTemplateAssetStoreFromEnv();

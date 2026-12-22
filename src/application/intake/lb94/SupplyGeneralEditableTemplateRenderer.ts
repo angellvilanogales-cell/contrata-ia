@@ -109,6 +109,14 @@ export function renderSupplyGeneralEditableTemplate(input: {
 
   if (/\{\{[A-Za-z0-9.]+\}\}/.test(content)) throw new Error("El render deja slots documentales pendientes.");
   entries = replace(entries, "content.xml", content);
+  // El binario fuente permanece acreditado: solo la copia generada elimina
+  // metadatos/miniaturas heredados del expediente donante, ajenos al pliego.
+  if (entries.some(item => item.name === "meta.xml")) {
+    entries = replace(entries, "meta.xml", '<?xml version="1.0" encoding="UTF-8"?><office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3"><office:meta><dc:title>Contrata-IA · Borrador de suministro</dc:title><dc:subject>Revisión humana obligatoria</dc:subject></office:meta></office:document-meta>');
+  }
+  entries = entries.filter(item => !item.name.startsWith("Thumbnails/"));
+  const manifest = entries.find(item => item.name === "META-INF/manifest.xml");
+  if (manifest) entries = replace(entries, manifest.name, Buffer.from(manifest.bytes).toString("utf8").replace(/<manifest:file-entry\b[^>]*manifest:full-path="Thumbnails\/[^"]*"[^>]*\/>/g, ""));
   const renderedStyle = computeOdtStyleFingerprint(entries);
   if (renderedStyle !== initialStyle) throw new Error("El render Supply alteró la huella física de estilos de la plantilla.");
   const bytes = writeOdtZip(entries);

@@ -35,12 +35,25 @@ export function createHttpPersistedServiceTemplateAssetStoreFromEnv(): HttpPersi
   return createHttpPersistedServiceTemplateAssetStore(endpoint, token);
 }
 
+/** Modo aislado de ensayo: las plantillas están en un almacén exclusivamente de lectura;
+ * no habilita la persistencia de expedientes ni comparte el token de producción. */
+export function supplyReviewTemplateIsolationEnabled(environment:NodeJS.ProcessEnv=process.env):boolean {
+  return environment.CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES === "1";
+}
+
 /** Inventario universal explícito: conserva identidades separadas, pero permite al servidor despachar por familia. */
-export function createHttpPersistedUniversalTemplateAssetStoreFromEnv(): UniversalEditableTemplateBinaryStore | null {
-  const endpoint = process.env.CONTRATA_IA_PERSISTENCE_URL?.trim();
-  const token = process.env.CONTRATA_IA_PERSISTENCE_TOKEN?.trim();
+export function createHttpPersistedUniversalTemplateAssetStoreFromEnv(environment:NodeJS.ProcessEnv=process.env): UniversalEditableTemplateBinaryStore | null {
+  const isolated = supplyReviewTemplateIsolationEnabled(environment);
+  const endpoint = (isolated ? environment.CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_URL : environment.CONTRATA_IA_PERSISTENCE_URL)?.trim();
+  const token = (isolated ? environment.CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_TOKEN : environment.CONTRATA_IA_PERSISTENCE_TOKEN)?.trim();
+  if (isolated && (environment.CONTRATA_IA_PERSISTENCE_URL || environment.CONTRATA_IA_PERSISTENCE_TOKEN)) {
+    throw new Error("El entorno aislado no admite credenciales de persistencia general.");
+  }
   if (!endpoint || !token) return null;
-  const assets = [
+  if (isolated && (environment.CONTRATA_IA_AUTH_REQUIRED !== "1" || environment.CONTRATA_IA_SERVICE_ASA_DRAFT !== "1" || !/^[a-f0-9]{64}$/.test(token))) {
+    throw new Error("La revisión aislada exige autenticación y credenciales exclusivas de ensayo.");
+  }
+  const assets = isolated ? LB103_SUPPLY_CURRENT_RUNTIME_ASSETS : [
     ...LB103_SUPPLY_CURRENT_RUNTIME_ASSETS,
     ...LB96_SERVICE_GENERAL_RUNTIME_ASSETS,
   ];
