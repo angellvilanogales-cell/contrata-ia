@@ -1,3 +1,4 @@
+import { loadProjectCpvCatalog } from "../lb107/InitialProposalEngine";
 import { hasGuidedNoPlannedModification, readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { serviceDa48Accreditation, serviceDa48Declaration, serviceTenderNoticeDraft } from "./ServiceAsaTenderPublicationDraft";
 import { checkServiceDa48Scope, DA48_ORGANISATIONS, isGenericPenalty, readServiceTenderDecisions, serviceVariantLines } from "./ServiceAsaTenderDecisions";
@@ -155,6 +156,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const locality=editorial(record,"technical.executionLocality");
   const paymentType=editorial(record,"service.paymentType");
   if(!/^\d{8}-\d$/u.test(cpv))throw new Error("Valide un código CPV principal completo.");
+  const cpvDescription=loadProjectCpvCatalog().find(entry=>entry.codigo===cpv)?.descripcion;
+  const cpvDisplay=cpvDescription?`${cpv} · ${cpvDescription}`:cpv;
   const sites=lines(record,"technical.executionLocations");
   const need=text(record,"need"), ownMeans=text(record,"service.insufficiencyOfOwnMeansJustification");
   const authority=text(record,"administrative.contractingAuthority"), lots=text(record,"lots.noDivisionJustification");
@@ -210,9 +213,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     "Pendiente de confirmar en Procedimiento.";
   const veMethod=`Importe inicial sin IVA: ${cash(base)}; prórrogas: ${cash(modification.extensionCents)}; modificación al alza: ${cash(increaseCents)}.`;
   const costs=[`Costes directos: ${cash(budget.direct)}; costes indirectos: ${cash(budget.indirect)}; restantes gastos y margen: ${cash(budget.other)}.`,`Base de cálculo laboral: ${budget.labour}`,`Fuente y método de precios: ${budget.pricingEvidence}`];
-  const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula validada en el paso 3: ${guidedPrice.method}${guidedPrice.comparisonMode==="AGGREGATE_RATIO"?` Importe de referencia sin IVA = ${comparison}. Se emplean las cantidades estimadas validadas; no garantizan consumo.`:""}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo; las unidades estimadas solo sirven para comparar y no garantizan consumo.`;
+  const priceFormula=guidedPrice?`Precio: ${award.pricePoints} puntos. Fórmula de valoración: ${guidedPrice.method}${guidedPrice.comparisonMode==="AGGREGATE_RATIO"?` Importe de referencia sin IVA = ${comparison}.${components.some(row=>row.mode==="UNIT")?" Se emplean las cantidades estimadas validadas; no garantizan consumo.":""}`:""}`:`Precio: ${award.pricePoints} puntos. Importe de comparación sin IVA = ${comparison}. Para las ofertas admitidas: puntos = ${award.pricePoints} × menor importe de comparación admitido / importe de comparación de la oferta, redondeado a dos decimales. El importe de comparación será positivo.${components.some(row=>row.mode==="UNIT")?" Las unidades estimadas solo sirven para comparar y no garantizan consumo.":""}`;
   const qual=(q:typeof award.quality[number])=>`${q.name} · ${q.points} puntos: ${q.method} Vinculación: ${q.link}`;
-  const special=`${condition.text} Comprobación: ${condition.verification}`;
+  const special=consequences?consequences.map(c=>`${sentence(c.obligation)} Comprobación: ${sentence(c.verification)}`).join("\n"):`${sentence(condition.text)} Comprobación: ${sentence(condition.verification)}`;
   const more=modification.increase?`Mayores necesidades limitadas a «${target!.label}» (DA 33.ª LCSP). Causa: ${modification.increase.cause}`:"No se prevé modificación al alza por mayores necesidades.";
   const moreLimit=modification.increase?`Hasta ${modification.increase.extraUnits} unidades adicionales al precio unitario adjudicado, sin cambiarlo; máximo estimado sin IVA: ${cash(increaseCents)}. No afecta al tanto alzado ni garantiza consumo.`:"No procede.";
   const moreProcess=modification.increase?`Se tramitará antes de agotar el presupuesto máximo aplicable a esa prestación. ${modification.increase.procedure}`:"No procede.";
@@ -221,7 +224,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     needsScope.length?`Sí. Prestaciones incluidas: ${needsScope.map(label=>`«${label}»`).join(", ")}. No se aplica al resto de prestaciones.`:"No.";
   const subDecision=`Subrogación: ${subrogation.required?"Sí":"No"}. ${subrogation.reason}`;
   const tasks=technical.tasks.map((t,i)=>({heading:`3.${i+1}. ${t.scope}`,rows:[
-    ["Frecuencia o activación",t.frequency],["Plazo",t.deadline],["Verificación",t.proof],
+    ["Alcance y método de ejecución",t.method||"Pendiente de desarrollar, o justificar que el alcance descrito es suficiente."],
+    ["Medios y materiales específicos",t.means||"Pendiente de determinar si deben especificarse medios vinculados a esta tarea."],
+    ["Frecuencia o activación",t.frequency],["Plazo",t.deadline],["Evidencia de cumplimiento",t.proof],
+    ["Criterio técnico de conformidad",t.acceptance||"Pendiente de concretar, o confirmar que la evidencia indicada permite comprobar el resultado."],
   ] as const}));
   const narrativeFields = [
     ["Título",title],["Objeto",object],["Localidad",locality],["Necesidad",need],["Insuficiencia de medios",ownMeans],["Motivación de lotes",lots],
@@ -255,12 +261,14 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     "Utilice una ficha de precios y criterios automáticos separada para cada variante presentada. Aplique los mismos límites, unidades de comparación y criterios establecidos en los apartados 5 y 7 del Anexo I.",
   ];
   const pending=["PENDIENTE DE REVISIÓN: restantes decisiones y anexos aplicables, justificación del procedimiento, revisión jurídica y técnica, y aceptación humana. Este borrador no habilita publicación.",
+    ...(!cpvDescription?["Pendiente: comprobar la denominación oficial del CPV principal."]:[]),
     ...(!locality?["Pendiente: confirmar la localidad principal de ejecución."]:[]),
     ...(needsScope===undefined?["Pendiente: confirmar el alcance de la DA 33.ª en el apartado 1.C del Anexo I."]:[]),
     ...(subrogation.required&&!subrogation.informationPenalty?["Pendiente: concretar la penalidad por incumplimiento del deber de información de subrogación (Anexo I, apartado 10)."]:[]),
     ...sourcePcap.issues.map(x=>"Pendiente: "+x.detail),
     ...completion.issues.map(x=>"Pendiente: "+x.detail),
     ...tender.issues.map(x=>"Pendiente: "+x.detail),
+    ...technical.tasks.flatMap((t,i)=>{const missing=[!t.method?"desarrollo de actuaciones":null,!t.means?"medios específicos (o motivar que no procede)":null,!t.acceptance?"criterio de conformidad":null].filter(Boolean);return missing.length?[`Pendiente en PPT, tarea ${i+1}: ${missing.join("; ")}.`]:[];}),
     "Pendiente en el Anexo I: régimen sectorial (§1); variación por objetivos (§2.C); hitos y preaviso si aplican (§3); aclaraciones y compensación (§4–5).",
     "Pendiente en el Anexo I: otras penalidades (§10); decisiones adicionales de subcontratación (§9); abonos a cuenta, programa, seguro, cesión, propiedad intelectual y suspensión (§11–13).",
 
@@ -275,12 +283,12 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const changes:Change[]=[
     after(3,DRAFT,...pending,"Actualice el índice del PCAP en el editor de texto al terminar la revisión."),after(7,caseId),
     {index:9,apply:original=>scoped(original,"Titulo:","Título:",9)+p(title)},
-    after(11,locality||"Pendiente de confirmar."),after(15,cpv),
+    after(11,locality||"Pendiente de confirmar."),after(15,cpvDisplay),
     placeholder(617,title),placeholder(618,caseId),placeholder(619,locality||"Pendiente de confirmar."),
-    {index:624,apply:original=>placeholder(624,object).apply(original)+p(`Sedes de ejecución: ${sites.join("; ")}.`)},placeholder(625,cpv),
+    {index:624,apply:original=>placeholder(624,object).apply(original)+p(`Sedes de ejecución: ${sites.join("; ")}.`)},placeholder(625,cpvDisplay),
     {index:629,apply:original=>scoped(original,"Sí/No","No",629)},
     {index:630,apply:()=>p("Descripción de los lotes: no procede.","P126")},
-    placeholder(636,lots),
+    {index:636,apply:original=>placeholder(636,lots).apply(original)+p("Esta motivación se vincula al objeto y a la organización de la ejecución descritos en el PPT. La no división deberá quedar justificada en el expediente conforme al artículo 99.3 LCSP.","P126")},
     {index:638,apply:()=>p("Limitación de presentación de lotes: no procede.","P126")},
     {index:642,apply:()=>p("Limitación de adjudicación de lotes: no procede.","P126")},
     {index:650,apply:original=>scoped(original,"Sí/No","No procede.",650)},
@@ -339,11 +347,11 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...[799,800].map((index,j)=>({index,apply:()=>award.quality[j]?p(qual(award.quality[j]!)):""})),
     ...[806,807].map((index,j)=>({index,apply:()=>award.quality[j]?p(`${award.quality[j]!.name}: ${award.quality[j]!.proof}`):""})),
     placeholder(809,award.abnormal),
-    placeholder(825,special),
+    {index:825,apply:original=>placeholder(825,special).apply(original)+p("La comprobación se efectuará durante la ejecución a partir de las evidencias indicadas, sin perjuicio de las consecuencias que se establezcan expresamente en este pliego.","P126")},
     placeholder(909,subrogation.required?(subrogation.informationPenalty||"Pendiente de concretar."):"No procede en este expediente."),
     placeholder(918,paymentType||"Pendiente de confirmar."),
-    {index:919,apply:original=>placeholder(919,paymentType==="Pago único"?"No procede. Condición de abono:":"Véanse las condiciones de abono por prestación:").apply(original)+payments.map(line=>p(line)).join("")},
-    ...(noReduction&&!modification.increase&&hasGuidedNoPlannedModification(record.fields)?[{index:973,apply:()=>p("Posibilidad de modificación del contrato: no se prevén modificaciones al amparo del artículo 204 LCSP. Sin perjuicio de los supuestos excepcionales del artículo 205 LCSP y de la previsión de resolución por estabilidad presupuestaria.","P126")}]:[]),
+    {index:919,apply:original=>placeholder(919,paymentType==="Pago único"?"No procede. Condición de abono:":"Véanse las condiciones de abono por prestación:").apply(original)+payments.map(line=>p(line)).join("")+p("La conformidad se referirá a las prestaciones objeto de abono, conforme a las condiciones de ejecución y a los documentos justificativos previstos en el PPT.","P126")},
+    ...(noReduction&&!modification.increase?[{index:973,apply:()=>p(hasGuidedNoPlannedModification(record.fields)?"Posibilidad de modificación del contrato: no se prevén modificaciones al amparo del artículo 204 LCSP. Sin perjuicio de los supuestos excepcionales del artículo 205 LCSP y de la previsión de resolución por estabilidad presupuestaria.":"Posibilidad de modificación del contrato: pendiente de confirmar el régimen de modificaciones previstas. No se deduce de los importes de este borrador.","P126")}]:[]),
     ...(noReduction?[{index:977,through:980,apply:()=>p("Estabilidad presupuestaria (DA 4.ª de la Ley 3/2012, de Andalucía): no se prevé modificación a la baja por esta causa (0 %). Se mantiene la previsión de resolución por medidas de estabilidad presupuestaria, en los términos del pliego y de la legislación aplicable.","P126")}]:[
       {index:980,apply:(original:string)=>scoped(scoped(original,">_</text:span>","></text:span>",980),">______</text:span>",`>${modification.reductionPercent}</text:span>`,980)}
     ]),
@@ -411,21 +419,81 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const docs=[
     {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(rendered)},
     {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,[
-      ["Necesidad e insuficiencia de medios propios",[need,...(need===ownMeans?[]:[ownMeans])]],["Objeto y lugar de ejecución",[
-        ...(object===title?[]:[object]),`CPV: ${cpv}.`,...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`
-      ]],["División en lotes",[lots]],
-      ["Presupuesto, precio y valor estimado",[...totals,...costs,...economics,...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`)]],["Plazo y financiación",[`Plazo inicial: ${duration} meses.`,extensions?`Prórroga: ${extensions} meses.`:"Sin prórroga.","Fondos propios."]],
-      ["Procedimiento y control",["Abierto simplificado abreviado. Órgano de contratación: "+sentence(authority),
-        "Tramitación del expediente: "+processingText,
+      ["Antecedentes, necesidad e insuficiencia de medios propios",[
+        "La presente memoria se formula para motivar la contratación de los servicios descritos, de acuerdo con los artículos 28 y 116 de la LCSP. La necesidad concreta que se pretende satisfacer es la siguiente:",
+        sentence(need),
+        "Respecto a la posibilidad de realizar las actuaciones mediante recursos de la propia Administración, consta la siguiente justificación de insuficiencia de medios (artículo 116.4.f de la LCSP):",
+        sentence(ownMeans),
+        "La adecuación de la prestación propuesta a esa necesidad se examina a partir del alcance técnico, los resultados y las evidencias de cumplimiento definidos en el PPT."
+      ]],["Objeto y ámbito material de la prestación",[
+        sentence(object),`La prestación se encuadra en la categoría de servicios. El código CPV principal identificado es ${cpvDisplay}.`,
+        ...(locality?[`La localidad principal de ejecución es ${locality}.`]:[]),`Las sedes comprendidas en el contrato son: ${sites.join("; ")}.`,
+        "El alcance técnico se concreta en las tareas, su periodicidad o activación y las comprobaciones previstas en el PPT. El PCAP regula su contratación y las condiciones administrativas de ejecución."
+      ]],["Justificación de la no división en lotes",[
+        "Se configura un único contrato, sin división en lotes. La motivación específica que se incorpora al expediente es la siguiente:",
+        sentence(lots),
+        "La decisión debe apreciarse atendiendo a los efectos que una ejecución por contratistas distintos tendría sobre la prestación, de acuerdo con el artículo 99.3 de la LCSP; no se fundamenta únicamente en la cuantía del contrato."
+      ]],["Presupuesto base de licitación, determinación del precio y valor estimado",[
+        `El presupuesto base de licitación se calcula para el periodo inicial de ${duration} meses, con el siguiente desglose:`, ...totals,
+        "El desglose de costes empleado en la estimación es el siguiente (artículos 100, 101 y 102 de la LCSP):",...costs,
+        "El precio se descompone en las prestaciones identificadas a continuación, respetando la modalidad de cada una:",...economics,
+        ...(components.some(r=>r.mode==="UNIT")?["En las prestaciones a precio unitario, las cantidades estimadas se utilizan para determinar el presupuesto; la retribución se ajustará a la ejecución y a las condiciones de abono previstas en el PCAP."]:[]),
+        "El valor estimado se obtiene sin IVA, incorporando los importes de las prórrogas y modificaciones al alza que se hayan previsto; no equivale al presupuesto base con IVA.",
+        "La distribución del presupuesto por ejercicio es la siguiente:",...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`),
+        "Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda."
+      ]],["Duración y financiación",[
+        `Se establece un plazo inicial de ejecución de ${duration} meses.`,extensions?`Se contempla una prórroga de ${extensions} meses en los términos del PCAP.`:"No se contempla prórroga del contrato.",
+        "La financiación se efectúa con fondos propios. El régimen de duración, comienzo y eventual prórroga debe ajustarse al establecido en el PCAP."
+      ]],["Elección del procedimiento y condiciones de participación",[
+        `El procedimiento seleccionado es el abierto simplificado abreviado, previsto en el artículo 159.6 de la LCSP. El valor estimado calculado (${cash(ve)}, IVA excluido) es inferior a 60.000 € y los criterios incorporados a este borrador se evalúan automáticamente. Debe constar en el expediente la comprobación de que la prestación no tiene carácter intelectual y concurren las restantes condiciones legales.`,
+        "Órgano de contratación: "+sentence(authority),"Tramitación del expediente: "+processingText,
+        ...(reserved4?[`Se prevé reserva de participación conforme a la disposición adicional 4.ª de la LCSP, a favor de ${reserveName}; ámbito: totalidad del contrato.`]:[]),
         ...(reserved48?["Reserva de la DA 48.ª sobre todo el contrato. Justificación declarada: "+options?.reserve48Detail]:[]),
-        ...(options?.variants==="YES"?["Se admiten variantes en las condiciones indicadas en el PCAP.",...variantLines]:[]),...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
-        ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Estabilidad presupuestaria: ${modification.reductionPercent} %; ${noReduction?"no se prevé modificación a la baja por esta causa.":"límite máximo confirmado de reducción."}`,`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
+        ...(options?.variants==="YES"?["Se admiten variantes en las condiciones indicadas en el PCAP.",...variantLines]:options?.variants==="NO"?["No se admiten variantes respecto a la prestación definida."]:[]),
+        ...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
+        ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean)
+      ]],["Criterios de adjudicación y justificación de su vinculación",[
+        `La valoración de las ofertas se distribuye sobre un máximo de 100 puntos: ${award.pricePoints} por precio y ${100-award.pricePoints} por calidad. La metodología y la acreditación han de ser las mismas en el PCAP, la oferta y la valoración.`,
+        priceFormula,...award.quality.flatMap(q=>[qual(q),`Acreditación del criterio «${q.name}»: ${sentence(q.proof)}`]),
+        award.singleJustification||"Se emplea una pluralidad de criterios; la motivación de cada criterio de calidad se vincula a los resultados concretos de la prestación indicados anteriormente.",
+        "Para la detección de proposiciones anormalmente bajas se aplicará el régimen recogido en el PCAP de conformidad con el artículo 149 de la LCSP:",sentence(award.abnormal)
+      ]],["Ejecución, seguimiento, condiciones especiales y abono",[
+        "El control de la ejecución se efectuará mediante las actuaciones y la documentación siguientes:",sentence(control),
+        "La comprobación para la recepción y conformidad se ajustará al régimen establecido para el contrato:",sentence(conforming),
+        "Se incorpora la siguiente condición especial de ejecución en relación con el objeto del contrato (artículo 202 de la LCSP):",sentence(special),
+        ...(consequences? [...essential,...serious,...penalties]:[]),
+        ...(paymentType?[`La forma de pago prevista es: ${paymentType.toLowerCase()}.`]:[]), ...payments,
+        "La incidencia de una eventual obligación de subrogación se determina por la normativa, el convenio o acuerdo aplicable (artículo 130 LCSP):",sentence(subDecision)
+      ]],["Régimen de modificaciones",[
+        `Estabilidad presupuestaria: ${modification.reductionPercent} %; ${noReduction?"no se prevé modificación a la baja por esta causa.":"límite máximo confirmado de reducción."}`,
+        `Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more]),
+        "La previsión anterior no autoriza la ampliación unilateral de las prestaciones: las modificaciones deberán tramitarse conforme al régimen del PCAP y a los artículos 203 a 207 de la LCSP."
+      ]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
-      ["Objeto técnico",[requirements]],["Lugar y plazo de ejecución",[
-        ...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`,`Plazo inicial: ${duration} meses.`
+      ["Objeto técnico",[
+        "El presente pliego establece el alcance técnico del servicio y las condiciones de ejecución y comprobación de las prestaciones comprendidas en el contrato.",
+        sentence(requirements),
+        "Las prestaciones se desarrollarán con sujeción al inventario o alcance de partida y a las tareas descritas en este documento. No se entenderán incorporados al contrato trabajos ajenos a dicho alcance por la mera mención de una técnica o medio de ejecución."
+      ]],["Ámbito territorial y duración del servicio",[
+        ...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`,`Plazo inicial: ${duration} meses.`,
+        extensions?`Podrá contemplarse una prórroga de ${extensions} meses conforme al PCAP.`:"No se contempla prórroga.",
+        "Las frecuencias y los plazos particulares consignados para cada tarea se aplicarán dentro del periodo de ejecución contractual y de acuerdo con la activación prevista para dicha tarea."
+      ]],["Descripción detallada del alcance y prescripciones de ejecución",[
+        "El inventario o ámbito material sobre el que se han definido las prestaciones es el siguiente:",sentence(technical.inventory),
+        "Para cada actuación se identifica su alcance, desarrollo, medios cuando procedan, frecuencia o hecho que la activa, plazo de ejecución, evidencia y criterio de conformidad. Su contenido deberá ser verificable durante la ejecución.",
+        ...tasks
+      ]],["Documentación de la prestación y seguimiento",[
+        "El resultado de las actuaciones deberá poder relacionarse con las tareas y comprobaciones definidas en el apartado anterior. Las evidencias previstas en cada tarea permitirán comprobar el alcance realizado y los plazos aplicables.",
+        "El régimen de seguimiento específico es el siguiente:",sentence(control)
+      ]],["Comprobación de resultados, recepción y conformidad",[
+        "La conformidad se referirá a la prestación realmente ejecutada y a la comprobación de las prescripciones, plazos y criterios técnicos establecidos. La evidencia de ejecución no sustituye la conformidad que corresponda a la Administración.",
+        sentence(conforming),
+        "Las incidencias que afecten al cumplimiento se tratarán conforme al PCAP y al régimen de seguimiento descrito, sin alterar unilateralmente el alcance contratado."
+      ]],["Condiciones especiales con repercusión técnica",[
+        "Las condiciones especiales de ejecución establecidas en el PCAP se verificarán, en su vertiente técnica, con arreglo a las siguientes actuaciones y evidencias:",
+        sentence(special)
       ]],
-      ["Prescripciones técnicas",[technical.inventory,...tasks]],["Seguimiento y conformidad",[control,conforming,special]],
     ])},
   ];
   const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];

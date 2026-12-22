@@ -30,8 +30,8 @@ const HVAC_REVIEW={
   award:{pricePoints:85,quality,abnormal:"En el ensayo, si concurren tres o más ofertas, presunción cuando el importe sea inferior en más de un 20 % a la media de ofertas válidas y se ofrezca la reducción de plazo. En otro caso se usa el umbral simulado del 25 % respecto del importe máximo de comparación. Se examina la oferta en su conjunto; se pide justificación antes de resolver."},
   condition:testCondition,
   technical:{inventory:"Inventario inicial simulado: dos equipos tipo bomba de calor de 12 kW, tres unidades interiores y dos cuadros de control; acceso en horario lectivo coordinado.",
-    tasks:[{scope:"Limpieza de filtros y comprobación de cuadros.",frequency:"Mensual.",deadline:"En la primera semana de cada mes.",proof:"Parte por equipo con lectura y fotografía."},
-      {scope:"Diagnóstico correctivo urgente.",frequency:"Tras aviso de parada completa.",deadline:"Intervención en un máximo de 4 horas.",proof:"Registro de hora de entrada, atención y cierre."}]},
+    tasks:[{scope:"Limpieza de filtros y comprobación de cuadros.",frequency:"Mensual.",deadline:"En la primera semana de cada mes.",proof:"Parte por equipo con lectura y fotografía.",method:"Identificar el equipo por referencia de inventario; inspeccionar el estado de los filtros, realizar su limpieza y comprobar los cuadros de control. Registrar el estado previo y posterior y las anomalías observadas. Si se detecta una avería, identificarla separadamente en el registro correctivo.",means:"Útiles adecuados al filtro y equipo de comprobación de cuadros; medios compatibles con los equipos inventariados.",acceptance:"Cada equipo inventariado dispone de parte completo con identificación, operaciones practicadas, lectura y fotografía; las anomalías se registran sin dar por comprobado un equipo no revisado."},
+      {scope:"Diagnóstico correctivo urgente.",frequency:"Tras aviso de parada completa.",deadline:"Intervención en un máximo de 4 horas.",proof:"Registro de hora de entrada, atención y cierre.",method:"Identificar el equipo afectado, registrar el aviso y efectuar el diagnóstico en la sede. Documentar la anomalía, actuación realizada y resultado de la comprobación de funcionamiento. Diferenciar el tiempo de inicio del tiempo necesario para resolver la incidencia.",means:"Equipos de diagnóstico compatibles con las instalaciones y herramientas necesarias para la intervención descrita.",acceptance:"El registro debe permitir determinar la hora de aviso y la de inicio de la intervención; el cierre incluye resultado de prueba o identificación de la incidencia no resuelta."}]},
   modification:{reductionPercent:10,extensionCents:0,needsBasedComponents:["Mantenimiento correctivo"],increase:{component:"Mantenimiento correctivo",extraUnits:10,cause:"Incidencias adicionales acreditadas mediante partes e informe de la persona responsable tras una desviación de la frecuencia de averías.",procedure:"Informe, crédito, audiencia y aprobación por el órgano competente antes de ordenar las horas adicionales."}},
   subrogation:{required:false,reason:"En la simulación no consta norma, convenio o acuerdo aplicable que imponga la subrogación.",staff:[]},
 };
@@ -39,7 +39,7 @@ const CLEAN_REVIEW={
   budget:{...HVAC_REVIEW.budget,directCents:1_620_000,indirectCents:130_000,otherCents:50_000,annualities:[{year:2027,grossCents:2_178_000,budgetCode:"PARTIDA SIMULADA 227"}],pricingEvidence:"Ensayo: 12 mensualidades de 1.500 euros; contrastar con estudio de mercado.",labour:"Presupuesto ficticio: personal de limpieza, 800 horas × 18 euros de coste empresarial = 14.400 euros; 1.800 euros de suministros y útiles completan el coste directo. Los costes por perfil no distinguen por sexo; el dato real exige evidencia de convenio y el desglose que corresponda."},
   award:{pricePoints:90,quality:[{name:"Reducción del plazo de subsanación",points:10,method:"10 puntos por compromiso de 12 horas; 0 puntos si se mantiene el máximo de 24 horas.",proof:"Compromiso en la oferta y registro de incidencias.",link:"Reduce el tiempo sin disponibilidad de aseos o zonas comunes."}],abnormal:HVAC_REVIEW.award.abnormal.replace("reducción de plazo","reducción de plazo de subsanación")},
   condition:testCondition,
-  technical:{inventory:"Superficies simuladas: 450 m² de oficinas, 80 m² de zonas comunes y cuatro aseos.",tasks:[{scope:"Oficinas y aseos.",frequency:"Cada día hábil.",deadline:"Antes de las 09:00; incidencias en 24 horas.",proof:"Hoja diaria por zona y muestreo semanal."}]},
+  technical:{inventory:"Superficies simuladas: 450 m² de oficinas, 80 m² de zonas comunes y cuatro aseos.",tasks:[{scope:"Oficinas y aseos.",frequency:"Cada día hábil.",deadline:"Antes de las 09:00; incidencias en 24 horas.",proof:"Hoja diaria por zona y muestreo semanal.",method:"Organizar la limpieza por las zonas del inventario. Limpiar diariamente aseos y zonas de trabajo, comprobar consumibles y efectuar la limpieza semanal de cristales interiores. Separar las incidencias de la actividad periódica en el registro de seguimiento.",means:"Útiles y productos de limpieza adecuados a cada superficie del inventario, sin exigir marcas concretas.",acceptance:"La hoja diaria permite identificar las zonas tratadas antes de las 09:00; el muestreo semanal comprueba la ejecución de las frecuencias y las incidencias se registran con su fecha de subsanación."}]},
   modification:{reductionPercent:10,extensionCents:0,needsBasedComponents:[],increase:null},
   subrogation:{required:true,reason:"Supuesto simulado de obligación por cláusula de subrogación del convenio aplicable.",source:"Relación ficticia facilitada por el empleador del ensayo.",informationPenalty:"Cláusula de simulación: la omisión de la información laboral requerida se sancionará con un 1 % del precio del contrato sin IVA, previa audiencia.",staff:[{code:"SIM-01",agreement:"Convenio simulado de limpieza",category:"Personal de limpieza",contract:"Indefinido",hours:"12 horas semanales",seniority:"2022-04-01",expiry:"No procede",annualGrossCents:720_000,monthlyContributionCents:62_000,terms:"No constan pactos adicionales en el ensayo."}]},
 };
@@ -517,4 +517,30 @@ it.skipIf(!asset)("reutiliza el 0 % por estabilidad validado sin inventar una mo
   expect(parsed.pcap).toContain("no se prevén modificaciones al amparo del artículo 204 LCSP");
   expect(parsed.memory).toContain("Estabilidad presupuestaria: 0 %");
   expect(()=>generateServiceAsaDraft(record({...fields,"service.asaReviewDecisions":CLEAN_REVIEW}),base)).toThrow(/no coincide con la decisión validada en Modificaciones/);
+});
+
+it.skipIf(!asset)("desarrolla la redacción sin completar hechos desconocidos ni mezclar modalidades de precio",()=>{
+  const base=readFileSync(asset!);
+  const hvac=inspect(generateServiceAsaDraft(record(HVAC),base).bytes);
+  const clean=inspect(generateServiceAsaDraft(record(CLEAN),base).bytes);
+  expect(hvac.ppt).toContain("Identificar el equipo por referencia de inventario");
+  expect(hvac.ppt).toContain("Diferenciar el tiempo de inicio del tiempo necesario para resolver la incidencia.");
+  expect(hvac.ppt).toContain("Útiles adecuados al filtro");
+  expect(hvac.ppt).not.toContain("Organizar la limpieza por las zonas del inventario");
+  expect(clean.ppt).toContain("Organizar la limpieza por las zonas del inventario");
+  expect(clean.ppt).not.toContain("Identificar el equipo por referencia de inventario");
+  expect(clean.memory).not.toContain("Las unidades estimadas solo sirven para comparar");
+  expect(hvac.memory).toContain("Las unidades estimadas solo sirven para comparar");
+  expect(hvac.memory).toContain("artículo 159.6");
+  expect(hvac.memory).toContain("Acreditación del criterio");
+  expect(hvac.ppt).not.toContain("Pendiente de desarrollar");
+  const task=HVAC_REVIEW.technical.tasks[0]!;
+  const incomplete={...HVAC_REVIEW,technical:{...HVAC_REVIEW.technical,tasks:[{scope:task.scope,frequency:task.frequency,deadline:task.deadline,proof:task.proof}]}};
+  const pack=generateServiceAsaDraft(record({...HVAC,"service.asaReviewDecisions":incomplete}),base);
+  expect(pack.manifest.pending.join(" ")).toContain("Pendiente en PPT, tarea 1");
+  const absent=inspect(pack.bytes);
+  expect(absent.ppt).not.toContain("Identificar el equipo por referencia de inventario");
+  expect(absent.ppt).toContain("Pendiente de desarrollar");
+  const invalid=record({...HVAC,"service.asaReviewDecisions":{...HVAC_REVIEW,technical:{...HVAC_REVIEW.technical,tasks:[{...task,method:"__"}]}}});
+  expect(()=>generateServiceAsaDraft(invalid,base)).toThrow(/desarrollo y método/);
 });

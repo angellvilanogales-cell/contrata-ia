@@ -201,7 +201,17 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   for(const [k,v] of Object.entries({label:"Mantenimiento integral",mode:"FIXED",amountCents:"14399",paymentCondition:"Abonos sucesivos previa conformidad; ensayo a tanto alzado."}))await set(row("components"),k,v);
   for(const [k,v] of Object.entries({year:"2027",grossCents:"17423",budgetCode:"APLICACIÓN SIMULADA 227"}))await set(row("annualities"),k,v);
   await set(qr,"proof","Compromiso de la oferta y cotejo de los registros durante la ejecución.");
-  for(const [k,v] of Object.entries({scope:"Revisión de bombas de calor y unidades interiores.",frequency:"Trimestral.",deadline:"En los cinco primeros días hábiles de cada trimestre.",proof:"Parte de intervención con comprobación de funcionamiento."}))await set(row("tasks"),k,v);
+  for(const [k,v] of Object.entries({scope:"Revisión de bombas de calor y unidades interiores.",frequency:"Trimestral.",deadline:"En los cinco primeros días hábiles de cada trimestre.",proof:"Parte de intervención con comprobación de funcionamiento.",method:"Identificar cada equipo del inventario y documentar las comprobaciones realizadas.",means:"Instrumentos compatibles con las unidades inventariadas.",acceptance:"Cada equipo debe disponer de parte y resultado de la comprobación."}))await set(row("tasks"),k,v);
+  const taskRow=row("tasks");
+  await set(taskRow,"method","");
+  await set(taskRow,"acceptance","");
+  await taskRow.getByRole("button",{name:"Proponer desarrollo técnico"}).click();
+  assert.match(await taskRow.locator('[data-field="method"]').inputValue(),/Identificar los equipos/);
+  assert.match(await taskRow.locator('[data-field="acceptance"]').inputValue(),/Contrastar los elementos/);
+  await set(taskRow,"method","Identificar cada equipo del inventario y documentar las comprobaciones realizadas.");
+  await set(taskRow,"acceptance","Cada equipo debe disponer de parte y resultado de la comprobación.");
+  await taskRow.getByRole("button",{name:"Proponer desarrollo técnico"}).click();
+  assert.match(await taskRow.locator('[data-field="method"]').inputValue(),/Identificar cada equipo/);
   async function see(re){await p.waitForFunction(text=>new RegExp(text,"i").test(document.querySelector("#serv-d20-status").textContent),re);}
   async function saveReview(){await field("serv-d20-data-check").check();await click("serv-d20-save");}
   await saveReview();await see("no coinciden con el presupuesto validado");console.log("D20: rechazado un cambio de 1 euro respecto al presupuesto guiado");
@@ -224,7 +234,7 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
     await click("serv-d20-add-components");
     for(const [k,v] of Object.entries({label:"Correctivo",mode:"UNIT",quantity:"100",rateCents:"48",unit:"hora",paymentCondition:"Abono de horas correctivas efectivamente ejecutadas y conformadas."}))await set(row("components",1),k,v);
     await click("serv-d20-add-tasks");
-    for(const [k,v] of Object.entries({scope:"Intervención correctiva urgente.",frequency:"Al registrarse una avería.",deadline:"Inicio dentro de cuatro horas salvo mejora ofertada.",proof:"Registro de aviso, hora de intervención y horas conformadas."}))await set(row("tasks",1),k,v);
+    for(const [k,v] of Object.entries({scope:"Intervención correctiva urgente.",frequency:"Al registrarse una avería.",deadline:"Inicio dentro de cuatro horas salvo mejora ofertada.",proof:"Registro de aviso, hora de intervención y horas conformadas.",method:"Identificar la avería comunicada y registrar el resultado del diagnóstico.",means:"Herramientas compatibles con los equipos.",acceptance:"Registro de aviso e intervención con resultado del diagnóstico."}))await set(row("tasks",1),k,v);
     await saveReview();await see("Datos guardados");
   }
   await click("serv-d20-preview");await see("Vista previa preparada");
@@ -338,6 +348,8 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
       assert.match(x,/Abono mensual del preventivo/);assert.match(x,/Abono de horas correctivas efectivamente ejecutadas/);
     }
     assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/Inicio dentro de cuatro horas/);
+    assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/Identificar la avería comunicada/);
+    assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/Registro de aviso e intervención con resultado del diagnóstico/);
     await field("serv-d20-confirm-check").check();await click("serv-d20-confirm");await see("Revisión técnica registrada");
     console.log("D20_GUIADO_PRECIO_MIXTO",id,first,second,zipPath);
     await click("lb117Review");await click("lb117Correct");await finishGuided(118,"SINGLE");

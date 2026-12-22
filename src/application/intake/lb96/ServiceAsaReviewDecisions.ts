@@ -9,6 +9,7 @@ const txt=(x:unknown,name:string)=>{
   if(typeof x!=="string"||!x.trim()||x.length>1800||/^[_ .-]+$/u.test(x))throw new Error("Complete "+name+".");
   return x.trim();
 };
+const optionalText=(x:unknown,name:string)=>x===undefined||x===""?"":txt(x,name);
 const num=(x:unknown,name:string,min=0,max=100_000_000_00)=>{
   if(typeof x!=="number"||!Number.isSafeInteger(x)||x<min||x>max)throw new Error("Importe o número no válido: "+name+".");
   return x;
@@ -47,7 +48,9 @@ export function parseServiceAsaReview(value:unknown){
   const technical=obj(r.technical,"el alcance técnico");
   const tasks=array(technical.tasks,"las tareas, frecuencias, plazos y comprobación",1,24,x=>{
     const t=obj(x,"la tarea técnica");
-    return {scope:txt(t.scope,"prestación y alcance"),frequency:txt(t.frequency,"frecuencia o hecho que activa la prestación"),deadline:txt(t.deadline,"plazo de ejecución o respuesta"),proof:txt(t.proof,"evidencia de cumplimiento")};
+    return {scope:txt(t.scope,"prestación y alcance"),frequency:txt(t.frequency,"frecuencia o hecho que activa la prestación"),deadline:txt(t.deadline,"plazo de ejecución o respuesta"),proof:txt(t.proof,"evidencia de cumplimiento"),
+      method:optionalText(t.method,"desarrollo y método de la tarea"),means:optionalText(t.means,"medios y materiales específicos"),
+      acceptance:optionalText(t.acceptance,"criterios de conformidad de la tarea")};
   });
   const inventory=txt(technical.inventory,"el inventario o la descripción inicial comprobable del alcance");
   const m=obj(r.modification,"el régimen de modificación");

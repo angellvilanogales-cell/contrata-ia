@@ -31,7 +31,7 @@ var tables={
  components:{title:"Prestaciones y abono",min:1,max:12,fields:[["label","Denominación","text"],["mode","Sistema de precio","select",["FIXED","UNIT"],["Tanto alzado","Precio unitario"]],["amountCents","Importe sin IVA si es a tanto alzado (€)","money"],["quantity","Unidades estimadas si es unitario","integer"],["unit","Unidad (por ejemplo, hora)","text"],["rateCents","Precio máximo por unidad (€)","money"],["paymentCondition","Condición de pago","textarea"]]},
  annualities:{title:"Anualidades con IVA",min:1,max:12,fields:[["year","Ejercicio","integer"],["grossCents","Importe con IVA (€)","money"],["budgetCode","Aplicación presupuestaria","text"]]},
  quality:{title:"Criterios automáticos de calidad",min:0,max:2,fields:[["name","Criterio","text"],["points","Puntos","integer"],["method","Fórmula o baremo objetivo","textarea"],["proof","Acreditación","textarea"],["link","Vinculación con el objeto","textarea"]]},
- tasks:{title:"Tareas técnicas verificables",min:1,max:24,fields:[["scope","Alcance de la tarea","textarea"],["frequency","Frecuencia o activación","text"],["deadline","Plazo de ejecución o respuesta","text"],["proof","Evidencia de cumplimiento","text"]]},
+ tasks:{title:"Tareas técnicas verificables",min:1,max:24,fields:[["scope","Alcance de la tarea","textarea"],["frequency","Frecuencia o activación","text"],["deadline","Plazo de ejecución o respuesta","text"],["proof","Evidencia de cumplimiento","textarea"],["method","Desarrollo de la tarea: actuaciones, secuencia y límites (si corresponde)","textarea"],["means","Medios, materiales o perfiles específicos; o motivo por el que no procede fijarlos","textarea"],["acceptance","Criterio técnico de conformidad: resultados, comprobación y umbrales si proceden","textarea"]]},
  staff:{title:"Filas del Anexo XIV (sin nombres, DNI ni otros datos identificativos directos)",min:0,max:100,fields:[["code","Referencia no nominativa","text"],["agreement","Convenio","text"],["category","Categoría","text"],["contract","Tipo de contrato","text"],["hours","Jornada","text"],["seniority","Antigüedad","text"],["expiry","Vencimiento o no procede","text"],["annualGrossCents","Salario bruto anual (€)","money"],["monthlyContributionCents","Base mensual de cotización (€)","money"],["terms","Pactos aplicables","textarea"]]}
 };
 var serial=0;
@@ -62,6 +62,40 @@ function table(container,key,values){
   def.fields.forEach(function(f){var el=field(row,f,value&&value[f[0]]);if(guided&&f[0]!=="proof")el.readOnly=true;});
   var remove=button("Quitar fila","serv-d20-remove-"+(++serial));
   remove.onclick=function(){if(rows.children.length>def.min){row.remove();syncFields();dirty();}};
+  if(key==="tasks"){
+   var propose=button("Proponer desarrollo técnico","serv-d20-task-propose-"+(++serial));
+   var advice=element("p","","muted");
+   propose.onclick=function(){
+    var read=function(k){return row.querySelector('[data-field="'+k+'"]').value.trim();};
+    var put=function(k,v){var el=row.querySelector('[data-field="'+k+'"]');if(!el.value.trim())el.value=v;};
+    var scope=read("scope"),frequency=read("frequency"),deadline=read("deadline"),proof=read("proof");
+    if(!scope||!frequency||!deadline||!proof){advice.textContent="Complete el alcance, frecuencia, plazo y evidencia para proponer el desarrollo.";return;}
+    var lower=scope.toLocaleLowerCase("es-ES"), method, acceptance;
+    if(/correctiv|aver[ií]a|diagn[oó]stic|reparaci[oó]n/.test(lower)){
+     method="Identificar la incidencia y el elemento afectado; registrar el diagnóstico, las actuaciones comprendidas en el alcance y el resultado. Diferenciar el momento de activación, el inicio de la actuación y, cuando corresponda, su cierre, sin añadir plazos distintos de los establecidos.";
+     acceptance="Contrastar la incidencia registrada, la actuación efectuada y la evidencia del resultado. Si la incidencia no queda resuelta, registrar su situación sin dar por conforme una actuación que no cumpla el alcance o plazo definidos.";
+    }else if(/preventiv|equipo|climatiz|bombas? de calor|unidades? interiores?|instalaci[oó]n|filtro/.test(lower)){
+     method="Identificar los equipos o elementos afectados según el inventario validado. Ejecutar las operaciones descritas para esta tarea, registrar el estado observado y documentar el resultado y las anomalías detectadas.";
+     if(/filtro/.test(lower)&&/limpieza|limpiar/.test(lower))method+=" Identificar los filtros sobre los que se ha efectuado la limpieza y reflejar su estado una vez finalizada.";
+     acceptance="Contrastar los elementos incluidos en el alcance con las operaciones y resultados documentados; comprobar la frecuencia y el plazo indicados. La evidencia deberá permitir distinguir las actuaciones ejecutadas de las pendientes.";
+    }else if(/limpieza|aseo|superficie|zona/.test(lower)){
+     method="Organizar las actuaciones por las zonas y superficies expresamente comprendidas en el alcance. Registrar las operaciones previstas y su ejecución en cada zona, con la frecuencia indicada, e identificar las incidencias o actuaciones no realizadas.";
+     if(/consumible/.test(lower))method+=" Dejar constancia de la comprobación de los consumibles incluidos en la prestación.";
+     acceptance="Verificar las zonas tratadas, las operaciones previstas y el cumplimiento de la frecuencia mediante la evidencia indicada. Registrar las deficiencias detectadas y distinguir su subsanación cuando corresponda.";
+    }else if(/formaci[oó]n|curso|taller|sesión/.test(lower)){
+     method="Identificar la actividad formativa y las actuaciones definidas para ella. Documentar la ejecución conforme al programa o alcance validado y las incidencias que afecten a su desarrollo.";
+     if(/evaluaci[oó]n|evaluar/.test(lower))method+=" Registrar la evaluación prevista y su resultado conforme al método establecido en el alcance.";
+     acceptance="Contrastar la actividad efectuada con el alcance, frecuencia y plazo indicados, y comprobar los resultados que se hayan exigido mediante la evidencia definida.";
+    }else{
+     method="Desarrollar las actuaciones descritas en el alcance de esta tarea y dejar constancia de las operaciones realizadas y su resultado mediante la evidencia prevista. En caso de incidencia, reflejarla en el régimen de seguimiento del contrato.";
+     acceptance="Comprobar el resultado descrito en la tarea y su ejecución dentro del plazo establecido. La comprobación se efectuará contrastando la evidencia de cumplimiento especificada en esta tarea.";
+    }
+    put("method",method);put("acceptance",acceptance);
+    advice.textContent="Propuesta editable, basada en los datos de esta fila. Concreta los pasos y el resultado que se debe comprobar cuando dispongas de ellos; confirma los medios o justifica por qué no se fijan. No se han añadido cantidades, marcas, titulaciones, frecuencias ni plazos."+( /preventiv/.test(lower)&&/correctiv/.test(lower)?" Si las actuaciones preventivas y correctivas tienen plazos o activaciones diferentes, sepáralas en dos tareas.":"");
+    dirty();
+   };
+   row.append(propose,advice);
+  }
   if(!guided)row.append(remove);rows.append(row);
  }
  (Array.isArray(values)?values:[]).forEach(append);
@@ -85,7 +119,7 @@ function fields(container,def,optional){var out={};def.forEach(function(f){var e
 function rowValues(key){
  var out=[];
  form.querySelectorAll('[data-row="'+key+'"]').forEach(function(r){
-  if(key!=="components"){out.push(fields(r,tables[key].fields));return;}
+  if(key!=="components"){out.push(fields(r,tables[key].fields,key==="tasks"?["method","means","acceptance"]:undefined));return;}
   var mode=input(r.querySelector('[data-field="mode"]')), valid=tables[key].fields.filter(function(f){return (mode==="FIXED"?["quantity","rateCents","unit"]:["amountCents"]).indexOf(f[0])<0;});
   var x=fields(r,valid);
   if(mode==="UNIT") x.amountCents=x.quantity*x.rateCents;
@@ -239,7 +273,7 @@ function editView(){
    var stable=area.querySelector('[data-field="modification.reductionPercent"]');stable.readOnly=true;
    area.append(element("p","Porcentaje recuperado de Modificaciones. No modifica por sí solo el valor estimado ni implica prever una subida del precio. Revise allí si debe cambiarlo.","info"));
   }
-  if(g[0]==="technical")table(area,"tasks",get(data,"technical.tasks"));
+  if(g[0]==="technical"){area.append(element("p","El PPT se redacta con lo ya validado. Para cada tarea, desarrolla qué se hace, con qué medios cuando sean relevantes y cómo se acepta el resultado. Los detalles nuevos no se inventan ni se trasladan desde otros contratos: si faltan, se indican como pendientes sin impedir descargar el borrador.","info"));table(area,"tasks",get(data,"technical.tasks"));}
   if(g[0]==="staff")table(area,"staff",get(data,"subrogation.staff"));
   form.append(area);
  });
