@@ -2,7 +2,7 @@ import { buildServiceAnnexEvidence, serviceAnnexState } from "../../application/
 import { LB121_SERVICE_ANNEX_SCRIPT } from "./LB121ServiceAnnexScript";
 import { buildServiceD20Evidence, makeServiceD20Record, serviceD20DownloadReceipt, serviceD20HasDownload, serviceD20Revision, serviceD20State } from "../../application/intake/lb96/ServiceAsaD20Review";
 import { LB120_SERVICE_REVIEW_SCRIPT } from "./LB120ServiceReviewScript";
-import { persistAdaptiveCase } from "../lb6/LB6Server";
+import { hydrateAdaptiveCases, persistAdaptiveCase } from "../lb6/LB6Server";
 import { fetchServiceAsaDraftBase, generateServiceAsaDraft } from "../../application/intake/lb96/ServiceAsaDraftPackage";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
@@ -11,7 +11,6 @@ import { ADAPTIVE_FLOW_UI } from "../lb7/AdaptiveFlowUi";
 import { namedLoginUi } from "../lb7/NamedLoginUi";
 import { SecurityPolicy } from "../lb7/SecurityPolicy";
 import { AdaptiveCaseStore } from "../../infrastructure/operations/lb7/AdaptiveCaseStore";
-import { HttpAdaptiveCaseMirror } from "../../infrastructure/operations/lb85/ExternalAdaptiveCaseMirror";
 import { createHttpPersistedTemplateAssetStoreFromEnv } from "../../application/intake/lb94/HttpPersistedTemplateAssetStore";
 import { createHttpPersistedUniversalTemplateAssetStoreFromEnv, supplyReviewTemplateIsolationEnabled } from "../../application/intake/lb96/ServicePersistedTemplateAssetStore";
 import { generateLB103AuthoritativeSupplyPackage } from "../../application/universal/LB103AuthoritativeSupplyGeneration";
@@ -30,7 +29,7 @@ import { LB106_VIRGIN_PILOT_SCRIPT } from "./LB106VirginPilotScript";
 import { createInitialProposal } from "../../application/intake/lb107/InitialProposalEngine";
 import { LB107_INITIAL_PROPOSAL_SCRIPT } from "./LB107InitialProposalScript";
 import { evaluateEconomicStartingPoint, type EconomicStartingPointInput } from "../../application/intake/lb108/EconomicStartingPointEngine";
-import { storeValuationDocument } from "../../application/intake/lb108/LB108ValuationEvidenceStore";
+import { retrieveReviewValuationDocument, storeValuationDocument } from "../../application/intake/lb108/LB108ValuationEvidenceStore";
 import { LB108_ECONOMIC_STARTING_POINT_SCRIPT } from "./LB108EconomicStartingPointScript";
 import { evaluateProcedureAndProcessing, type ProcedureAndProcessingInput } from "../../application/intake/lb109/ProcedureAndProcessingEngine";
 import { LB109_PROCEDURE_PROCESSING_SCRIPT } from "./LB109ProcedureAndProcessingScript";
@@ -215,9 +214,18 @@ export function createLB103AuthoritativeServer(
         sendJson(response, 200, evaluateEconomicStartingPoint(body as unknown as EconomicStartingPointInput));
         return;
       }
+      const valuationDownload=url.pathname.match(/^\/api\/lb108\/cases\/([^/]+)\/valuation-documents\/([^/]+)$/);
+      if(request.method==="GET"&&valuationDownload){
+        security.require(security.authenticate(request),"VIEWER");
+        const caseId=decodeURIComponent(valuationDownload[1]!);caseStore.get(caseId);
+        const doc=await retrieveReviewValuationDocument(caseId,decodeURIComponent(valuationDownload[2]!));
+        if(!doc){sendJson(response,404,{error:"Documento justificativo no encontrado."});return;}
+        response.writeHead(200,{"content-type":"application/octet-stream","content-length":doc.bytes.length,"content-disposition":`attachment; filename*=UTF-8''${encodeURIComponent(doc.fileName).replace(/'/g,"%27")}`,"x-content-sha256":doc.sha256,"cache-control":"no-store"});response.end(doc.bytes);return;
+      }
       const valuationUpload = url.pathname.match(/^\/api\/lb108\/cases\/([^/]+)\/valuation-documents$/);
       if (request.method === "PUT" && valuationUpload) {
-        security.require(security.authenticate(request), "VIEWER");
+        security.require(security.authenticate(request), "OPERATOR");
+        caseStore.get(decodeURIComponent(valuationUpload[1]!));
         const chunks: Buffer[] = []; let total = 0;
         for await (const chunk of request) { const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk); total += bytes.length; if (total > 10_000_000) throw new Error("El documento supera el máximo de 10 MB."); chunks.push(bytes); }
         const fileName = decodeURIComponent(String(request.headers["x-file-name"] ?? "documento"));
@@ -553,8 +561,7 @@ export async function startLB103AuthoritativeServer(
   host = process.env.HOST ?? "0.0.0.0",
 ): Promise<http.Server> {
   await ensurePersistedLb105SupplyTemplates();
-  const remote = HttpAdaptiveCaseMirror.fromEnvironment();
-  if (remote) await remote.hydrate(adaptiveCases);
+  await hydrateAdaptiveCases();
   const server = createLB103AuthoritativeServer();
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

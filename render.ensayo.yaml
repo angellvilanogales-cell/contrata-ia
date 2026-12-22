@@ -27,3 +27,7 @@ services:
         sync: false
       - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_TOKEN
         sync: false
+      - key: CONTRATA_IA_REVIEW_CASES_URL
+        sync: false
+      - key: CONTRATA_IA_REVIEW_CASES_TOKEN
+        sync: false
