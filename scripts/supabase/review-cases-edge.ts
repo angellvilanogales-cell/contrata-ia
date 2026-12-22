@@ -3,6 +3,7 @@
 const TOKEN_HASH = "__REVIEW_CASES_TOKEN_SHA256__";
 const CASES = "contrata_ia_review_cases";
 const EVIDENCE = "contrata_ia_review_evidence";
+const PACKAGES = "contrata_ia_review_packages";
 const CHUNKS = "contrata_ia_review_evidence_chunks";
 const CHUNK = 384 * 1024;
 const ID = /^EXP-[A-Za-z0-9-]{8,80}$/;
@@ -50,6 +51,22 @@ Deno.serve(async(req:Request)=>{
       const c=await readJson(req,5_000_000);
       if(!c||c.caseId!==parts[0]||typeof c.answers!=="object"||Array.isArray(c.answers)||!c.answers||!c.universalEvidence||typeof c.universalEvidence!=="object"||Array.isArray(c.universalEvidence)||!Number.isFinite(Date.parse(c.createdAt))||!Number.isFinite(Date.parse(c.updatedAt)))return json({error:"Invalid case"},400);
       await db(CASES,{on_conflict:"case_id"},"POST",{case_id:c.caseId,payload:c,saved_at:new Date().toISOString()},"resolution=merge-duplicates,return=minimal");return json({caseId:c.caseId},200);
+    }
+    if(parts[0]==="package"&&parts.length===5&&ID.test(parts[1])&&/^[a-f0-9]{40}$/.test(parts[2])&&SHA.test(parts[3])&&SHA.test(parts[4])){
+      const [_,case_id,commit_sha,snapshot_sha,selection_sha]=parts;
+      if(req.method==="PUT"){
+        const package_sha=req.headers.get("x-package-sha256")??"",file_name=decodeURIComponent(req.headers.get("x-file-name")??"");
+        if(!SHA.test(package_sha)||!/^Contrata-IA_[A-Za-z0-9_-]+\.zip$/.test(file_name)||file_name.length>240)return json({error:"Invalid package metadata"},400);
+        const bytes=new Uint8Array(await req.arrayBuffer());if(!bytes.length||bytes.length>4194304||bytes[0]!==80||bytes[1]!==75||await hash(bytes)!==package_sha)return json({error:"Invalid package bytes"},400);
+        await db(PACKAGES,{on_conflict:"case_id"},"POST",{case_id,commit_sha,snapshot_sha,selection_sha,package_sha,file_name,content_base64:enc(bytes),byte_length:bytes.length,saved_at:new Date().toISOString()},"resolution=merge-duplicates,return=minimal");
+        return json({sha256:package_sha,byteLength:bytes.length});
+      }
+      if(req.method==="GET"){
+        const rows=await db(PACKAGES,{case_id:`eq.${case_id}`,commit_sha:`eq.${commit_sha}`,snapshot_sha:`eq.${snapshot_sha}`,selection_sha:`eq.${selection_sha}`,select:"package_sha,file_name,content_base64,byte_length"});
+        const pack=rows[0];if(!pack)return json({error:"Not found"},404);
+        const bytes=dec(pack.content_base64);if(bytes.length!==pack.byte_length||await hash(bytes)!==pack.package_sha)return json({error:"Stored ZIP integrity failure"},409);
+        return new Response(bytes,{headers:{"content-type":"application/zip","content-length":String(bytes.length),"cache-control":"no-store","x-content-sha256":pack.package_sha,"x-file-name":encodeURIComponent(pack.file_name)}});
+      }
     }
     if(parts[0]==="valuation"&&parts.length===3&&ID.test(parts[1])&&UUID.test(parts[2])&&req.method==="GET"){
       const rows=await db(EVIDENCE,{case_id:`eq.${parts[1]}`,template_id:`eq.valuation-evidence:${parts[1]}:${parts[2]}`,finalized:"eq.true",select:"*"});
