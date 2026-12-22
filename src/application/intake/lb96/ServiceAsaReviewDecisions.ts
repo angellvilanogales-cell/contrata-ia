@@ -51,7 +51,7 @@ export function parseServiceAsaReview(value:unknown){
   });
   const inventory=txt(technical.inventory,"el inventario o la descripción inicial comprobable del alcance");
   const m=obj(r.modification,"el régimen de modificación");
-  const reductionPercent=num(m.reductionPercent,"límite simulado de reducción presupuestaria",1,20);
+  const reductionPercent=num(m.reductionPercent,"porcentaje máximo de reducción por estabilidad presupuestaria (0 si no se prevé)",0,20);
   const needsBasedComponents=m.needsBasedComponents===undefined?undefined:
     array(m.needsBasedComponents,"el alcance de la contratación por necesidades (DA 33.ª)",0,12,x=>txt(x,"prestación sujeta a la DA 33.ª"));
   if(needsBasedComponents&&!unique(needsBasedComponents))throw new Error("No repita prestaciones sujetas a la DA 33.ª.");

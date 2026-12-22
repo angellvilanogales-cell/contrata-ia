@@ -192,9 +192,11 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
    "budget.processing":"Ordinaria",
    "budget.labour":"Hipótesis del ensayo: 8.400 € de personal técnico y 2.544 € de otros costes directos. No son salarios ni precios acreditados.",
    "technical.inventory":"Inventario inicial simulado: dos bombas de calor y seis unidades interiores del Centro Cívico Arrayán.",
-   "modification.reductionPercent":"10",needsBased:"No",increase:"No","subrogation.required":"No",
+   needsBased:"No",increase:"No","subrogation.required":"No",
    "subrogation.reason":"Hipótesis del ensayo: no consta obligación por norma, convenio o acuerdo aplicable.",
   }))await set(form,k,v);
+  assert.equal(await nested("modification.reductionPercent").inputValue(),"0");
+  assert.equal(await nested("modification.reductionPercent").evaluate(el=>el.readOnly),true);
   const row=(k,i=0)=>form.locator('[data-row="'+k+'"]').nth(i);
   for(const [k,v] of Object.entries({label:"Mantenimiento integral",mode:"FIXED",amountCents:"14399",paymentCondition:"Abonos sucesivos previa conformidad; ensayo a tanto alzado."}))await set(row("components"),k,v);
   for(const [k,v] of Object.entries({year:"2027",grossCents:"17423",budgetCode:"APLICACIÓN SIMULADA 227"}))await set(row("annualities"),k,v);

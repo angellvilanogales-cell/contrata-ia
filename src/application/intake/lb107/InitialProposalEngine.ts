@@ -203,8 +203,13 @@ function contractType(description: string): InitialProposalResult["contractType"
   return { recommended, confidence, reasoning, alternatives: recommended === "SUPPLY" ? ["SERVICE"] : ["SUPPLY"] };
 }
 
+/** Strip only explicit editorial/test headings, not substantive contract descriptions. */
+function withoutEditorialHeader(description:string):string {
+  return description.replace(/^\s*(?:(?:ensayo|simulaci[oó]n|caso)\s+(?:fictici[oa]|de prueba)|borrador|descripci[oó]n del objeto|objeto del contrato)\s*[:.\-]\s*/iu,"").trim();
+}
+
 function cleanDescription(description: string): string {
-  const clean = description.trim().replace(/\s+/g, " ").replace(/^(necesito|necesitamos|se necesita|se requiere|queremos|quiero)\s+/i, "");
+  const clean = withoutEditorialHeader(description).trim().replace(/\s+/g, " ").replace(/^(necesito|necesitamos|se necesita|se requiere|queremos|quiero)\s+/i, "");
   return clean.charAt(0).toLowerCase() + clean.slice(1).replace(/[.]$/, "");
 }
 
@@ -241,7 +246,7 @@ function rankCpvs(description: string, type: InitialContractType, catalog: reado
 }
 
 function suggestedLotDefinitions(description: string): InitialProposalResult["lots"]["suggestedDefinitions"] {
-  const parts = description.replace(/\r/g, "\n")
+  const parts = withoutEditorialHeader(description).replace(/\r/g, "\n")
     .replace(/([.!?])\s+(?=[A-ZÁÉÍÓÚÑ])/g, "$1\n")
     .split(/\n+|;+/)
     .map(part => part.trim().replace(/^[-*•\d.)\s]+/, "").replace(/[:.]$/, ""))
@@ -305,7 +310,8 @@ export function createInitialProposal(description: string, catalog: readonly CPV
   const sourceDescription = description.trim().replace(/\s+/g, " ");
   if (sourceDescription.length < 20) throw new Error("Describa con algo más de detalle qué se necesita y qué resultado, bienes o trabajos se esperan.");
   if (sourceDescription.length > 6000) throw new Error("La descripción inicial no puede superar 6.000 caracteres.");
-  const type = contractType(sourceDescription);
+  const relevantDescription=withoutEditorialHeader(sourceDescription);
+  const type = contractType(relevantDescription);
   const clean = cleanDescription(sourceDescription);
   const actionObject = clean.replace(/^contratar\s+(?:(?:el|la|los|las|un|una)\s+)?/iu, "");
   const typeLabel = type.recommended === "SUPPLY" ? "Suministro" : "Servicio";
@@ -322,7 +328,7 @@ export function createInitialProposal(description: string, catalog: readonly CPV
     scopeDraft,
     needDraft,
     contractType: type,
-    cpvCandidates: rankCpvs(sourceDescription, type.recommended, catalog),
+    cpvCandidates: rankCpvs(relevantDescription, type.recommended, catalog),
     lots: {
       ...lotsProposal(description),
       ...(type.recommended === "SUPPLY" ? {noDivisionJustificationDraft: buildSupplyLotJustificationProposal(objectDraft)} : {}),

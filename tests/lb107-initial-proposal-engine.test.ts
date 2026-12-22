@@ -134,3 +134,14 @@ it("no convierte frases sobre medios y duración de una misma sede de mantenimie
   expect(result.lots.suggestedDefinitions).toEqual([]);
   expect(result.cpvCandidates[0]?.code).toBe("50730000-1");
 });
+
+it("no interpreta un encabezado editorial como una prestación ni lo traslada al objeto",()=>{
+ const a=createInitialProposal("ENSAYO FICTICIO. Servicio de mantenimiento preventivo y correctivo de equipos de climatización de la sede de formación Albor, durante doce meses, con revisiones mensuales y atención de averías, según el inventario de equipos.");
+ expect(a.sourceDescription).toContain("ENSAYO FICTICIO");
+ expect(a.objectDraft).toMatch(/^Servicio de mantenimiento/);
+ expect(a.needDraft).not.toMatch(/ensayo ficticio/i);
+ expect(a.lots.suggestedDefinitions).toEqual([]);
+ const b=createInitialProposal("Objeto del contrato: Formación lingüística del personal técnico en inglés y portugués. Orientación y acompañamiento grupal para personas beneficiarias del proyecto.");
+ expect(b.lots.suggestedDefinitions).toHaveLength(2);
+ expect(b.lots.suggestedDefinitions[0]?.description).toMatch(/^Formación lingüística/);
+});

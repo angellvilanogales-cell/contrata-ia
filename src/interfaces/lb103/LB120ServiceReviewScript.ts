@@ -22,7 +22,7 @@ var groups=[
  ["technical","Inventario, tareas y plazos",[
  ["technical.inventory","Inventario o alcance de partida","textarea"]]],
  ["changes","Modificación",[
- ["modification.reductionPercent","Límite de reducción presupuestaria (%)","integer"],["modification.extensionCents","Valor de las prórrogas (€; 0 si no hay)","money"],["needsBased","¿Hay prestaciones por necesidades (DA 33.ª)?","select",["No","Sí"]],["modification.needsBasedComponents","Prestaciones afectadas por la DA 33.ª (nombre exacto, una por línea)","textarea"],["increase","¿Se prevé modificación al alza por necesidades?","select",["No","Sí"]],
+ ["modification.reductionPercent","Reducción por estabilidad presupuestaria (%; 0 si no se prevé)","integer"],["modification.extensionCents","Valor de las prórrogas (€; 0 si no hay)","money"],["needsBased","¿Hay prestaciones por necesidades (DA 33.ª)?","select",["No","Sí"]],["modification.needsBasedComponents","Prestaciones afectadas por la DA 33.ª (nombre exacto, una por línea)","textarea"],["increase","¿Se prevé modificación al alza por necesidades?","select",["No","Sí"]],
  ["modification.increase.component","Nombre exacto de la prestación unitaria afectada","text"],["modification.increase.extraUnits","Máximo de unidades adicionales","integer"],["modification.increase.cause","Causa objetiva de mayores necesidades","textarea"],["modification.increase.procedure","Cómo se tramita","textarea"]]],
  ["staff","Subrogación",[
  ["subrogation.required","¿Existe obligación de subrogación?","select",["No","Sí"]],["subrogation.reason","Motivación o norma/convenio aplicable","textarea"],["subrogation.source","Referencia a los datos aportados por el empleador","text"],["subrogation.informationPenalty","Penalidad por incumplir el deber de informar sobre la subrogación (pendiente si no se ha concretado)","textarea"]]]
@@ -234,6 +234,10 @@ function editView(){
    if(state.priceGuidanceError)area.append(element("p",state.priceGuidanceError,"warning"));
    if(Array.isArray(state.guidedQuality))area.append(element("p","La calidad se modifica en Criterios de adjudicación. Aquí solo se completa cómo acreditar cada criterio.","info"));
    table(area,"quality",get(data,"award.quality"));
+  }
+  if(g[0]==="changes"&&state.guidedStability!==undefined){
+   var stable=area.querySelector('[data-field="modification.reductionPercent"]');stable.readOnly=true;
+   area.append(element("p","Porcentaje recuperado de Modificaciones. No modifica por sí solo el valor estimado ni implica prever una subida del precio. Revise allí si debe cambiarlo.","info"));
   }
   if(g[0]==="technical")table(area,"tasks",get(data,"technical.tasks"));
   if(g[0]==="staff")table(area,"staff",get(data,"subrogation.staff"));

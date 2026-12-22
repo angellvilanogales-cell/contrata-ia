@@ -1,3 +1,4 @@
+import { hasGuidedNoPlannedModification, readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { serviceDa48Accreditation, serviceDa48Declaration, serviceTenderNoticeDraft } from "./ServiceAsaTenderPublicationDraft";
 import { checkServiceDa48Scope, DA48_ORGANISATIONS, isGenericPenalty, readServiceTenderDecisions, serviceVariantLines } from "./ServiceAsaTenderDecisions";
 import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
@@ -173,6 +174,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const review=parseServiceAsaReview(confirmed(record,"service.asaReviewDecisions"));
   const {increaseCents,target,comparison}=reconcileServiceAsaReview(review,base,gross,ve,extensions,components);
   const {budget,award,technical,modification,subrogation}=review;
+  const guidedStability=readServiceGuidedStability(record.fields);
+  if(guidedStability!==undefined&&guidedStability!==modification.reductionPercent)throw new Error("El porcentaje de estabilidad presupuestaria no coincide con la decisión validada en Modificaciones. Revise ese paso y vuelva a guardar D20.");
+  const noReduction=modification.reductionPercent===0;
   if(options?.variants==="YES"&&!award.quality.length)throw new Error("No se pueden admitir variantes con un criterio único de precio. Revise las variantes en Procedimiento o los criterios en Adjudicación.");
   if(reserved48&&award.pricePoints>49)throw new Error("DA 48.ª: estos servicios del Anexo IV requieren al menos 51 puntos de calidad (art. 145.4 LCSP). Revise Criterios de adjudicación.");
   const variantLines=options?.variantRules?serviceVariantLines(options.variantRules):options?.variantDetail?[options.variantDetail]:[];
@@ -339,7 +343,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     placeholder(909,subrogation.required?(subrogation.informationPenalty||"Pendiente de concretar."):"No procede en este expediente."),
     placeholder(918,paymentType||"Pendiente de confirmar."),
     {index:919,apply:original=>placeholder(919,paymentType==="Pago único"?"No procede. Condición de abono:":"Véanse las condiciones de abono por prestación:").apply(original)+payments.map(line=>p(line)).join("")},
-    {index:980,apply:original=>scoped(scoped(original,">_</text:span>","></text:span>",980),">______</text:span>",`>${modification.reductionPercent}</text:span>`,980)},
+    ...(noReduction&&!modification.increase&&hasGuidedNoPlannedModification(record.fields)?[{index:973,apply:()=>p("Posibilidad de modificación del contrato: no se prevén modificaciones al amparo del artículo 204 LCSP. Sin perjuicio de los supuestos excepcionales del artículo 205 LCSP y de la previsión de resolución por estabilidad presupuestaria.","P126")}]:[]),
+    ...(noReduction?[{index:977,through:980,apply:()=>p("Estabilidad presupuestaria (DA 4.ª de la Ley 3/2012, de Andalucía): no se prevé modificación a la baja por esta causa (0 %). Se mantiene la previsión de resolución por medidas de estabilidad presupuestaria, en los términos del pliego y de la legislación aplicable.","P126")}]:[
+      {index:980,apply:(original:string)=>scoped(scoped(original,">_</text:span>","></text:span>",980),">______</text:span>",`>${modification.reductionPercent}</text:span>`,980)}
+    ]),
     {index:982,apply:()=>p(more,"P108")},
     {index:985,apply:()=>p(moreLimit,"P179")},
     {index:986,apply:()=>p(moreProcess,"P180")},
@@ -412,7 +419,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
         "Tramitación del expediente: "+processingText,
         ...(reserved48?["Reserva de la DA 48.ª sobre todo el contrato. Justificación declarada: "+options?.reserve48Detail]:[]),
         ...(options?.variants==="YES"?["Se admiten variantes en las condiciones indicadas en el PCAP.",...variantLines]:[]),...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
-        ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
+        ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean),"Seguimiento: "+control,...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments]],["Adjudicación y condiciones de ejecución",[priceFormula,...award.quality.map(qual),award.singleJustification||"Pluralidad de criterios.",award.abnormal,special,subDecision]],["Modificación",[`Estabilidad presupuestaria: ${modification.reductionPercent} %; ${noReduction?"no se prevé modificación a la baja por esta causa.":"límite máximo confirmado de reducción."}`,`Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more])]],["Decisiones pendientes",pending],
     ])},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
       ["Objeto técnico",[requirements]],["Lugar y plazo de ejecución",[

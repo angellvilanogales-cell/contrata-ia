@@ -504,3 +504,17 @@ it.skipIf(!asset)("incluye la reserva DA 4.ª en el anuncio aunque no se admitan
     expect(notice).not.toContain("La reserva se aplica a todo el contrato");
   }
 });
+
+it.skipIf(!asset)("reutiliza el 0 % por estabilidad validado sin inventar una modificación",()=>{
+  const base=readFileSync(asset!);
+  const noPlanned={budgetStability:{applicable:false,maximumPercent:0},needsDa33:{applicable:false,maximumPercent:0,limits:[]},other:{applicable:false,maximumPercent:0,description:"No procede",limits:[]}};
+  const review={...CLEAN_REVIEW,modification:{...CLEAN_REVIEW.modification,reductionPercent:0}};
+  const fields={...CLEAN,"execution.plannedModificationRegime":noPlanned,"service.asaReviewDecisions":review};
+  const pack=generateServiceAsaDraft(record(fields),base);
+  const parsed=inspect(pack.bytes);
+  expect(parsed.pcap).toContain("no se prevé modificación a la baja por esta causa (0 %)");
+  expect(parsed.pcap).toContain("Se mantiene la previsión de resolución por medidas de estabilidad presupuestaria");
+  expect(parsed.pcap).toContain("no se prevén modificaciones al amparo del artículo 204 LCSP");
+  expect(parsed.memory).toContain("Estabilidad presupuestaria: 0 %");
+  expect(()=>generateServiceAsaDraft(record({...fields,"service.asaReviewDecisions":CLEAN_REVIEW}),base)).toThrow(/no coincide con la decisión validada en Modificaciones/);
+});

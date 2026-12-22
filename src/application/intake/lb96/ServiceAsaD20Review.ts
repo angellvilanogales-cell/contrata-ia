@@ -1,3 +1,4 @@
+import { readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { readServiceTenderDecisions } from "./ServiceAsaTenderDecisions";
 import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
 import { readServiceGuidedPcap } from "./ServiceAsaGuidedPcap";
@@ -94,6 +95,11 @@ export function serviceD20State(c:AdaptiveStoredCase){
     if(guidedPayment.mode==="SINGLE"&&Array.isArray(rows))values["service.priceComponents"]=rows.map(row=>({...row,paymentCondition:guidedPayment.statement}));
   }
   const tenderDecisions=readServiceTenderDecisions(evidence);
+  const guidedStability=readServiceGuidedStability(evidence);
+  if(guidedStability!==undefined){
+    const current=values["service.asaReviewDecisions"], draft=isObject(current)?current:{};
+    values["service.asaReviewDecisions"]={...draft,modification:{...(isObject(draft.modification)?draft.modification:{}),reductionPercent:guidedStability}};
+  }
   if(tenderDecisions.consequences){
     const current=values["service.asaReviewDecisions"];
     values["service.asaReviewDecisions"]={...(isObject(current)?current:{}),condition:{
@@ -102,7 +108,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
     }};
   }
   return {caseId:c.caseId,selected,compatible,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
-    values,guidedPrice,guidedQuality,guidedPayment,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),pcapCompletion:readServicePcapCompletion(evidence),
+    values,guidedPrice,guidedQuality,guidedPayment,guidedStability,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),pcapCompletion:readServicePcapCompletion(evidence),
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){
