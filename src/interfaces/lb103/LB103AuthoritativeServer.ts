@@ -205,7 +205,8 @@ export function createLB103AuthoritativeServer(
         security.require(security.authenticate(request), "VIEWER");
         const body = await readJson(request);
         const description = typeof body.description === "string" ? body.description : "";
-        sendJson(response, 200, createInitialProposal(description));
+        const selectedCpvType=body.selectedCpvType==="SUPPLY"||body.selectedCpvType==="SERVICE"?body.selectedCpvType:undefined;
+        sendJson(response, 200, createInitialProposal(description,undefined,selectedCpvType));
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/lb108/economic-starting-point") {

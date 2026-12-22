@@ -14,12 +14,14 @@ import { NEW_SUPPLY_VALUES } from "../src/application/universal/LB103SyntheticNe
 import { evaluateLB103DocumentCompletion } from "../src/application/universal/LB103DocumentCompletion";
 import { LB103_AUTHORITATIVE_GENERATION_SCRIPT } from "../src/interfaces/lb103/LB103AuthoritativeGenerationScript";
 import { runLB103NewCaseSelfTest } from "../src/application/universal/LB103NewCaseSelfTest";
-import { assertSupplyAsaAnnexIResidualDecisions } from "../src/application/intake/lb95/SupplyAsaAnnexIResidualCompletion";
+import { assertSupplyAsaAnnexIResidualDecisions, supplyCompensationText } from "../src/application/intake/lb95/SupplyAsaAnnexIResidualCompletion";
 
 describe("LB103 nuevo expediente y selección física", () => {
   it("exige una decisión explícita y cerrada para cada residual del Anexo I",()=>{
     const decisions=NEW_SUPPLY_VALUES["administrative.pcapAnnexIResidualDecisions"];
     expect(()=>assertSupplyAsaAnnexIResidualDecisions(decisions)).not.toThrow();
+    expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions as object,specialConditionPenalties:"Sí",specialConditionPenaltiesDetail:"No procede"})).toThrow(/afirmativa/);
+    expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions as object,specialConditionPenalties:"Sí",specialConditionPenaltiesDetail:"Retirada de embalajes: penalidad del 1 % del precio por incumplimiento acreditado."})).not.toThrow();
     expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions as object,directSubcontractPayments:"Sí/No"})).toThrow(/Pagos directos/);
     expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions as object,goodsAsPayment:undefined})).toThrow(/Entrega de bienes/);
     expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions as object,insuranceRequired:"Pendiente"})).toThrow(/Sí o No/);
@@ -327,4 +329,10 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("Generación documental pendiente");
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain('closure.status!=="HUMAN_VALIDATED"');
   });
+});
+
+it("interpreta cero como régimen supletorio, no exclusión de compensación",()=>{
+ expect(supplyCompensationText("0")).toContain("artículo 152.2 LCSP");
+ expect(supplyCompensationText("0,00")).toContain("Sin cuantía específica");
+ expect(supplyCompensationText("100,00")).toBe("100,00");
 });
