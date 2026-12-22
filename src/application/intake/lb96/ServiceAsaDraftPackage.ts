@@ -1,4 +1,6 @@
-import { renderServiceAnnexI } from "./ServiceAsaAnnexI";
+import { canonicalMemoryPptStructure, type CanonicalNonPcapDocument } from "../../../domain/documentModel/CanonicalMemoryPptStructure";
+import { annexConfirmed } from "./ServiceAsaAnnexShared";
+import { SERVICE_ANNEX_I_DESCRIPTORS, renderServiceAnnexI } from "./ServiceAsaAnnexI";
 import { loadProjectCpvCatalog } from "../lb107/InitialProposalEngine";
 import { hasGuidedNoPlannedModification, readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { serviceDa48Accreditation, serviceDa48Declaration, serviceTenderNoticeDraft } from "./ServiceAsaTenderPublicationDraft";
@@ -118,8 +120,8 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
   const block=(value:Block)=>typeof value==="string"?p(value,"Body"):
     p(value.heading,"Task")+value.rows.map(([label,txt])=>
       `<text:p text:style-name="Detail"><text:span text:style-name="Label">${escape(label)}: </text:span>${xmlText(txt)}</text:p>`).join("");
-  const heading=(label:string)=>`<text:h text:style-name="Section" text:outline-level="1">${escape(label)}</text:h>`;
-  const body=sections.map(([label,values],i)=>heading(`${i+1}. ${label}`)+values.map(block).join("")).join("");
+  const heading=(label:string)=>`<text:h text:style-name="Section" text:outline-level="${/^\d+\.\d+\./u.test(label)?2:1}">${escape(label)}</text:h>`;
+  const body=sections.map(([label,values])=>heading(label)+values.map(block).join("")).join("");
   const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles>
 <style:style style:name="Status" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.35cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="9pt" fo:font-weight="bold" fo:color="#733E22"/></style:style>
 <style:style style:name="Title" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.21cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="17pt" fo:font-weight="bold" fo:color="#154638"/></style:style>
@@ -134,6 +136,14 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
   const manifest=`<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${rootText}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MEDIA}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
   const entry=(name:string,value:string,method:0|8):OdtZipEntry=>({name,bytes:Buffer.from(value),method,modTime:0,modDate:33,externalAttributes:0});
   return writeOdtZip([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)]);
+}
+
+/** Use the same canon as the supply templates. No ad-hoc numbering or omitted common sections. */
+function serviceCanonicalSections(document:CanonicalNonPcapDocument,contents:Readonly<Record<string,readonly Block[]>>) {
+  const sections=canonicalMemoryPptStructure({document,family:"SERVICE"});
+  if(Object.keys(contents).length!==sections.length||sections.some(section=>!contents[section.id]?.length))
+    throw new Error("Cobertura incompleta de los epígrafes del "+document+".");
+  return sections.map(section=>[`${section.number}. ${section.title}`,contents[section.id]!] as const);
 }
 
 /** Only an editable review package: non-mapped Annex I decisions remain visibly pending. */
@@ -225,13 +235,14 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const needsStatement=needsScope===undefined?"Pendiente de confirmar.":
     needsScope.length?`Sí. Prestaciones incluidas: ${needsScope.map(label=>`«${label}»`).join(", ")}. No se aplica al resto de prestaciones.`:"No.";
   const subDecision=`Subrogación: ${subrogation.required?"Sí":"No"}. ${subrogation.reason}`;
-  const tasks=technical.tasks.map((t,i)=>({heading:`3.${i+1}. ${t.scope}`,rows:[
+  const tasks=technical.tasks.map((t,i)=>({heading:`Tarea ${i+1}. ${t.scope}`,rows:[
     ["Alcance y método de ejecución",t.method||"Pendiente de desarrollar, o justificar que el alcance descrito es suficiente."],
     ["Medios y materiales específicos",t.means||"Pendiente de determinar si deben especificarse medios vinculados a esta tarea."],
     ["Frecuencia o activación",t.frequency],["Plazo",t.deadline],["Evidencia de cumplimiento",t.proof],
     ["Criterio técnico de conformidad",t.acceptance||"Pendiente de concretar, o confirmar que la evidencia indicada permite comprobar el resultado."],
   ] as const}));
   const narrativeFields = [
+    ...["administrative.promotingUnit","administrative.competentBody","service.competenceBasis","service.technicalAnnexes","administrative.contractManager","execution.contractManagerFunctions","technical.technicalPurpose","technical.verificationMethods","technical.accessibilityRegime","technical.equivalenceRegime","technical.environmentalTechnicalRegime","technical.specialRequirements","security.informationSecurityRegime","security.incidentContinuityRegime","execution.assignmentRegime","execution.assignmentRequirements","criteria.economicSolvency","criteria.technicalSolvency"].flatMap(key=>{const value=annexConfirmed(record.fields,key);return typeof value==="string"?[[key,value] as const]:[];}),
     ["Título",title],["Objeto",object],["Localidad",locality],["Necesidad",need],["Insuficiencia de medios",ownMeans],["Motivación de lotes",lots],
     ["Prescripciones técnicas",requirements],["Seguimiento",control],["Recepción y conformidad",conforming],
     ["Inventario",technical.inventory],...tasks.map(task=>["Alcance técnico",[task.heading,...task.rows.map(([,v])=>v)].join(" ")] as const),
@@ -435,86 +446,214 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   }
   const rendered=entries.map(x=>x.name===file.name?{...x,bytes:Buffer.from(output,"utf8")}:x);
   if(computeOdtStyleFingerprint(rendered)!==computeOdtStyleFingerprint(entries))throw new Error("El render del borrador ha alterado los estilos del modelo.");
+  const known=(key:string):string=>{
+    const v=annexConfirmed(record.fields,key);
+    return typeof v==="string"?v.trim():"";
+  };
+  const declared=(key:string,missing:string)=>known(key)||"Pendiente: "+missing+".";
+  const optional=(...keys:string[])=>keys.map(known).filter(Boolean);
+  const aRows=(...keys:string[])=>SERVICE_ANNEX_I_DESCRIPTORS.filter(d=>keys.includes(d.key)).flatMap(d=>{
+    const a=annex.answers[d.key];if(!a)return [];
+    return [d.title+": "+d.options.find(o=>o.value===a.choice)?.label+(a.detail?". "+a.detail:"")];
+  });
+  const aDetail=(key:string)=>annex.answers[key]?.detail??"";
+  const sector=aDetail("sectoralRegime");
+  const manager=known("administrative.contractManager"), unit=known("administrative.promotingUnit"), competent=known("administrative.competentBody"), competenceBasis=editorial(record,"service.competenceBasis"), technicalAnnexes=editorial(record,"service.technicalAnnexes");
+  const additionalPending=[
+    ...(!unit?["Pendiente en Memoria §1: identificar la unidad promotora."]:[]),
+    ...(!competenceBasis?["Pendiente en Memoria §1: acreditar la competencia y, si procede, la delegación del órgano."]:[]),
+    ...(!known("technical.technicalPurpose")?["Pendiente en PPT §1: validar la finalidad técnica en Prescripciones técnicas."]:[]),
+    ...(!known("technical.accessibilityRegime")?["Pendiente en PPT §4: validar accesibilidad."]:[]),
+    ...(!known("technical.equivalenceRegime")?["Pendiente en PPT §4: validar marcas y equivalencias."]:[]),
+    ...(!known("technical.environmentalTechnicalRegime")?["Pendiente en PPT §11: validar requisitos ambientales."]:[]),
+    ...(!manager?["Pendiente en PPT §2 y Memoria §17: identificar la persona o unidad responsable."]:[]),
+    ...(!known("criteria.economicSolvency")||!known("criteria.technicalSolvency")?["Pendiente en Memoria §10: validar los textos sobre acreditación de solvencia."]:[]),
+    ...(!known("guarantees.definitiveGuaranteeRegime")?["Pendiente en Memoria §12: validar el régimen de garantías."]:[]),
+    ...(!known("execution.assignmentRegime")?["Pendiente en Memoria §14: validar el régimen de cesión."]:[]),
+    ...(!technicalAnnexes?["Pendiente en PPT §12: verificar si se requieren anexos técnicos adicionales, su identificación y versión."]:[]),
+    "Pendiente de prueba de operatividad: simular ofertas, bajas, empates, penalidades, recepción y pagos aplicables.",
+  ];
+  pending.push(...additionalPending);
+  const memorySections:Record<string,readonly Block[]>={
+    BACKGROUND_COMPETENCE:[
+      "La presente memoria se formula para motivar la contratación de los servicios descritos conforme a los artículos 28 y 116 de la LCSP.",
+      "Órgano de contratación: "+sentence(authority),
+      unit?"Unidad promotora: "+sentence(unit):"Pendiente: identificar la unidad promotora.",
+      ...(competent?["Órgano competente declarado: "+sentence(competent)]:[]),
+      competenceBasis?"Norma de competencia y delegación: "+sentence(competenceBasis):"Pendiente: acreditar la competencia y, en su caso, la delegación. No se presume a partir del nombre del órgano.",
+    ],
+    NEED_SUITABILITY:[
+      sentence(need),
+      "La adecuación de la prestación propuesta a esa necesidad se examina a partir del alcance técnico, los resultados y las evidencias definidos en el PPT.",
+      ...optional("technical.technicalPurpose"),
+    ],
+    INSUFFICIENCY_OF_MEANS:[
+      "Justificación de insuficiencia de medios propios (artículo 116.4.f de la LCSP):",sentence(ownMeans),
+    ],
+    OBJECT_NATURE_CPV:[
+      sentence(object),`La prestación se encuadra en la categoría de servicios. El código CPV principal identificado es ${cpvDisplay}.`,
+      ...(locality?[`La localidad principal de ejecución es ${locality}.`]:[]),`Las sedes comprendidas en el contrato son: ${sites.join("; ")}.`,
+      ...aRows("nuts","sectoralRegime"),
+      "El alcance técnico se concreta en el PPT; el PCAP regula las condiciones administrativas de licitación y ejecución.",
+    ],
+    LOTS:[
+      "Se configura un único contrato, sin división en lotes. La motivación específica es la siguiente:",sentence(lots),
+      "La decisión debe apreciarse atendiendo a los efectos que una ejecución por contratistas distintos tendría sobre la prestación, de acuerdo con el artículo 99.3 LCSP; no se fundamenta únicamente en la cuantía.",
+      ...(reserved4?[`Reserva de participación conforme a la disposición adicional 4.ª de la LCSP, a favor de ${reserveName}; ámbito: totalidad del contrato.`]:[]),
+      ...(reserved48?["Reserva de la DA 48.ª sobre todo el contrato. Justificación declarada: "+options?.reserve48Detail]:[]),
+    ],
+    BUDGET_PRICE:[
+      `El presupuesto base de licitación se calcula para el periodo inicial de ${duration} meses: ${totals[0]}`,
+      "Desglose de costes empleado en la estimación (artículos 100 y 102 LCSP):",...costs,
+      "El precio se descompone en las prestaciones identificadas, respetando la modalidad de cada una:",...economics,
+      ...(components.some(r=>r.mode==="UNIT")?["Las cantidades estimadas se utilizan para determinar el presupuesto; la retribución se ajustará a la ejecución y las condiciones de abono previstas en el PCAP."]:[]),
+      ...aRows("performancePrice"),`Contratación por necesidades (DA 33.ª): ${needsStatement}`,
+    ],
+    ESTIMATED_VALUE:[
+      totals[1]!,"El valor estimado se obtiene sin IVA, incorporando los importes de prórrogas y modificaciones al alza previstos; no equivale al presupuesto base con IVA.",
+    ],
+    FUNDING_ANNUALITIES:[
+      "La financiación se efectúa con fondos propios.",`Tramitación del gasto: ${budget.processing}.`,
+      ...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`),
+      "Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda.",
+    ],
+    DURATION_EXTENSIONS:[
+      `Se establece un plazo inicial de ejecución de ${duration} meses.`,
+      extensions?`Se contempla una prórroga de ${extensions} meses en los términos del PCAP.`:"No se contempla prórroga del contrato.",
+      ...aRows("partialDeadlines","extensionNotice"),
+    ],
+    PROCEDURE_PROCESSING:[
+      `El procedimiento seleccionado es el abierto simplificado abreviado (artículo 159.6 LCSP). El valor estimado calculado (${cash(ve)}, IVA excluido) es inferior a 60.000 € y los criterios incorporados a este borrador se evalúan automáticamente. Debe constar en el expediente que la prestación no tiene carácter intelectual y concurren las restantes condiciones legales.`,
+      "Tramitación del expediente: "+processingText,
+      ...(options?.mesa?["Constitución de mesa de contratación: "+answer(options.mesa)+"."]:[]),
+      ...aRows("bindingClarifications","nonAwardCompensation","withdrawalCompensation","article129","representationReview"),
+      ...(options?.variants==="YES"?["Se admiten variantes en las condiciones indicadas en el PCAP.",...variantLines]:options?.variants==="NO"?["No se admiten variantes respecto a la prestación definida."]:[]),
+    ],
+    CAPACITY_SOLVENCY:[
+      ...(sourcePcap.authorization?[sourcePcap.authorization.text]:["Pendiente: confirmar la habilitación específica."]),
+      declared("criteria.economicSolvency","validar la acreditación de solvencia económica"),
+      declared("criteria.technicalSolvency","validar la acreditación de solvencia técnica"),
+      "La exención de acreditación de solvencia en el procedimiento abreviado no elimina los requisitos legales de capacidad, ausencia de prohibiciones y habilitación que correspondan.",
+      sentence(subDecision),
+    ],
+    AWARD_CRITERIA:[
+      `La valoración de las ofertas se distribuye sobre un máximo de 100 puntos: ${award.pricePoints} por precio y ${100-award.pricePoints} por calidad. La metodología y la acreditación han de coincidir con el PCAP y sus anexos.`,
+      priceFormula,...award.quality.flatMap(q=>[qual(q),`Acreditación del criterio «${q.name}»: ${sentence(q.proof)}`]),
+      award.singleJustification||"Se emplea una pluralidad de criterios; la motivación de cada criterio de calidad se vincula a los resultados concretos de la prestación.",
+      "Régimen de ofertas anormalmente bajas (artículo 149 LCSP):",sentence(award.abnormal),
+      ...optional("criteria.tieBreakCriteria"),
+    ],
+    GUARANTEES:[
+      ...optional("guarantees.provisionalGuaranteeJustification"),
+      declared("guarantees.definitiveGuaranteeRegime","confirmar el régimen de garantía definitiva"),
+      ...optional("guarantees.complementaryGuaranteeJustification"),
+      completion.warrantyText||"Pendiente: confirmar el plazo y régimen de garantía contractual.",
+      ...aRows("insurance"),
+    ],
+    SPECIAL_EXECUTION:[
+      "Condiciones vinculadas al objeto del contrato (artículo 202 LCSP):",sentence(special),
+      ...optional("execution.specialExecutionConditionsJustification"),
+      ...(consequences?[...essential,...serious,...penalties]:[]),...aRows("socialPenalties","protectedExecution"),
+    ],
+    SUBCONTRACTING_ASSIGNMENT:[
+      ...Object.values(sub.rules).filter(Boolean),
+      declared("execution.assignmentRegime","confirmar el régimen de cesión"),...optional("execution.assignmentRequirements"),
+      ...aRows("assignmentGround","subInfringement","subDirectPay","subPaymentCheck","subSecurity"),
+    ],
+    MODIFICATIONS:[
+      `Estabilidad presupuestaria: ${modification.reductionPercent} %; ${noReduction?"no se prevé modificación a la baja por esta causa.":"límite máximo confirmado de reducción."}`,
+      `Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more]),
+      "Las modificaciones deberán tramitarse conforme al régimen del PCAP y a los artículos 203 a 207 LCSP; no se autoriza ampliar unilateralmente las prestaciones.",
+      ...aRows("suspensionDamages"),
+    ],
+    PRICE_REVISION:[
+      ...(completion.noRevision?[completion.priceRevisionText]:completion.affirmativeRevision?[completion.affirmativeRevision.justification,completion.affirmativeRevision.weights,completion.affirmativeRevision.indices,completion.affirmativeRevision.formula,completion.affirmativeRevision.limits]:["Pendiente: confirmar el régimen de revisión de precios."]),
+    ],
+    MANAGEMENT_EXECUTION_PAYMENT:[
+      ...(manager?["Responsable: "+sentence(manager)]:["Pendiente: identificar la persona o unidad responsable del contrato."]),sentence(control),sentence(conforming),
+      ...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments,
+      ...optional("execution.invoiceSubmissionRegime"),
+      ...aRows("workPlan","advancePayments","delayPenalties","defectPenalties","partialPenalties","ipRights"),
+    ],
+    DATA_SECURITY:[
+      ...([completion.data,completion.agreement,completion.ensText,completion.servers,completion.transfers].filter(Boolean)),
+      ...optional("security.informationSecurityRegime","security.incidentContinuityRegime"),
+      ...aRows("confidentialInformation","confidentialTerm","ensAdditional",...SERVICE_ANNEX_I_DESCRIPTORS.filter(d=>d.processorOnly).map(d=>d.key)),
+      ...(!completion.scenario?["Pendiente: definir el escenario de protección de datos."]:[]),
+    ],
+    CONCLUSION_PROPOSAL:[
+      "El documento constituye un borrador de revisión. No se propone aprobar ni licitar hasta cerrar las decisiones pendientes, comprobar la coherencia de los documentos y obtener las validaciones administrativas y jurídicas que procedan.",
+      ...pending,
+    ],
+  };
+  const pptSections:Record<string,readonly Block[]>={
+    TECHNICAL_OBJECT_SCOPE:[
+      known("technical.technicalPurpose")?sentence(known("technical.technicalPurpose")):"El presente pliego establece el alcance técnico del servicio identificado en su título, con arreglo a las operaciones y resultados definidos en el apartado 4.",
+      "Las prestaciones se limitan al inventario y las tareas descritas; una referencia a un medio o técnica de ejecución no amplía por sí sola el alcance contratado.",
+    ],
+    TECHNICAL_MANAGEMENT:[
+      ...(manager?["Interlocución con la unidad responsable: "+sentence(manager)]:["Pendiente: identificar la unidad responsable de la interlocución técnica."]),
+      ...optional("execution.contractManagerFunctions"),
+      "La empresa organizará sus medios y coordinará las actuaciones con la unidad responsable, conforme al alcance validado.",
+    ],
+    TERM_LOCATION_DELIVERY:[
+      ...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`,`Plazo inicial: ${duration} meses.`,
+      extensions?`Prórroga prevista de ${extensions} meses conforme al PCAP.`:"No se contempla prórroga.",
+      ...(aDetail("partialDeadlines")?[aDetail("partialDeadlines").split(/\n/).map(x=>x.replace(/^(\d+)\s*\|\s*/,"Mes $1 desde el inicio: ")).join("\n")]:[]),
+      "Cada frecuencia o plazo particular se aplica dentro del periodo contractual y cuando se active la tarea.",
+    ],
+    MINIMUM_TECHNICAL_REQUIREMENTS:[
+      sentence(requirements),"Inventario o ámbito material:",sentence(technical.inventory),
+      ...(sector?["Normativa sectorial aplicable a la prestación: "+sentence(sector)]:[]),
+      ...optional("technical.accessibilityRegime","technical.equivalenceRegime","technical.specialRequirements"),
+      ...tasks,
+    ],
+    PERSONNEL_MATERIAL_MEANS:[
+      ...technical.tasks.map(t=>`${t.scope}: ${t.means||"Pendiente: determinar si deben especificarse medios vinculados a esta tarea."}`),
+    ],
+    SERVICE_PERSONNEL_SUBROGATION:[
+      "La organización operativa se ajustará a las frecuencias y plazos de cada tarea. Los medios se destinan al servicio sin interferir en la autonomía organizativa de la contratista.",
+      subrogation.required?"La información laboral y el régimen de subrogación se recogen en el PCAP; el PPT no reproduce datos del personal.":"Según la decisión validada, no procede incorporar información de subrogación al PPT.",
+    ],
+    COORDINATION_QUALITY:[
+      sentence(control),...optional("technical.verificationMethods"),
+      ...(aDetail("workPlan")?[sentence(aDetail("workPlan"))]:[]),
+      ...technical.tasks.map(t=>`${t.scope}: ${t.proof}`),
+    ],
+    RECEPTION_CONFORMITY:[
+      "La conformidad se referirá a la prestación realmente ejecutada y a las prescripciones, plazos y criterios técnicos establecidos.",sentence(conforming),
+      ...technical.tasks.map(t=>`${t.scope}: ${t.acceptance||"Pendiente: criterio técnico de conformidad."}`),
+    ],
+    TECHNICAL_OBLIGATIONS:[
+      "La contratista ejecutará las prestaciones con los medios, frecuencias, plazos y resultados descritos en los apartados técnicos, sin añadir obligaciones de licitación ni de solvencia.",
+      ...(aDetail("workPlan")?["Programa de trabajo: "+sentence(aDetail("workPlan"))]:[]),
+      ...(sector?["La ejecución respetará la normativa sectorial identificada en el apartado 4."]:[]),
+      "Condiciones especiales con repercusión técnica y evidencias validadas:",sentence(special),
+    ],
+    WARRANTY_SUPPORT:[
+      completion.warrantyText||"Pendiente: comprobar el plazo de garantía contractual validado en Garantías.",
+      "Los requisitos de mantenimiento y atención de incidencias durante la prestación son los definidos por tarea. No se introducen nuevos plazos de soporte por analogía.",
+    ],
+    INFORMATION_SECURITY:[
+      ...([completion.data,completion.agreement,completion.ensText,completion.servers,completion.transfers].filter(Boolean)),
+      ...optional("security.informationSecurityRegime","security.incidentContinuityRegime"),
+      ...(aDetail("confidentialInformation")?["Información sujeta a confidencialidad: "+sentence(aDetail("confidentialInformation"))]:[]),
+      ...(!completion.scenario?["Pendiente: definir el escenario de datos y seguridad."]:[]),
+    ],
+    ENVIRONMENT_WASTE:[
+      ...optional("technical.environmentalTechnicalRegime"),
+      "Las obligaciones ambientales y de gestión de residuos comprendidas en las condiciones especiales se verificarán, cuando resulten aplicables, conforme a las evidencias del apartado 8.",
+    ],
+    TECHNICAL_DOCUMENTATION_ANNEXES:[
+      "Las evidencias de ejecución se identificarán por tarea:",...technical.tasks.map(t=>`${t.scope}: ${t.proof}`),
+      "Inventario o ámbito técnico: consta en el apartado 4 de este borrador.",
+      technicalAnnexes?sentence(technicalAnnexes):"Pendiente: comprobar si procede incorporar anexos técnicos adicionales, identificarlos y verificar sus versiones antes de aprobar el PPT.",
+    ],
+  };
   const docs=[
     {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(rendered)},
-    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,[
-      ["Antecedentes, necesidad e insuficiencia de medios propios",[
-        "La presente memoria se formula para motivar la contratación de los servicios descritos, de acuerdo con los artículos 28 y 116 de la LCSP. La necesidad concreta que se pretende satisfacer es la siguiente:",
-        sentence(need),
-        "Respecto a la posibilidad de realizar las actuaciones mediante recursos de la propia Administración, consta la siguiente justificación de insuficiencia de medios (artículo 116.4.f de la LCSP):",
-        sentence(ownMeans),
-        "La adecuación de la prestación propuesta a esa necesidad se examina a partir del alcance técnico, los resultados y las evidencias de cumplimiento definidos en el PPT."
-      ]],["Objeto y ámbito material de la prestación",[
-        sentence(object),`La prestación se encuadra en la categoría de servicios. El código CPV principal identificado es ${cpvDisplay}.`,
-        ...(locality?[`La localidad principal de ejecución es ${locality}.`]:[]),`Las sedes comprendidas en el contrato son: ${sites.join("; ")}.`,
-        "El alcance técnico se concreta en las tareas, su periodicidad o activación y las comprobaciones previstas en el PPT. El PCAP regula su contratación y las condiciones administrativas de ejecución."
-      ]],["Justificación de la no división en lotes",[
-        "Se configura un único contrato, sin división en lotes. La motivación específica que se incorpora al expediente es la siguiente:",
-        sentence(lots),
-        "La decisión debe apreciarse atendiendo a los efectos que una ejecución por contratistas distintos tendría sobre la prestación, de acuerdo con el artículo 99.3 de la LCSP; no se fundamenta únicamente en la cuantía del contrato."
-      ]],["Presupuesto base de licitación, determinación del precio y valor estimado",[
-        `El presupuesto base de licitación se calcula para el periodo inicial de ${duration} meses, con el siguiente desglose:`, ...totals,
-        "El desglose de costes empleado en la estimación es el siguiente (artículos 100, 101 y 102 de la LCSP):",...costs,
-        "El precio se descompone en las prestaciones identificadas a continuación, respetando la modalidad de cada una:",...economics,
-        ...(components.some(r=>r.mode==="UNIT")?["En las prestaciones a precio unitario, las cantidades estimadas se utilizan para determinar el presupuesto; la retribución se ajustará a la ejecución y a las condiciones de abono previstas en el PCAP."]:[]),
-        ...(completion.noRevision?[completion.priceRevisionText]:completion.affirmativeRevision?[completion.affirmativeRevision.justification,completion.affirmativeRevision.weights,completion.affirmativeRevision.indices,completion.affirmativeRevision.formula,completion.affirmativeRevision.limits]:[]),
-        "El valor estimado se obtiene sin IVA, incorporando los importes de las prórrogas y modificaciones al alza que se hayan previsto; no equivale al presupuesto base con IVA.",
-        "La distribución del presupuesto por ejercicio es la siguiente:",...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`),
-        "Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda."
-      ]],["Duración y financiación",[
-        `Se establece un plazo inicial de ejecución de ${duration} meses.`,extensions?`Se contempla una prórroga de ${extensions} meses en los términos del PCAP.`:"No se contempla prórroga del contrato.",
-        "La financiación se efectúa con fondos propios. El régimen de duración, comienzo y eventual prórroga debe ajustarse al establecido en el PCAP."
-      ]],["Elección del procedimiento y condiciones de participación",[
-        `El procedimiento seleccionado es el abierto simplificado abreviado, previsto en el artículo 159.6 de la LCSP. El valor estimado calculado (${cash(ve)}, IVA excluido) es inferior a 60.000 € y los criterios incorporados a este borrador se evalúan automáticamente. Debe constar en el expediente la comprobación de que la prestación no tiene carácter intelectual y concurren las restantes condiciones legales.`,
-        "Órgano de contratación: "+sentence(authority),"Tramitación del expediente: "+processingText,
-        ...(reserved4?[`Se prevé reserva de participación conforme a la disposición adicional 4.ª de la LCSP, a favor de ${reserveName}; ámbito: totalidad del contrato.`]:[]),
-        ...(reserved48?["Reserva de la DA 48.ª sobre todo el contrato. Justificación declarada: "+options?.reserve48Detail]:[]),
-        ...(options?.variants==="YES"?["Se admiten variantes en las condiciones indicadas en el PCAP.",...variantLines]:options?.variants==="NO"?["No se admiten variantes respecto a la prestación definida."]:[]),
-        ...(sourcePcap.authorization?[sourcePcap.authorization.text]:[]),
-        ...[sub.rules.general,sub.rules.critical,sub.rules.payments].filter(Boolean)
-      ]],["Criterios de adjudicación y justificación de su vinculación",[
-        `La valoración de las ofertas se distribuye sobre un máximo de 100 puntos: ${award.pricePoints} por precio y ${100-award.pricePoints} por calidad. La metodología y la acreditación han de ser las mismas en el PCAP, la oferta y la valoración.`,
-        priceFormula,...award.quality.flatMap(q=>[qual(q),`Acreditación del criterio «${q.name}»: ${sentence(q.proof)}`]),
-        award.singleJustification||"Se emplea una pluralidad de criterios; la motivación de cada criterio de calidad se vincula a los resultados concretos de la prestación indicados anteriormente.",
-        "Para la detección de proposiciones anormalmente bajas se aplicará el régimen recogido en el PCAP de conformidad con el artículo 149 de la LCSP:",sentence(award.abnormal)
-      ]],["Ejecución, seguimiento, condiciones especiales y abono",[
-        "El control de la ejecución se efectuará mediante las actuaciones y la documentación siguientes:",sentence(control),
-        "La comprobación para la recepción y conformidad se ajustará al régimen establecido para el contrato:",sentence(conforming),
-        "Se incorpora la siguiente condición especial de ejecución en relación con el objeto del contrato (artículo 202 de la LCSP):",sentence(special),
-        ...(consequences? [...essential,...serious,...penalties]:[]),
-        ...(paymentType?[`La forma de pago prevista es: ${paymentType.toLowerCase()}.`]:[]), ...payments,
-        "La incidencia de una eventual obligación de subrogación se determina por la normativa, el convenio o acuerdo aplicable (artículo 130 LCSP):",sentence(subDecision)
-      ]],["Régimen de modificaciones",[
-        `Estabilidad presupuestaria: ${modification.reductionPercent} %; ${noReduction?"no se prevé modificación a la baja por esta causa.":"límite máximo confirmado de reducción."}`,
-        `Contratación por necesidades (DA 33.ª): ${needsStatement}`,...(modification.increase?[more,moreLimit,moreProcess]:[more]),
-        "La previsión anterior no autoriza la ampliación unilateral de las prestaciones: las modificaciones deberán tramitarse conforme al régimen del PCAP y a los artículos 203 a 207 de la LCSP."
-      ]],["Decisiones particulares del Anexo I",annex.answered.length?annex.answered:["Las decisiones particulares todavía requieren confirmación en sus pasos de origen."]],["Decisiones pendientes",pending],
-    ])},
-    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,[
-      ["Objeto técnico",[
-        "El presente pliego establece el alcance técnico del servicio y las condiciones de ejecución y comprobación de las prestaciones comprendidas en el contrato.",
-        sentence(requirements),
-        "Las prestaciones se desarrollarán con sujeción al inventario o alcance de partida y a las tareas descritas en este documento. No se entenderán incorporados al contrato trabajos ajenos a dicho alcance por la mera mención de una técnica o medio de ejecución."
-      ]],["Ámbito territorial y duración del servicio",[
-        ...(locality?[`Localidad principal: ${locality}.`]:[]),`Sedes de ejecución: ${sites.join("; ")}.`,`Plazo inicial: ${duration} meses.`,
-        extensions?`Podrá contemplarse una prórroga de ${extensions} meses conforme al PCAP.`:"No se contempla prórroga.",
-        "Las frecuencias y los plazos particulares consignados para cada tarea se aplicarán dentro del periodo de ejecución contractual y de acuerdo con la activación prevista para dicha tarea."
-      ]],["Descripción detallada del alcance y prescripciones de ejecución",[
-        "El inventario o ámbito material sobre el que se han definido las prestaciones es el siguiente:",sentence(technical.inventory),
-        "Para cada actuación se identifica su alcance, desarrollo, medios cuando procedan, frecuencia o hecho que la activa, plazo de ejecución, evidencia y criterio de conformidad. Su contenido deberá ser verificable durante la ejecución.",
-        ...tasks
-      ]],["Documentación de la prestación y seguimiento",[
-        "El resultado de las actuaciones deberá poder relacionarse con las tareas y comprobaciones definidas en el apartado anterior. Las evidencias previstas en cada tarea permitirán comprobar el alcance realizado y los plazos aplicables.",
-        "El régimen de seguimiento específico es el siguiente:",sentence(control)
-      ]],["Comprobación de resultados, recepción y conformidad",[
-        "La conformidad se referirá a la prestación realmente ejecutada y a la comprobación de las prescripciones, plazos y criterios técnicos establecidos. La evidencia de ejecución no sustituye la conformidad que corresponda a la Administración.",
-        sentence(conforming),
-        "Las incidencias que afecten al cumplimiento se tratarán conforme al PCAP y al régimen de seguimiento descrito, sin alterar unilateralmente el alcance contratado."
-      ]],["Condiciones especiales con repercusión técnica",[
-        "Las condiciones especiales de ejecución establecidas en el PCAP se verificarán, en su vertiente técnica, con arreglo a las siguientes actuaciones y evidencias:",
-        sentence(special)
-      ]],
-    ])},
+    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections))},
+    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",pptSections))},
   ];
   const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];
   const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,

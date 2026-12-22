@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { readOdtZip } from "../src/application/intake/lb23/OdtPackageCodec";
+import { canonicalMemoryPptStructure, auditCanonicalMemoryPptHeadings } from "../src/domain/documentModel/CanonicalMemoryPptStructure";
 import { generateServiceAsaDraft } from "../src/application/intake/lb96/ServiceAsaDraftPackage";
 import { parseServicePriceComponents } from "../src/application/intake/lb96/ServiceAsaDraftEconomics";
 import type { UniversalEvidenceRecord } from "../src/application/intake/lb52/UniversalEvidenceWorkspace";
@@ -285,8 +286,8 @@ it.skipIf(!asset)("revisa redacción y separación documental en dos expedientes
     expect(ppt).not.toContain(fixture.object);
     expect(memory).toContain(fixture.need);
     expect(xml("PPT_BORRADOR.odt")).toContain("<text:line-break/>");
-    expect(ppt).toContain("3.1. "+fixture["service.asaReviewDecisions"].technical.tasks[0].scope);
-    expect(ppt).toContain("3.2. "+fixture["service.asaReviewDecisions"].technical.tasks[1].scope);
+    expect(ppt).toContain("Tarea 1. "+fixture["service.asaReviewDecisions"].technical.tasks[0].scope);
+    expect(ppt).toContain("Tarea 2. "+fixture["service.asaReviewDecisions"].technical.tasks[1].scope);
     if(name==="Archivo_Azahar"){
       expect(pcap).toMatch(/2027\s+10\.890,00 €\s+SIMULACIÓN AZ-227\s+2028\s+10\.890,00 €/u);
       expect(pcap).toContain("SIM-01 · Pactos");
@@ -595,4 +596,38 @@ it.skipIf(!asset)("materializa ambas ramas de revisión afirmativa desde la deci
     const incompatible=generateServiceAsaDraft(record({...CLEAN,"economic.priceRevisionPhysicalProfileSupported":false,"economic.priceRevisionRegime":r.priceRevisionRegime}),readFileSync(asset!));
     expect(inspect(incompatible.bytes).pcap).toContain("Revisión de precios: pendiente de confirmar");
   }
+});
+
+it.skipIf(!asset)("aplica físicamente todos los epígrafes del Manual V03 y no inventa la competencia o anexos",()=>{
+  const base=readFileSync(asset!);
+  const vars={...HVAC,"administrative.promotingUnit":"Unidad promotora ficticia de instalaciones",
+    "service.competenceBasis":"Simulación de título competencial: revisar la norma real antes de aprobar.",
+    "service.technicalAnnexes":"No se requieren anexos externos en este ensayo; el inventario figura en el apartado 4.",
+    "technical.technicalPurpose":"Disponibilidad de la climatización durante las actividades.",
+    "technical.accessibilityRegime":"Accesibilidad: no se fija requisito adicional en el ensayo, sin perjuicio de la normativa aplicable.",
+    "technical.equivalenceRegime":"No se imponen marcas.",
+    "technical.environmentalTechnicalRegime":"Gestión separada de residuos del mantenimiento.",
+    "criteria.economicSolvency":"No se exige acreditar solvencia económica en el procedimiento abreviado.",
+    "criteria.technicalSolvency":"No se exige acreditar solvencia técnica en el procedimiento abreviado."};
+  const pack=generateServiceAsaDraft(record(vars),base), files=readOdtZip(pack.bytes);
+  for(const [document,name] of [["MEMORY","MEMORIA_BORRADOR.odt"],["PPT","PPT_BORRADOR.odt"]] as const){
+    const xml=Buffer.from(readOdtZip(files.find(f=>f.name===name)!.bytes).find(e=>e.name==="content.xml")!.bytes).toString("utf8");
+    const headings=[...xml.matchAll(/<text:h [^>]+>([0-9.]+)\. ([^<]+)<\/text:h>/gu)].map(m=>({number:m[1]!,title:m[2]!}));
+    expect(auditCanonicalMemoryPptHeadings({document,family:"SERVICE",headings}).blockers).toEqual([]);
+    expect(headings.filter(h=>!h.number.includes("."))).toHaveLength(document==="MEMORY"?19:12);
+    expect(headings).toHaveLength(canonicalMemoryPptStructure({document,family:"SERVICE"}).length);
+  }
+  const doc=inspect(pack.bytes);
+  expect(doc.memory).toContain("Unidad promotora ficticia de instalaciones");
+  expect(doc.memory).toContain("Simulación de título competencial");
+  expect(doc.memory).toMatch(/6\. Valor estimado del contrato y método de cálculo/);
+  expect(doc.ppt).toContain("Gestión separada de residuos del mantenimiento.");
+  expect(doc.ppt).toContain("No se imponen marcas.");
+  expect(doc.ppt).toContain("No se requieren anexos externos");
+  expect(doc.ppt).not.toContain("19.680,00");
+  expect(pack.manifest.pending.join(" ")).not.toContain("acreditar la competencia");
+  const missing=generateServiceAsaDraft(record(HVAC),base);
+  expect(missing.manifest.pending.join(" ")).toContain("acreditar la competencia");
+  expect(missing.manifest.pending.join(" ")).toContain("anexos técnicos adicionales");
+  expect(missing.manifest.pending.join(" ")).toContain("prueba de operatividad");
 });

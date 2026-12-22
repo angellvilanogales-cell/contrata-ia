@@ -7,7 +7,7 @@ var common=[
  ["technical.executionLocality","Localidad principal (municipio, no sede)","text"],["service.paymentType","Forma de pago","select",["Pago único","Pagos parciales"]],
  ["object","Objeto detallado del contrato","textarea"],["cpvMain","Código CPV","text"],["need","Necesidad a cubrir","textarea"],
  ["service.insufficiencyOfOwnMeansJustification","Insuficiencia de medios propios","textarea"],["lots.noDivisionJustification","Motivo de no dividir en lotes","textarea"],
- ["administrative.contractingAuthority","Órgano de contratación","text"],["technical.executionLocations","Sedes de ejecución (una por línea)","textarea"],
+ ["administrative.contractingAuthority","Órgano de contratación","text"],["administrative.promotingUnit","Unidad promotora (si consta)","text"],["service.competenceBasis","Norma de competencia y delegación aplicable (si consta)","text"],["service.technicalAnnexes","Anexos técnicos: identificación y versión, o justificar que no proceden","text"],["technical.executionLocations","Sedes de ejecución (una por línea)","textarea"],
  ["technical.technicalRequirements","Prescripciones técnicas","textarea"],["service.performanceControlRegime","Seguimiento de la prestación","textarea"],
  ["execution.receiptAndAcceptanceRegime","Recepción y conformidad","textarea"],["durationMonths","Plazo inicial (meses)","integer"],["extensionMonths","Prórrogas (meses; 0 si no hay)","integer"],
  ["economic.initialVatAmountCents","IVA inicial (€)","money"]
@@ -127,8 +127,8 @@ function rowValues(key){
  });return out;
 }
 function collect(){
- var optional=["service.documentTitle","technical.executionLocality","service.paymentType"];
- var x=fields(form,common,optional); optional.forEach(function(k){x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
+ var optional=["service.documentTitle","technical.executionLocality","service.paymentType","administrative.promotingUnit","service.competenceBasis","service.technicalAnnexes"];
+ var x=fields(form,common,optional); optional.forEach(function(k){if(k==="administrative.promotingUnit"&&!x[k])delete x[k];else x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
  var rows=rowValues("components"), annualities=rowValues("annualities"), quality=rowValues("quality"), tasks=rowValues("tasks");
  var review={}, choices=fields(form,[groups[3][2].find(function(f){return f[0]==="increase";}),groups[4][2][0]]);
  groups.forEach(function(g){g[2].forEach(function(f){

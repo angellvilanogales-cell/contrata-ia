@@ -57,7 +57,7 @@ export const CANONICAL_MEMORY_CORE: readonly CanonicalDocumentSection[] = [
   {id:"MODIFICATIONS",number:"15",title:"Modificaciones previstas",scope:"CORE",document:"MEMORY",legalArticles:["LCSP-204"],sourceBasis:ALL_CORPUS},
   {id:"PRICE_REVISION",number:"16",title:"Revisión de precios",scope:"CORE",document:"MEMORY",legalArticles:["LCSP-103"],sourceBasis:ALL_CORPUS},
   {id:"MANAGEMENT_EXECUTION_PAYMENT",number:"17",title:"Responsable del contrato, ejecución, recepción y pago",scope:"CORE",document:"MEMORY",legalArticles:["LCSP-62","LCSP-198","LCSP-210"],sourceBasis:ALL_CORPUS},
-  {id:"DATA_SECURITY",number:"18",title:"Protección de datos y seguridad de la información",scope:"CORE",document:"MEMORY",legalArticles:["LCSP-122.2"],sourceBasis:ALL_CORPUS},
+  {id:"DATA_SECURITY",number:"18",title:"Protección de datos personales y seguridad de la información",scope:"CORE",document:"MEMORY",legalArticles:["LCSP-122.2"],sourceBasis:ALL_CORPUS},
   {id:"CONCLUSION_PROPOSAL",number:"19",title:"Conclusión y propuesta",scope:"CORE",document:"MEMORY",legalArticles:["LCSP-28","LCSP-116"],sourceBasis:ALL_CORPUS},
 ] as const;
 

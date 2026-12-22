@@ -209,6 +209,9 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   for(const [k,v] of Object.entries({
    "service.insufficiencyOfOwnMeansJustification":"Ensayo ficticio: la unidad promotora no dispone de técnicos ni equipos propios para las revisiones.",
    "administrative.contractingAuthority":"Órgano de contratación simulado del Centro Arrayán",
+   "administrative.promotingUnit":"Unidad promotora ficticia de instalaciones Arrayán",
+   "service.competenceBasis":"Título competencial simulado; comprobar norma y delegación reales antes de aprobar.",
+   "service.technicalAnnexes":"No se requieren anexos externos en este ensayo; el inventario figura en el PPT.",
    "budget.processing":"Ordinaria",
    "budget.labour":"Hipótesis del ensayo: 8.400 € de personal técnico y 2.544 € de otros costes directos. No son salarios ni precios acreditados.",
    "technical.inventory":"Inventario inicial simulado: dos bombas de calor y seis unidades interiores del Centro Cívico Arrayán.",
@@ -276,6 +279,13 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   const odtXml=(zip,doc)=>Buffer.from(readOdtZip(readOdtZip(readFileSync(zip)).find(x=>x.name===doc).bytes).find(x=>x.name==="content.xml").bytes).toString();
   const pcap="PCAP_BORRADOR.odt", memory="MEMORIA_BORRADOR.odt";
   for(const name of [pcap,memory])assert.ok(odtXml(zipPath,name).includes(initialMethod));
+  assert.match(odtXml(zipPath,memory),/Unidad promotora ficticia de instalaciones Arrayán/);
+  assert.match(odtXml(zipPath,memory),/Título competencial simulado/);
+  assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/No se requieren anexos externos/);
+  for(const [doc,count] of [[memory,19],["PPT_BORRADOR.odt",12]]){
+    const xml=odtXml(zipPath,doc);
+    assert.equal([...xml.matchAll(/<text:h [^>]+>(\d+)\. [^<]+<\/text:h>/g)].length,count);
+  }
   const rendered=odtXml(zipPath,pcap), literal=rendered.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
   if(completeAnnex){
     const from=literal.lastIndexOf("CARACTERÍSTICAS DEL CONTRATO"),to=literal.indexOf("DECLARACIÓN RESPONSABLE UNIFICADA",from);

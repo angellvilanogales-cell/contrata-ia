@@ -1,6 +1,9 @@
 export const SERVICE_ASA_EDITORIAL_FIELDS = {
   "service.documentTitle": {label:"Título breve del contrato", max:160},
   "technical.executionLocality": {label:"Localidad principal de ejecución", max:120},
+  "administrative.promotingUnit": {label:"Unidad promotora del expediente", max:200},
+  "service.competenceBasis": {label:"Norma o título competencial y delegación", max:600},
+  "service.technicalAnnexes": {label:"Anexos técnicos, alcance y versión o justificación de no procedencia", max:1200},
   "service.paymentType": {label:"Forma de pago", max:20},
 } as const;
 

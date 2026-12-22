@@ -14,7 +14,7 @@ import type { generateServiceAsaDraft } from "./ServiceAsaDraftPackage";
 export const SERVICE_ASA_D20_RECORD = "closure.serviceAsaDraftReviewRecord";
 export const SERVICE_ASA_D20_FIELDS = [
   "object","service.documentTitle","technical.executionLocality","service.paymentType","cpvMain","need","service.insufficiencyOfOwnMeansJustification","lots.noDivisionJustification",
-  "administrative.contractingAuthority","technical.executionLocations","technical.technicalRequirements",
+  "administrative.contractingAuthority","administrative.promotingUnit","service.competenceBasis","service.technicalAnnexes","technical.executionLocations","technical.technicalRequirements",
   "service.performanceControlRegime","execution.receiptAndAcceptanceRegime","durationMonths","extensionMonths",
   "baseTenderBudgetCents","economic.initialVatAmountCents","economic.initialPblVatIncludedCents","economic.legalEstimatedValueCents",
   "service.priceComponents","service.asaReviewDecisions",
