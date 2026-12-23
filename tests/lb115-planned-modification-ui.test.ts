@@ -12,6 +12,11 @@ describe("LB115 · interfaz",()=>{
   it("recupera las magnitudes ya validadas en el bloque económico",()=>{
     for(const x of ["a.__lb108&&a.__lb108.result","economic.budget.baseTenderBudgetExVatCents","economic.estimatedValue.legalEstimatedValueCents"]) expect(LB115_PLANNED_MODIFICATION_SCRIPT).toContain(x);
   });
+  it("hereda DA33 y el porcentaje del presupuesto ya validado, sin completar hechos de la causa",()=>{
+    expect(LB115_PLANNED_MODIFICATION_SCRIPT).toContain('a.__lb108?.status==="HUMAN_VALIDATED"?a.__lb108?.input?.successiveNeeds===true');
+    expect(LB115_PLANNED_MODIFICATION_SCRIPT).toContain('input?.plannedModificationPercent');
+    expect(LB115_PLANNED_MODIFICATION_SCRIPT).toContain('{kind:"DA33_NEEDS_UP",description:"",scope:"",objectiveTrigger:"",limits:[]}');
+  });
   it("persiste siete componentes, informa del progreso y registra el consentimiento",()=>{
     for(const p of ["modificationPercent","economic.modificationAmountExVatCents","execution.plannedModificationRegime","execution.plannedModificationJustification","execution.plannedModificationProcedure","execution.plannedModificationNoNewUnitPrices","execution.plannedModificationValueEstimatedTreatment"]) expect(LB115_PLANNED_MODIFICATION_SCRIPT).toContain(p);
     expect(LB115_PLANNED_MODIFICATION_SCRIPT).toContain("Guardando decisión");

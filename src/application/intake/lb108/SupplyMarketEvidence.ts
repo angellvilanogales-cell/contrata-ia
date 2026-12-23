@@ -1,6 +1,7 @@
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 
 export const SUPPLY_MARKET_PENDING = "[REFERENCIA ECONÓMICA PENDIENTE]";
+export const SUPPLY_MARKET_PARTIAL = "[ESTUDIO DE MERCADO PARCIAL]";
 
 export function supplyMarketNarrative(calculation: string): string {
   return /Fuente o método de valoración declarado:\s*([\s\S]*?)(?=\s*Metodologías estructuradas:|$)/i.exec(calculation)?.[1]?.trim() || calculation.trim();
@@ -90,5 +91,7 @@ export function draftSupplyMarketNarrative(
   const introduction = pricedReferences
     ? `El estudio recoge datos históricos o de mercado con importe para ${pricedReferences} de los ${catalogue.length} artículos. Se exponen los datos de comparación disponibles y, cuando se han documentado, las diferencias de formato, prestaciones y volumen. Los importes del catálogo resultan de aplicar a las cantidades previstas los respectivos precios unitarios sin IVA.`
     : "[REFERENCIA ECONÓMICA PENDIENTE] Vincule el estudio económico o recupere del Excel los datos de comparación.";
-  return [introduction, ...(pricedReferences ? lines : [])].join("\n\n");
+  return [introduction, ...(pricedReferences ? lines : []), ...(pricedReferences>0&&pricedReferences<catalogue.length?[
+    "[ESTUDIO DE MERCADO PARCIAL] Antes de validar, identifique para las referencias sin importe comparable las evidencias disponibles y el método de cálculo o de ajuste aplicado, o vincule un estudio económico completo. No se debe convertir una cifra del catálogo en una referencia de mercado."
+  ]:[])].join("\n\n");
 }

@@ -1,6 +1,50 @@
 export type ServiceVariant = "CLEANING" | "TRAINING" | "MAINTENANCE" | "OTHER_SERVICE";
 
 export const SERVICE_VERTICAL_FIELD_MANIFEST = [
+  {fieldPath:"service.asaEuFunding",label:"Decisiones verificadas de financiación europea",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.priceRevisionFacts",label:"Hechos y fórmula de revisión de precios confirmados",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.guidedDataFacts",label:"Datos estructurados de protección de datos validados",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.tenderOptions",label:"Mesa, reserva y variantes del expediente",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.tieBreakMode",label:"Régimen de desempate validado",control:"SELECT" as const,section:"EXECUTION" as const,options:["STATUTORY_ART147_2","SPECIFIC_OBJECT_LINKED"] as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.executionConsequences",label:"Consecuencias de las condiciones especiales",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+
+  {fieldPath:"service.invoiceDir3",label:"Órganos de facturación y códigos DIR3",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.guidedDataScenario",label:"Escenario de tratamiento validado",control:"SELECT" as const,section:"EXECUTION" as const,options:["NO_ACCESS","INCIDENTAL_ACCESS","PROCESSOR"] as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.guidedEnsCategory",label:"Aplicación y categoría ENS validadas",control:"SELECT" as const,section:"EXECUTION" as const,options:["NOT_APPLICABLE","BASIC","MEDIUM","HIGH"] as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+
+  {fieldPath:"service.urgencyResolutionDate",label:"Fecha de la resolución de urgencia",control:"TEXT" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.professionalAuthorizationRequired",label:"Habilitación empresarial o profesional exigida",control:"BOOLEAN" as const,section:"TECHNICAL" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.professionalAuthorizationText",label:"Cláusula revisada sobre habilitación",control:"TEXTAREA" as const,section:"TECHNICAL" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.criticalTasksRequired",label:"Tareas críticas de ejecución directa",control:"BOOLEAN" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+  {fieldPath:"service.subcontractingOfferDisclosureRequired",label:"Indicar la subcontratación prevista en la oferta",control:"BOOLEAN" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
+
+  {
+    fieldPath:"service.guidedPaymentMode",
+    label:"Modalidad de pago validada en Ejecución",
+    control:"SELECT" as const,
+    section:"EXECUTION" as const,
+    options:["SINGLE","SUCCESSIVE"] as const,
+    requiredForWorkflowReview:false,
+    humanValidationRequired:true as const,
+  },
+  {
+    fieldPath: "service.asaReviewDecisions",
+    label: "Decisiones de revisión del borrador de servicios abreviados",
+    control: "TABLE" as const,
+    section: "EXECUTION" as const,
+    requiredForWorkflowReview: false,
+    humanValidationRequired: true as const,
+    help: "Reúne presupuesto y anualidades, oferta, modificación, alcance, condición especial y subrogación.",
+  },
+  {
+    fieldPath: "service.priceComponents",
+    label: "Prestaciones: sistema de precio y forma de abono",
+    control: "TABLE" as const,
+    section: "EXECUTION" as const,
+    requiredForWorkflowReview: false,
+    humanValidationRequired: true as const,
+    help: "Distinga el tanto alzado de las unidades y confirme qué conformidad da derecho al abono de cada prestación.",
+  },
   {
     fieldPath: "service.variant",
     label: "Subfamilia técnica del servicio",

@@ -1,3 +1,8 @@
+import { SUPPLY_ASA_DATA_FIELDS, supplyDataProcessingIssues, completeSupplyDataProcessing } from "./SupplyAsaDataProcessing";
+import { SUPPLY_ASA_TABLE_FIELDS, supplyAnnexTableIssues, completeSupplyAnnexTables } from "./SupplyAsaAnnexTables";
+import { SUPPLY_CHECKBOX_FIELDS, assertSupplyCheckboxChoices, supplyCheckboxIssues, completeSupplyCheckboxes } from "./SupplyAsaAnnexCheckboxes";
+import { REMAINING_ANNEX_FIELDS, assertRemainingAnnexChoices, remainingAnnexIssues, supplyAbnormality, supplyTieBreak } from "./SupplyAsaAnnexRemaining";
+import { assertConditionalDetail, isYes, isNotApplicable, SUPPLY_VARIANT_PARTS, supplyVariantLines, supplyAsaConditionalIssues } from "./SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime } from "./SupplyAsaDocumentConsistency";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
@@ -71,7 +76,12 @@ const additionalChoices: readonly SupplyAsaResidualDecisionDefinition[] = [
   {id:"strictSubcontractPayments",label:"Comprobación estricta de pagos a subcontratistas y suministradores",control:"YES_NO",pattern:/^Comprobación por el órgano de contratación del estricto cumplimiento de los pagos/i},
   {id:"protectedEmployment",label:"Reserva de ejecución en programas de empleo protegido",control:"YES_NO",pattern:/^Reserva de un porcentaje mínimo de la ejecución/i},
 ];
-export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices];
+const newFields: readonly SupplyAsaResidualDecisionDefinition[] = [
+  {id:"sectoralRegime",label:"Régimen jurídico específico por razón del objeto (norma, precepto y alcance, o No procede)",control:"TEXT",pattern:/^1\.D\.\s*RÉGIMEN JURÍDICO ESPECÍFICO/i},
+  {id:"conformityDays",label:"Plazo de aprobación de la conformidad (días naturales desde la entrega efectiva)",control:"TEXT",pattern:/^Plazo para aprobar los documentos que acrediten la conformidad/i},
+  ...Object.entries(SUPPLY_VARIANT_PARTS).map(([id,label])=>({id,label,control:"TEXT" as const,pattern:/^En caso afirmativo, indicar/i})),
+];
+export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices,...newFields,...[...REMAINING_ANNEX_FIELDS,...SUPPLY_ASA_TABLE_FIELDS,...SUPPLY_CHECKBOX_FIELDS,...SUPPLY_ASA_DATA_FIELDS].map(([id,label,control])=>({id,label,control,pattern:/^$/}))];
 
 export const supplyAsaFundingFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
   { id: "euFundName", label: "Fondo y programa de financiación europea", control: "TEXT", pattern:/^Tipo de Fondo:/i },
@@ -104,10 +114,18 @@ export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts v
   const row=value as Record<string,unknown>;const expected=new Set([...SUPPLY_ASA_ANNEX_I_FORM_DECISIONS,...supplyAsaFundingFormDecisions,...supplyAsaPaymentFormDecisions].map(item=>item.id));
   const unexpected=Object.keys(row).filter(key=>!expected.has(key));if(unexpected.length)throw new Error(`Decisiones residuales no reconocidas: ${unexpected.join(", ")}.`);
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
-  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
+  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(SUPPLY_ASA_DATA_FIELDS.some(f=>f[0]===definition.id)){if(!isYes(row.personalDataTreatment)){if(current!==undefined&&!isNotApplicable(current))throw new Error(definition.label+": no procede sin encargo.");continue;}if(["dataChainDetail","dataOtherOperations","dataNonAutomatedRisk"].includes(definition.id)&&current===undefined)continue;}if(Object.hasOwn(SUPPLY_VARIANT_PARTS,definition.id)&&!isYes(row.allowVariants)&&current===undefined)continue;if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
+  assertRemainingAnnexChoices(row);
+  assertSupplyCheckboxChoices(row);
+  const dependencies: Record<string,string>={professionalAuthorizationDetail:"professionalAuthorization",specialConditionPenaltiesDetail:"specialConditionPenalties",delayPenaltyDetail:"delayPenalty",defectivePerformanceDetail:"defectivePerformancePenalty",partialPerformanceDetail:"partialPerformancePenalty",environmentalSocialDetail:"environmentalSocialPenalty",insuranceTerms:"insuranceRequired",suspensionSpecialRulesDetail:"suspensionSpecialRules",criticalPartsDetail:"criticalParts",organizationRequirementsDetail:"organizationRequirements"};
+  for(const [detail,choice] of Object.entries(dependencies)){
+    assertConditionalDetail(row[choice],row[detail],detail);
+  }
   if(!/\d/.test(String(row.totalUnits)))throw new Error("Número total de unidades: indique una cifra o una relación cuantificada concreta.");
   if(/^s[ií]$/i.test(String(row.personalDataTreatment).trim())&&!/^s[ií]$/i.test(String(row.specialSecurityMeasures).trim()))throw new Error("Medidas especiales de seguridad: el modelo exige responder Sí cuando la ejecución requiere tratamiento de datos por cuenta del responsable.");
-  if(/^s[ií]$/i.test(String(row.allowVariants).trim()))throw new Error("La admisión de variantes requiere definir sus requisitos, límites y modalidades antes de generar el pliego.");
+  if(!/^(?:[1-9]|[12]\d|30)$/.test(String(row.conformityDays)))throw new Error("Conformidad: indique entre 1 y 30 días naturales desde la entrega efectiva (art. 198.4 LCSP).");
+  for(const [id,label] of Object.entries(SUPPLY_VARIANT_PARTS))assertConditionalDetail(row.allowVariants,row[id],label);
+  if(!isNotApplicable(row.sectoralRegime)&&(/pendiente|por determinar|que determine|^normativa (?:general|vigente|aplicable)\.?$/iu.test(String(row.sectoralRegime))||!/(?:art[ií]culo|art\.|anexo|disposici[oó]n)\s*\w/iu.test(String(row.sectoralRegime))))throw new Error("Régimen jurídico específico: identifique norma, precepto y alcance o declare expresamente No procede.");
   if(!/\d/.test(String(row.totalAmount)))throw new Error("Importe total asociado a las unidades: indique el importe concreto con IVA.");
   if(String(row.objectSpecification).length>500)throw new Error("Especificaciones adicionales del objeto: utilice una síntesis de hasta 500 caracteres y traslade el catálogo detallado a la tabla del PPT.");
   if(String(row.totalUnits).length>120)throw new Error("Número total de unidades: indique el total numérico; el desglose por artículo debe figurar en la tabla del PPT.");
@@ -181,6 +199,65 @@ function completePayment(section: string, regime: string): string {
   return section;
 }
 
+/** Completa exclusivamente el campo subordinado al encabezado correcto.
+ *  Se exige un único localizador y un marcador no materializado. */
+function completeConditionalParagraph(section:string,parent:RegExp,child:RegExp,value:string):string {
+  const paragraphs=topLevelParagraphs(section);
+  const parents=paragraphs.filter(item=>parent.test(visible(item.xml).trim()));
+  if(parents.length!==1)throw new Error("No se localiza un único encabezado condicional del Anexo I.");
+  const found=paragraphs.filter(item=>item.start>=parents[0]!.end).slice(0,4)
+    .find(item=>child.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+  if(!found)throw new Error("No se localiza el detalle del encabezado condicional del Anexo I.");
+  const next=materialize(found.xml,visible(found.xml),value);
+  return section.slice(0,found.start)+next+section.slice(found.end);
+}
+function transferAgentConditionalFields(content:string,value:SupplyAsaAnnexIResidualDecisionValues,record?:UniversalEvidenceRecord):string {
+  const issue=record&&(supplyAsaConditionalIssues(record,value)??remainingAnnexIssues(record,value)??supplyAnnexTableIssues(record,value)??supplyDataProcessingIssues(record,value)??supplyCheckboxIssues(record,value));
+  if(issue)throw new Error(issue);
+  const a=annexStart(content,"I"),b=annexStart(content,"II");
+  let annex=content.slice(a,b);
+  const sector=topLevelParagraphs(annex).filter(item=>newFields[0]!.pattern.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+  if(sector.length!==1)throw new Error("No se localiza el epígrafe 1.D del Anexo I.");
+  const field=sector[0]!;
+  annex=annex.slice(0,field.start)+materialize(field.xml,visible(field.xml),isNotApplicable(value.sectoralRegime)?"No se establece régimen jurídico sectorial específico por razón del objeto, sin perjuicio de las normas generales aplicables.":value.sectoralRegime!)+annex.slice(field.end);
+  const variants=supplyVariantLines(value);
+  annex=completeConditionalParagraph(annex,/^Posibilidad de variantes/i,/^En caso afirmativo, indicar/i,variants.length?variants.join("; ")+". Las variantes autorizadas deberán recogerse también en el anuncio de licitación (art. 142 LCSP).":"No procede; no se admiten variantes.");
+  const exactBlank=(pattern:RegExp,detail:string)=>{
+    const entries=topLevelParagraphs(annex).filter(item=>pattern.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+    if(entries.length!==1)throw new Error("El modelo ha cambiado: no se localiza el campo condicional "+pattern.source);
+    const item=entries[0]!;annex=annex.slice(0,item.start)+materialize(item.xml,visible(item.xml),detail)+annex.slice(item.end);
+  };
+  exactBlank(newFields[1]!.pattern,value.conformityDays+" días naturales desde la entrega efectiva.");
+  if(!isYes(value.integrativeOffer))exactBlank(/^En caso afirmativo, combinación o combinaciones de lotes/i,"No procede; no se admiten ofertas integradoras.");
+  if(!isYes(value.priceVariation))exactBlank(/^Supuestos y reglas para su determinación/i,"No procede; no se establece variación por objetivos.");
+  if(!isYes(value.protectedEmployment)){
+    exactBlank(/^Porcentaje reservado:/i,"0");
+    exactBlank(/^Mecanismos de control:/i,"No procede");
+  }
+  if(!isYes(value.directSubcontractPayments)){
+    annex=completeConditionalParagraph(annex,/^Se prevén pagos directos a subcontratistas/i,/^a\) Régimen de abono del precio/i,"No procede");
+    annex=completeConditionalParagraph(annex,/^Se prevén pagos directos a subcontratistas/i,/^b\) Periodicidad del pago/i,"No procede");
+    annex=completeConditionalParagraph(annex,/^Se prevén pagos directos a subcontratistas/i,/^c\) Registro para presentación de facturas/i,"No procede");
+  }
+  if(record?.fields["processing.processingType"]?.value==="ORDINARIA")exactBlank(/^Urgente, según Resolución de fecha/i,"No procede; tramitación ordinaria.");
+  if(record?.fields["administrative.reservedContractDa4"]?.value===false)exactBlank(/^Uno o varios lotes\. En este caso, indicar lotes reservados/i,"No procede; contrato no reservado.");
+  if(record&&isNotApplicable(record.fields["economic.priceRevisionRegime"]?.value)){
+    const formulas=topLevelParagraphs(annex).filter(item=>/^Fórmula:/i.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+    if(formulas.length!==2)throw new Error("No se localizan ambas fórmulas condicionales de revisión del modelo oficial.");
+    for(const item of formulas.reverse())annex=annex.slice(0,item.start)+materialize(item.xml,visible(item.xml),"No procede; no se prevé revisión de precios.")+annex.slice(item.end);
+  }
+  content=content.slice(0,a)+annex+content.slice(b);
+  if(variants.length){
+    const fixed="Cada persona licitadora no podrá presentar más de una proposición, ni";
+    const revised="Cada persona licitadora no podrá presentar más de una proposición, sin perjuicio de las variantes autorizadas por el apartado 5 del Anexo I, de conformidad con los artículos 139.3 y 142 LCSP. Tampoco podrá";
+    const paragraphs=topLevelParagraphs(content.slice(0,a)).filter(item=>visible(item.xml).includes(fixed));
+    if(paragraphs.length!==1)throw new Error("No se localiza la cláusula de proposición única para armonizarla con las variantes.");
+    const p=paragraphs[0]!;
+    if(!p.xml.includes(fixed))throw new Error("La cláusula de proposición única ha cambiado de estructura; revise el modelo.");
+    content=content.slice(0,p.start)+p.xml.replace(fixed,revised)+content.slice(p.end);
+  }
+  return content;
+}
 function replaceParagraph(section:string, pattern:RegExp, change:(xml:string)=>string):string {
   const match=topLevelParagraphs(section).find(item=>pattern.test(visible(item.xml).trim()));
   return match ? section.slice(0,match.start)+change(match.xml)+section.slice(match.end) : section;
@@ -291,11 +368,6 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
       annex=replaceParagraph(annex,calculation,xml=>`${xml.slice(0,xml.indexOf(">")+1)}Método de cálculo: ${xmlEscape(amounts.map(item=>`${item.label} (${formatted(item.amount as number)})`).join(", "))}, IVA excluido. El estudio económico figura en la memoria justificativa.</text:p>`);
     }
   }
-  const receipt=value("execution.receiptAndAcceptanceRegime");
-  if(typeof receipt==="string") {
-    const days=/en (?:el plazo de )?(\d+) días/i.exec(receipt)?.[1];
-    if(days) annex=replaceParagraph(annex,/^Plazo para aprobar los documentos que acrediten la conformidad/i,xml=>materialize(xml,visible(xml),`${days} días desde la entrega efectiva.`));
-  }
   const criteria=value("criteria.awardCriteria");
   if(Array.isArray(criteria) && criteria.length && criteria.every(row=>typeof row?.formulaOrMethod==="string"&&row.formulaOrMethod.trim())) {
     const paragraphs=topLevelParagraphs(annex);
@@ -314,7 +386,7 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
     }
     annex=annex.slice(0,p.start)+details+remaining+annex.slice(end);
   }
-  const abnormality=value("criteria.abnormallyLowTenderParameters");
+  const abnormality=supplyAbnormality(record);
   if(typeof abnormality==="string"&&abnormality.trim()){
     annex=replaceParagraph(annex,/^7\.B\.\s*PARÁMETROS OBJETIVOS/iu,xml=>{
       const text=xmlEscape(normalizeSupplyDocumentaryText(abnormality));
@@ -347,11 +419,104 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
         return [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),formatted(rowGross)];
       }));
   }
+  if(residual){
+    // Materialize only locally scoped authority paragraphs in the two pinned models.
+    const scope=(from:RegExp,to:RegExp,fn:(x:string)=>string)=>{
+      const pars=topLevelParagraphs(annex),start=pars.find(p=>from.test(visible(p.xml).trim())),end=pars.find(p=>p.start>(start?.start??-1)&&to.test(visible(p.xml).trim()));
+      if(!start||!end)throw new Error("No se localiza el intervalo del Anexo I: "+from.source);
+      annex=annex.slice(0,start.start)+fn(annex.slice(start.start,end.start))+annex.slice(end.start);
+    };
+    const replaceBlank=(xml:string,pattern:RegExp,detail:string,expected=1,remove=false)=>{
+      const matches=topLevelParagraphs(xml).filter(p=>pattern.test(visible(p.xml).trim())&&/(?:_{3,}|:\s*$)/.test(visible(p.xml)));
+      if(matches.length!==expected)throw new Error("Modelo oficial: localizador residual "+pattern.source+" ("+matches.length+"/"+expected+")");
+      for(const p of matches.reverse())xml=xml.slice(0,p.start)+(remove?"":materialize(p.xml,visible(p.xml),detail))+xml.slice(p.end);
+      return xml;
+    };
+    scope(/^1\.A\.\s*INFORMACIÓN/i,/^1\.B\./i,x=>{
+      const list=value("lots.lots");
+      const extra=Array.isArray(list)&&value("lots.divisionIntoLots")===true?list.slice(2).map((r:any,i:number)=>{const label=String(r.description??r.name?.value??r.name??"").trim();if(!label)throw new Error("Falta descripción del lote "+(i+3));return "LOTE "+(i+3)+". "+label;}):[];
+      const blanks=topLevelParagraphs(x).filter(p=>/^_{3,}$/.test(visible(p.xml).trim()));
+      if(blanks.length!==2)throw new Error("No se localizan los dos renglones adicionales de lotes.");
+      for(const [index,p] of [...blanks.entries()].reverse()){
+        const opening=p.xml.slice(0,p.xml.indexOf(">")+1);
+        x=x.slice(0,p.start)+(index===0?extra.map(t=>opening+xmlEscape(t)+"</text:p>").join(""):"")+x.slice(p.end);
+      }
+      const noLimit=isNotApplicable(residual.lotAllocationRule);
+      x=replaceBlank(x,/^-\s*_{3,}$/u,residual.lotAllocationRule!,1,noLimit);
+      if(noLimit)x=replaceParagraph(x,/^- Criterio de preferencia indicado/i,p=>p.slice(0,p.indexOf(">")+1)+"No procede; no se limita el número de lotes adjudicables.</text:p>");
+      else x=replaceParagraph(x,/^- Criterio de preferencia indicado/i,()=> "");
+      return x;
+    });
+    scope(/^7\.C\./i,/^8\.\s*CONDICIONES/i,x=>{
+      x=replaceBlank(x,/^3\.\s*_{3,}$/u,supplyTieBreak(record));
+      return replaceBlank(x,/^4\.\s*_{3,}$/u,"",1,true);
+    });
+    scope(/^8\.A\./i,/^8\.B\./i,x=>replaceBlank(x,/^Otras:/i,residual.otherExecutionConditions!));
+    scope(/^8\.B\./i,/^9\.\s*SUBCONTRATACIÓN/i,x=>{
+      const rows=topLevelParagraphs(x).filter(p=>/^-\s*_{3,}$/u.test(visible(p.xml).trim()));
+      if(rows.length!==4)throw new Error("No se localizan las cuatro líneas de calificación de condiciones.");
+      for(const [i,p] of [...rows.entries()].reverse())x=x.slice(0,p.start)+(i===0||i===2?materialize(p.xml,visible(p.xml),i===0?residual.essentialConditions!:residual.seriousConditions!):"")+x.slice(p.end);
+      return x;
+    });
+    scope(/^9\.\s*SUBCONTRATACIÓN/i,/^10\.\s*PENALIDADES/i,x=>{
+      const pct=Number(residual.subcontractInfringementPenalty!.replace(",","."));
+      x=replaceBlank(x,/^Penalidad del/i,pct?String(pct).replace(".",","):"0");
+      return x;
+    });
+    const checkbox=(pattern:RegExp,checked:boolean,index=0)=>{
+      const p=topLevelParagraphs(annex).filter(p=>pattern.test(visible(p.xml).trim()))[index];
+      const id=p?.xml.match(/draw:control="([^"]+)"/)?.[1];
+      if(!id)throw new Error("No se localiza control del Anexo I: "+pattern.source);
+      const token=new RegExp('<form:checkbox\\b[^>]*\\bxml:id="'+id+'"[^>]*>');
+      // Formularios residen en content.xml antes del cuerpo; el identificador procede del rótulo.
+      const m=cover.match(token);if(!m)throw new Error("No se localiza el estado del control "+id);
+      cover=cover.replace(token,t=>t.replace(/\sform:current-state="[^"]*"/g,"").replace(/>$/, ' form:current-state="'+(checked?"checked":"unchecked")+'">'));
+    };
+    const lotCount=Array.isArray(value("lots.lots"))?(value("lots.lots") as unknown[]).length:0;
+    const hasLimit=(v:string)=>value("lots.divisionIntoLots")===true&&/^\d+$/.test(v)&&Number(v)<lotCount;
+    checkbox(/^No existe limitación/i,!hasLimit(residual.maxOfferableLots!),0);
+    checkbox(/^Número máximo de lotes para los que/i,hasLimit(residual.maxOfferableLots!));
+    checkbox(/^No existe limitación/i,!hasLimit(residual.maxAwardableLots!),1);
+    checkbox(/^Número máximo de lotes que pueden adjudicarse/i,hasLimit(residual.maxAwardableLots!));
+    checkbox(/^Penalidad del/i,Number(residual.subcontractInfringementPenalty!.replace(",","."))>0);
+    checkbox(/^Resolución del contrato, siempre que suponga/i,isYes(residual.subcontractInfringementResolution));
+    scope(/^10\.\s*PENALIDADES/i,/^11\.\s*RÉGIMEN/i,x=>{
+      for(const [p,key] of [[/^a\) Incumplimientos leves/i,"defectiveMinor"],[/^b\) Incumplimientos graves/i,"defectiveSerious"]] as const)x=replaceBlank(x,p,residual[key]!);
+      if(european){x=replaceBlank(x,/^2\.\s*_{3,}$/u,isNotApplicable(residual.defectiveVerySerious)?"No se establecen otras infracciones muy graves.":residual.defectiveVerySerious!);}
+      else x=replaceBlank(x,/^c\) Incumplimientos muy graves/i,residual.defectiveVerySerious!);
+      return x;
+    });
+    scope(/^11\.\s*RÉGIMEN/i,/^12\.\s*OTRAS/i,x=>{
+      for(const [p,key] of [[/^Operaciones preparatorias susceptibles/i,"advanceOperations"],[/^Exigencia, en su caso, de un programa/i,"advanceProgramme"],[/^Criterios y forma de valoración/i,"advanceValuation"],[/^Plan de amortización/i,"advanceAmortization"]] as const)x=replaceBlank(x,p,residual[key]!);
+      return x;
+    });
+    if(!isYes(residual.personalDataTreatment)){
+      for(const [p,label] of [[/^El tratamiento consistirá en:/i,"Descripción del encargo"],[/^Especificar de acuerdo con el artículo 28.3/i,"Naturaleza, finalidad y objeto del tratamiento"],[/^Estas operaciones de tratamiento/i,"Identidad de la persona responsable y actividad"],[/^y han sido encomendadas a su vez/i,"Persona encargada y acto jurídico"],[/^Las previstas en los artículos 105 a 114/i,"Medidas para tratamientos no automatizados"]] as const)
+        annex=replaceParagraph(annex,p,x=>x.slice(0,x.indexOf(">")+1)+xmlEscape(label+": no procede al no existir encargo de tratamiento.")+"</text:p>");
+    }
+  }
   content=cover+annex+content.slice(b);
   const offer=annexStart(content,"V"), next=annexStart(content,"VI");
   let section=content.slice(offer,next);
   section=replaceParagraph(section,/^T[IÍ]TULO:\s*_{3,}/i,xml=>materialize(xml,visible(xml),identity.title));
   if(!divided) section=replaceParagraph(section,/^LOTE.*_{3,}\s*$/i,xml=>materialize(xml,visible(xml),"No procede (lote único)"));
+  if(divided) section=replaceParagraph(section,/^Cada persona licitadora solamente podr[aá] presentar una proposici[oó]n econ[oó]mica,/i,xml=>{
+    const open=xml.slice(0,xml.indexOf(">")+1);
+    return `${open}Cada persona licitadora solo podrá presentar una oferta económica por cada lote al que licite. No se admitirá una oferta que supere el presupuesto de licitación del lote correspondiente.</text:p>`;
+  });
+  if(residual&&isYes(residual.allowVariants)){
+    const offerParagraph=topLevelParagraphs(section).filter(item=>/^Cada persona licitadora (?:solamente podrá presentar|solo podrá presentar)/i.test(visible(item.xml).trim()));
+    if(offerParagraph.length!==1)throw new Error("No se localiza la regla de proposición económica del Anexo V para las variantes.");
+    const p=offerParagraph[0]!;
+    const start=p.xml.slice(0,p.xml.indexOf(">")+1);
+    const lines=[
+      "Una proposición económica por licitador"+(divided?" y por lote al que licite":"")+", sin perjuicio de que incluya las variantes expresamente autorizadas por el apartado 5 del Anexo I. Cada alternativa se documentará en ficha separada y se sujetará a los mismos criterios de adjudicación y límites presupuestarios que la oferta base.",
+      "Identificación de la ficha (oferta base o variante autorizada): _______________________.",
+      "Si es variante, referencia y elementos afectados: _______________________.",
+      "Adjunte documentación que acredite los mínimos, modalidades y características exigidos en el apartado 5 del Anexo I."
+    ].map(line=>start+xmlEscape(line)+"</text:p>").join("");
+    section=section.slice(0,p.start)+lines+section.slice(p.end);
+  }
   if(String(residual?.goodsAsPayment??"").trim().toLowerCase()==="no"){
     section=replaceParagraph(section,/^Valoración de los bienes entregados por la Administración/i,
       xml=>materialize(xml,visible(xml),"No procede"));
@@ -360,7 +525,7 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
     const headers=unitary?["Referencia y artículo",countingLabel,"Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"]:
       ["Lote","Referencia y artículo",countingLabel,"Importe por artículo (no se solicita)"];
     section=completeOfficialArticleTable(section,/Denominaci[oó]n(?: del)? art[íi]culo/i,headers,
-      rows.map(row=>unitary?[`${row.ref} · ${row.label}`,quantityLabel(row),"________","________"]:
+      rows.map(row=>unitary?[`${divided?row.lot+" · ":""}${row.ref} · ${row.label}`,quantityLabel(row),"________","________"]:
         [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),"No procede"]));
   }
   section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>{
@@ -422,15 +587,21 @@ export function auditSupplyAsaMaterializedCatalogue(bytes: Uint8Array, record: U
   if(/T[IÍ]TULO:\s*_{3,}|proyecto cuyas obras|por la cantidad de por la cantidad de/i.test(offer)) {
     issues.push("PCAP: el Anexo V conserva el título sin completar o texto residual de otra prestación.");
   }
+  if(record.fields["lots.divisionIntoLots"]?.value===true &&
+      !offer.includes("por cada lote al que licite. No se admitirá una oferta que supere el presupuesto de licitación del lote correspondiente.")){
+    issues.push("PCAP: el Anexo V debe indicar una oferta por cada lote y el límite presupuestario correspondiente.");
+  }
   const bidderIdentity=topLevelParagraphs(xml.slice(annexStart(xml,"V"),annexStart(xml,"VI")))
     .find(p=>/^D\.\s*\/D/i.test(visible(p.xml).trim()));
   if(!bidderIdentity||!/_{3,}/.test(visible(bidderIdentity.xml))) issues.push("PCAP: el Anexo V no conserva el campo de identificación en blanco para la persona licitadora.");
   return issues;
 }
 
+/** Zero in the editor means no fixed amount, never elimination of compensation. */
+export function supplyCompensationText(value:string){return /^0(?:[.,]0+)?$/u.test(value.trim())?"Sin cuantía específica en pliego; se compensarán los gastos procedentes aplicando el régimen supletorio de responsabilidad patrimonial y el procedimiento administrativo común, conforme al artículo 152.2 LCSP.":value;}
 export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unknown,identity:SupplyAsaAnnexIIdentity, europeanFunding?: boolean, paymentRegime?: string, record?:UniversalEvidenceRecord){
   assertSupplyAsaAnnexIResidualDecisions(value);let entries=readOdtZip(bytes);const style=computeOdtStyleFingerprint(entries);const contentEntry=entries.find(item=>item.name==="content.xml");if(!contentEntry)throw new Error("ODT inválido: falta content.xml.");let content=Buffer.from(contentEntry.bytes).toString("utf8");let cursor=annexStart(content,"I");
-  for(const definition of SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS){const end=annexStart(content,"II");const section=content.slice(cursor,end);const found=topLevelParagraphs(section).find(item=>definition.pattern.test(visible(item.xml).trim())&&/(?:Sí\s*\/\s*No|_{3,}|:\s*$)/i.test(visible(item.xml).trim()));if(!found)throw new Error(`No se localiza de forma ordenada el campo residual ${definition.id}.`);const start=cursor+found.start;const next=materialize(found.xml,visible(found.xml).trim(),value[definition.id]!);content=content.slice(0,start)+next+content.slice(start+found.xml.length);cursor=start+next.length;}
+  for(const definition of SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS){const end=annexStart(content,"II");const section=content.slice(cursor,end);const found=topLevelParagraphs(section).find(item=>definition.pattern.test(visible(item.xml).trim())&&/(?:Sí\s*\/\s*No|_{3,}|:\s*$)/i.test(visible(item.xml).trim()));if(!found)throw new Error(`No se localiza de forma ordenada el campo residual ${definition.id}.`);const start=cursor+found.start;const next=materialize(found.xml,visible(found.xml).trim(),["withdrawalCompensation","desistanceCompensation"].includes(definition.id)?supplyCompensationText(value[definition.id]!):value[definition.id]!);content=content.slice(0,start)+next+content.slice(start+found.xml.length);cursor=start+next.length;}
   for(const choice of additionalChoices){
     const start=annexStart(content,"I"),end=annexStart(content,"II");
     const paragraphs=topLevelParagraphs(content.slice(start,end)).filter(item=>{
@@ -443,6 +614,7 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
       content=content.slice(0,position)+next+content.slice(position+paragraph.xml.length);
     }
   }
+  content=transferAgentConditionalFields(content,value,record);
   if(europeanFunding!==undefined){
     const start=annexStart(content,"I"),end=annexStart(content,"II");
     const paragraph=topLevelParagraphs(content.slice(start,end)).find(item=>/^Financiación con Fondos Europeos\s*:\s*Sí\s*\/\s*No/i.test(visible(item.xml).trim()));
@@ -456,5 +628,5 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
     const start = annexStart(content, "I"), end = annexStart(content, "II");
     content = content.slice(0, start) + completePayment(content.slice(start, end), paymentRegime) + content.slice(end);
   }
-  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record)content=completeDocumentDetails(content,record,identity);entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveAnnualityWidth(content));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
+  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record){content=completeDocumentDetails(content,record,identity);const a=annexStart(content,"I"),b=annexStart(content,"II");content=content.slice(0,a)+completeSupplyAnnexTables(completeSupplyDataProcessing(content.slice(a,b),record,value),record,value)+content.slice(b);content=completeSupplyCheckboxes(content,record,value);}entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveAnnualityWidth(content));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
 }

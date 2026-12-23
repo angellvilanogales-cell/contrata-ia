@@ -1,3 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { readOdtZip } from "../lb23/OdtPackageCodec";
+import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
 import { JDA_SUPPLY_ASA_2026 } from "../../../domain/documentModel/JdaSupplyAsaOctober2026Model";
 import { HttpPersistedTemplateAssetStore, LB103_SUPPLY_CURRENT_RUNTIME_ASSETS, type PersistedTemplateAssetDescriptor } from "../lb94/HttpPersistedTemplateAssetStore";
 import type { UniversalEditableTemplateBinaryStore } from "../lb23/UniversalOdtProductionRenderer";
@@ -35,19 +40,47 @@ export function createHttpPersistedServiceTemplateAssetStoreFromEnv(): HttpPersi
   return createHttpPersistedServiceTemplateAssetStore(endpoint, token);
 }
 
+/** Modo aislado de ensayo: las plantillas están en un almacén exclusivamente de lectura;
+ * no comparte el token de producción; los expedientes disponen de su propio puerto aislado. */
+export function supplyReviewTemplateIsolationEnabled(environment:NodeJS.ProcessEnv=process.env):boolean {
+  return environment.CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES === "1";
+}
+
 /** Inventario universal explícito: conserva identidades separadas, pero permite al servidor despachar por familia. */
-export function createHttpPersistedUniversalTemplateAssetStoreFromEnv(): UniversalEditableTemplateBinaryStore | null {
-  const endpoint = process.env.CONTRATA_IA_PERSISTENCE_URL?.trim();
-  const token = process.env.CONTRATA_IA_PERSISTENCE_TOKEN?.trim();
+export function createHttpPersistedUniversalTemplateAssetStoreFromEnv(environment:NodeJS.ProcessEnv=process.env): UniversalEditableTemplateBinaryStore | null {
+  const isolated = supplyReviewTemplateIsolationEnabled(environment);
+  const endpoint = (isolated ? environment.CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_URL : environment.CONTRATA_IA_PERSISTENCE_URL)?.trim();
+  const token = (isolated ? environment.CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_TOKEN : environment.CONTRATA_IA_PERSISTENCE_TOKEN)?.trim();
+  if (isolated && (environment.CONTRATA_IA_PERSISTENCE_URL || environment.CONTRATA_IA_PERSISTENCE_TOKEN)) {
+    throw new Error("El entorno aislado no admite credenciales de persistencia general.");
+  }
   if (!endpoint || !token) return null;
-  const assets = [
+  if (isolated && (environment.CONTRATA_IA_AUTH_REQUIRED !== "1" || environment.CONTRATA_IA_SERVICE_ASA_DRAFT !== "1" || !/^[a-f0-9]{64}$/.test(token))) {
+    throw new Error("La revisión aislada exige autenticación y credenciales exclusivas de ensayo.");
+  }
+  const assets = isolated ? LB103_SUPPLY_CURRENT_RUNTIME_ASSETS : [
     ...LB103_SUPPLY_CURRENT_RUNTIME_ASSETS,
     ...LB96_SERVICE_GENERAL_RUNTIME_ASSETS,
   ];
   const persisted = new HttpPersistedTemplateAssetStore(endpoint, token, assets);
-  return Object.values(JDA_SUPPLY_ASA_2026).reduce<UniversalEditableTemplateBinaryStore>((store, model) => {
+  const fallback = Object.values(JDA_SUPPLY_ASA_2026).reduce<UniversalEditableTemplateBinaryStore>((store, model) => {
     const official=assets.find(asset=>asset.templateId===model.templateId);
     if(!official)throw new Error("Falta en el inventario el PCAP oficial Junta de octubre de 2026.");
     return new JdaOfficialPcapRemoteFallbackStore(store,official,model.url,"el PCAP oficial Junta de suministro abreviado de octubre de 2026");
   }, persisted);
+  if (!isolated) return fallback;
+  // Only public official models are bundled; private derived assets remain on the read-only server.
+  // The exact SHA and style gate are applied before the template is used.
+  return {async get(templateId:string) {
+    const official=assets.find(asset=>asset.templateId===templateId&&asset.provenanceRole==="OFFICIAL_MODEL");
+    if (official) {
+      const file=path.resolve("knowledge", "runtime-templates", `${official.templateId}.odt`);
+      if(fs.existsSync(file)){
+        const bytes=fs.readFileSync(file);
+        if(createHash("sha256").update(bytes).digest("hex")!==official.sha256 || computeOdtStyleFingerprint(readOdtZip(bytes))!==official.styleFingerprint) throw new Error("El PCAP oficial incluido no coincide con el manifiesto acreditado. Generación bloqueada.");
+        return {templateId:official.templateId,sourceId:official.sourceId,bytes};
+      }
+    }
+    return fallback.get(templateId);
+  }};
 }

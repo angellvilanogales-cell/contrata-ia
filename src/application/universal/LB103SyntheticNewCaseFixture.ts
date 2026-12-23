@@ -4,9 +4,11 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   need: "PRUEBA SINTÉTICA: comprobar el recorrido completo de un expediente nuevo.",
   "administrative.contractingAuthority": "Órgano ficticio de prueba técnica",
   "administrative.pcapAnnexIResidualDecisions": {
+    representationReview:"GENERAL",reservedEntities:"NO_PROCEDE",reservedScopeMode:"NO_PROCEDE",ensCategory:"NO_PROCEDE",urgentResolutionDate:"No procede",dir3ManagerName:"Órgano gestor ficticio de ensayo",dir3ProcessorName:"Unidad tramitadora ficticia de ensayo",dir3AccountingName:"Oficina contable ficticia de ensayo",penaltyTableRows:"No procede",
+    lotAllocationRule:"No procede",otherExecutionConditions:"No procede",essentialConditions:"No procede",seriousConditions:"No procede",subcontractInfringementPenalty:"0",subcontractInfringementResolution:"No",defectiveMinor:"No procede",defectiveSerious:"No procede",defectiveVerySerious:"No procede",preparatoryAdvance:"No",advanceOperations:"No procede",advanceProgramme:"No procede",advanceValuation:"No procede",advanceAmortization:"No procede",
     spendingMode:"Ordinaria",dir3Manager:"T00000001",dir3Processor:"T00000002",dir3Accounting:"T00000003",
     objectSpecification: "Cien unidades de material de oficina según las prescripciones técnicas de la prueba.",
-    allowVariants:"No",specialSecurityMeasures:"No",
+    conformityDays:"30",sectoralRegime:"No procede",allowVariants:"No",variantElements:"No procede",variantMinimum:"No procede",variantModalities:"No procede",variantCharacteristics:"No procede",variantLink:"No procede",specialSecurityMeasures:"No",
     goodsAsPayment:"No",increaseUnits:"No",organizationRequirements:"No",criticalParts:"No",
     subcontractOffer:"No",subcontractServers:"No",directSubcontractPayments:"No",strictSubcontractPayments:"No",protectedEmployment:"No",
     totalUnits: "100",
@@ -58,6 +60,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   "administrative.reservedContractDa4": false,
   procedure: "ABIERTO_SIMPLIFICADO_ABREVIADO", "processing.processingType": "ORDINARIA",
   "economic.fundingSource": "AUTOFINANCED", "economic.needsBasedContractDa33": false,
+  "economic.pblCostBreakdown":[{concept:"Costes directos de la simulación",amountExVatCents:85000},{concept:"Costes indirectos de la simulación",amountExVatCents:10000},{concept:"Otros gastos de la simulación",amountExVatCents:5000}],
   baseTenderBudgetCents: 100000, "economic.initialVatAmountCents": 21000, "economic.initialPblVatIncludedCents": 121000,
   "economic.legalEstimatedValueCents": 100000, "economic.budgetCoversEntireContractLife": true,
   "economic.unitPrices": [

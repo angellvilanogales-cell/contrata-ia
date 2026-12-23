@@ -126,3 +126,42 @@ describe("LB107 · bloque inicial propuesto y validado por una persona", () => {
     expect(() => createInitialProposal("Comprar cosas", [])).toThrow(/más de detalle/);
   });
 });
+
+it("no convierte frases sobre medios y duración de una misma sede de mantenimiento en falsos lotes",()=>{
+  const text="Servicio de mantenimiento preventivo y correctivo de la climatización del Centro Cívico Arrayán. Un único centro, con seis unidades interiores y dos bombas de calor. Revisiones trimestrales, registro de incidencias y reparación por horas ante avisos. Duración inicial de doce meses.";
+  const result=createInitialProposal(text);
+  expect(result.lots.recommended).toBe(false);
+  expect(result.lots.suggestedDefinitions).toEqual([]);
+  expect(result.cpvCandidates[0]?.code).toBe("50730000-1");
+});
+
+it("no interpreta un encabezado editorial como una prestación ni lo traslada al objeto",()=>{
+ const a=createInitialProposal("ENSAYO FICTICIO. Servicio de mantenimiento preventivo y correctivo de equipos de climatización de la sede de formación Albor, durante doce meses, con revisiones mensuales y atención de averías, según el inventario de equipos.");
+ expect(a.sourceDescription).toContain("ENSAYO FICTICIO");
+ expect(a.objectDraft).toMatch(/^Servicio de mantenimiento/);
+ expect(a.needDraft).not.toMatch(/ensayo ficticio/i);
+ expect(a.lots.suggestedDefinitions).toEqual([]);
+ const b=createInitialProposal("Objeto del contrato: Formación lingüística del personal técnico en inglés y portugués. Orientación y acompañamiento grupal para personas beneficiarias del proyecto.");
+ expect(b.lots.suggestedDefinitions).toHaveLength(2);
+ expect(b.lots.suggestedDefinitions[0]?.description).toMatch(/^Formación lingüística/);
+});
+
+it("prioriza las sillas ante términos accesorios o negados y no crea lotes por plazos",()=>{
+ const a=createInitialProposal("Suministro de 100 sillas de oficina ergonómicas para la sede administrativa ficticia Azalea en Sevilla, incluyendo entrega y puesta a disposición en un único emplazamiento, sin montaje complejo, sin instalación eléctrica ni servicios asociados. Entrega en 2 meses desde formalización.");
+ expect(a.contractType.recommended).toBe("SUPPLY");
+ expect(a.cpvCandidates[0]?.code).toBe("39112000-0");
+ expect(a.cpvCandidates.every(c=>c.code.startsWith("391"))).toBe(true);
+ expect(a.lots.suggestedDefinitions).toEqual([]);
+ const b=createInitialProposal("Suministro de mobiliario: cien sillas giratorias y asientos individuales para puestos de trabajo de la sede Azalea");
+ expect(b.cpvCandidates[0]?.code).toBe("39111100-4");
+ expect(b.cpvCandidates.every(c=>c.code.startsWith("391"))).toBe(true);
+});
+it("respeta el tipo contractual seleccionado al recomputar CPV",()=>{
+ const r=createInitialProposal("Servicios asociados de entrega y montaje de sillas de oficina ergonómicas",undefined,"SUPPLY");
+ expect(r.cpvCandidates.length).toBeGreaterThan(0);
+ expect(r.cpvCandidates.every(c=>c.code.startsWith("391"))).toBe(true);
+});
+it("no convierte frecuencias ni superficies en lotes de una sola biblioteca",()=>{
+ const r=createInitialProposal("Servicio de limpieza periódica de oficinas, zonas comunes y aseos de la Biblioteca Municipal ficticia Acacia en Sevilla. Una sola sede: 320 metros cuadrados de oficinas, 80 de espacios comunes y tres aseos. Limpieza diaria de superficies y aseos en días hábiles, limpieza semanal de cristales interiores, control de consumibles y registro de incidencias. Doce meses con abono mensual a tanto alzado. La unidad promotora no dispone de medios propios suficientes.");
+ expect(r.lots.recommended).toBe(false);expect(r.lots.suggestedDefinitions).toEqual([]);expect(r.cpvCandidates[0]?.code).toBe("90911200-8");
+});

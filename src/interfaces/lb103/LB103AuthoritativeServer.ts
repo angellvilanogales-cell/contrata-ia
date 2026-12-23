@@ -1,3 +1,12 @@
+import { reviewCasePersistenceConfig } from "../../infrastructure/operations/ensayo/ReviewCasePersistenceConfig";
+import { getReviewPackage, saveReviewPackage } from "../../infrastructure/operations/ensayo/ReviewPackageStore";
+import { buildServiceAnnexEvidence, serviceAnnexState } from "../../application/intake/lb96/ServiceAsaAnnexI";
+import { LB121_SERVICE_ANNEX_SCRIPT } from "./LB121ServiceAnnexScript";
+import { buildServiceD20Evidence, makeServiceD20Record, serviceD20DownloadReceipt, serviceD20HasDownload, serviceD20Revision, serviceD20State } from "../../application/intake/lb96/ServiceAsaD20Review";
+import { LB120_SERVICE_REVIEW_SCRIPT } from "./LB120ServiceReviewScript";
+import { hydrateAdaptiveCases, persistAdaptiveCase } from "../lb6/LB6Server";
+import { isServiceAsaFunding, type ServiceAsaFunding } from "../../application/intake/lb96/ServiceAsaEuFunding";
+import { fetchServiceAsaDraftBase, generateServiceAsaDraft } from "../../application/intake/lb96/ServiceAsaDraftPackage";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { createLB102RuntimeServerWithSourceIngress } from "../lb102/LB102SourceIngressServer";
@@ -5,9 +14,8 @@ import { ADAPTIVE_FLOW_UI } from "../lb7/AdaptiveFlowUi";
 import { namedLoginUi } from "../lb7/NamedLoginUi";
 import { SecurityPolicy } from "../lb7/SecurityPolicy";
 import { AdaptiveCaseStore } from "../../infrastructure/operations/lb7/AdaptiveCaseStore";
-import { HttpAdaptiveCaseMirror } from "../../infrastructure/operations/lb85/ExternalAdaptiveCaseMirror";
 import { createHttpPersistedTemplateAssetStoreFromEnv } from "../../application/intake/lb94/HttpPersistedTemplateAssetStore";
-import { createHttpPersistedUniversalTemplateAssetStoreFromEnv } from "../../application/intake/lb96/ServicePersistedTemplateAssetStore";
+import { createHttpPersistedUniversalTemplateAssetStoreFromEnv, supplyReviewTemplateIsolationEnabled } from "../../application/intake/lb96/ServicePersistedTemplateAssetStore";
 import { generateLB103AuthoritativeSupplyPackage } from "../../application/universal/LB103AuthoritativeSupplyGeneration";
 import { evaluateLB103ServerValidatedPreflight } from "../../application/universal/LB103ServerValidatedPreflight";
 import { LB103_AUTHORITATIVE_GENERATION_SCRIPT } from "./LB103AuthoritativeGenerationScript";
@@ -24,7 +32,7 @@ import { LB106_VIRGIN_PILOT_SCRIPT } from "./LB106VirginPilotScript";
 import { createInitialProposal } from "../../application/intake/lb107/InitialProposalEngine";
 import { LB107_INITIAL_PROPOSAL_SCRIPT } from "./LB107InitialProposalScript";
 import { evaluateEconomicStartingPoint, type EconomicStartingPointInput } from "../../application/intake/lb108/EconomicStartingPointEngine";
-import { storeValuationDocument } from "../../application/intake/lb108/LB108ValuationEvidenceStore";
+import { retrieveReviewValuationDocument, storeValuationDocument } from "../../application/intake/lb108/LB108ValuationEvidenceStore";
 import { LB108_ECONOMIC_STARTING_POINT_SCRIPT } from "./LB108EconomicStartingPointScript";
 import { evaluateProcedureAndProcessing, type ProcedureAndProcessingInput } from "../../application/intake/lb109/ProcedureAndProcessingEngine";
 import { LB109_PROCEDURE_PROCESSING_SCRIPT } from "./LB109ProcedureAndProcessingScript";
@@ -128,7 +136,8 @@ function statusFor(error: Error): number {
 function adaptiveUiWithGeneration(): string {
   const tag = '<script src="/lb103-authoritative-generation.js" defer></script><script src="/lb106-virgin-pilot.js" defer></script><script src="/lb107-initial-proposal.js" defer></script><script src="/lb108-economic-starting-point.js" defer></script><script src="/lb109-procedure-processing.js" defer></script><script src="/lb110-capacity-solvency.js" defer></script><script src="/lb111-award-criteria.js" defer></script><script src="/lb112-guarantees.js" defer></script><script src="/lb113-special-execution.js" defer></script><script src="/lb114-subcontracting-assignment.js" defer></script><script src="/lb115-planned-modification.js" defer></script><script src="/lb116-price-revision.js" defer></script><script src="/lb117-execution-receipt-payment.js" defer></script><script src="/lb118-technical-specifications.js" defer></script><script src="/lb119-data-protection-security.js" defer></script><script src="/lb120-document-conclusion.js" defer></script><script src="/lb121-guided-journey.js" defer></script>';
   const ui = namedLoginUi(ADAPTIVE_FLOW_UI);
-  return ui.includes("</body>") ? ui.replace("</body>", `${tag}</body>`) : `${ui}${tag}`;
+  const review = process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1" ? '<script src="/lb120-service-review.js" defer></script><script src="/lb121-service-annex.js" defer></script>' : "";
+  return ui.includes("</body>") ? ui.replace("</body>", `${tag}${review}</body>`) : `${ui}${tag}${review}`;
 }
 
 function humanUatRoleReadiness() {
@@ -158,7 +167,10 @@ function runtimeVersion() {
   };
 }
 
-export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = adaptiveCases): http.Server {
+export function createLB103AuthoritativeServer(
+  caseStore: AdaptiveCaseStore = adaptiveCases,
+  loadServiceAsaDraftBase: (funding?:ServiceAsaFunding) => Promise<Uint8Array> = fetchServiceAsaDraftBase,
+): http.Server {
   const baseServer = createLB102RuntimeServerWithSourceIngress();
   const baseRequest = baseServer.listeners("request")[0] as ((request: IncomingMessage, response: ServerResponse) => void) | undefined;
   if (!baseRequest) throw new Error("No se ha podido recuperar el handler HTTP canónico del runtime LB102 existente.");
@@ -195,7 +207,8 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         security.require(security.authenticate(request), "VIEWER");
         const body = await readJson(request);
         const description = typeof body.description === "string" ? body.description : "";
-        sendJson(response, 200, createInitialProposal(description));
+        const selectedCpvType=body.selectedCpvType==="SUPPLY"||body.selectedCpvType==="SERVICE"?body.selectedCpvType:undefined;
+        sendJson(response, 200, createInitialProposal(description,undefined,selectedCpvType));
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/lb108/economic-starting-point") {
@@ -204,9 +217,18 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         sendJson(response, 200, evaluateEconomicStartingPoint(body as unknown as EconomicStartingPointInput));
         return;
       }
+      const valuationDownload=url.pathname.match(/^\/api\/lb108\/cases\/([^/]+)\/valuation-documents\/([^/]+)$/);
+      if(request.method==="GET"&&valuationDownload){
+        security.require(security.authenticate(request),"VIEWER");
+        const caseId=decodeURIComponent(valuationDownload[1]!);caseStore.get(caseId);
+        const doc=await retrieveReviewValuationDocument(caseId,decodeURIComponent(valuationDownload[2]!));
+        if(!doc){sendJson(response,404,{error:"Documento justificativo no encontrado."});return;}
+        response.writeHead(200,{"content-type":"application/octet-stream","content-length":doc.bytes.length,"content-disposition":`attachment; filename*=UTF-8''${encodeURIComponent(doc.fileName).replace(/'/g,"%27")}`,"x-content-sha256":doc.sha256,"cache-control":"no-store"});response.end(doc.bytes);return;
+      }
       const valuationUpload = url.pathname.match(/^\/api\/lb108\/cases\/([^/]+)\/valuation-documents$/);
       if (request.method === "PUT" && valuationUpload) {
-        security.require(security.authenticate(request), "VIEWER");
+        security.require(security.authenticate(request), "OPERATOR");
+        caseStore.get(decodeURIComponent(valuationUpload[1]!));
         const chunks: Buffer[] = []; let total = 0;
         for await (const chunk of request) { const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk); total += bytes.length; if (total > 10_000_000) throw new Error("El documento supera el máximo de 10 MB."); chunks.push(bytes); }
         const fileName = decodeURIComponent(String(request.headers["x-file-name"] ?? "documento"));
@@ -349,6 +371,74 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
       if (request.method === "GET" && url.pathname === "/lb120-document-conclusion.js") { sendText(response,200,LB120_DOCUMENT_CONCLUSION_SCRIPT,"application/javascript; charset=utf-8"); return; }
       if (request.method === "GET" && url.pathname === "/lb121-guided-journey.js") { sendText(response,200,LB121_GUIDED_JOURNEY_SHELL_SCRIPT,"application/javascript; charset=utf-8"); return; }
 
+      if (process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1") {
+        if(request.method==="GET"&&url.pathname==="/lb120-service-review.js"){
+          sendText(response,200,LB120_SERVICE_REVIEW_SCRIPT,"application/javascript; charset=utf-8");return;
+        }
+        if(request.method==="GET"&&url.pathname==="/lb121-service-annex.js"){
+          sendText(response,200,LB121_SERVICE_ANNEX_SCRIPT,"application/javascript; charset=utf-8");return;
+        }
+        const annexRoute=/^\/api\/adaptive\/cases\/([^/]+)\/service-annex-i$/.exec(url.pathname);
+        if(annexRoute&&(request.method==="GET"||request.method==="POST")){
+          const actor=security.authenticate(request);security.require(actor,request.method==="POST"?"REVIEWER":"VIEWER");
+          const id=decodeURIComponent(annexRoute[1]!), current=caseStore.get(id),revision=serviceD20Revision(current);
+          if(request.method==="GET"){sendJson(response,200,{revision,...serviceAnnexState(current.universalEvidence??{})});return;}
+          try{
+            const input=await readJson(request);
+            const latest=caseStore.get(id);
+            if(input.revision!==revision||serviceD20Revision(latest)!==revision)throw Error("El expediente ha cambiado; recupere las decisiones antes de guardar.");
+            if(input.confirmData!==true)throw Error("Confirme expresamente estas decisiones del Anexo I.");
+            const evidence=buildServiceAnnexEvidence(latest.universalEvidence??{},input.block,input.answers,actor.id);
+            const saved=caseStore.saveUniversalEvidence(id,evidence);await persistAdaptiveCase(saved);
+            sendJson(response,200,{revision:serviceD20Revision(saved),...serviceAnnexState(saved.universalEvidence??{})});
+          }catch(error){sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});}
+          return;
+        }
+        const route=/^\/api\/adaptive\/cases\/([^/]+)\/lb120-service-review(?:\/(save|preview|download|confirm))?$/.exec(url.pathname);
+        if(route&&((request.method==="GET"&&!route[2])||(request.method==="POST"&&route[2]))){
+          const action=route[2],id=decodeURIComponent(route[1]!);
+          const actor=security.authenticate(request);
+          security.require(actor,action==="save"||action==="confirm"?"REVIEWER":action?"OPERATOR":"VIEWER");
+          const body=action?await readJson(request):{};
+          const stored=caseStore.get(id),state=serviceD20State(stored);
+          if(!action){sendJson(response,200,state);return;}
+          if(!state.compatible||body.revision!==state.revision){
+            sendJson(response,409,{error:"El expediente ha cambiado o no corresponde a este perfil. Vuelva a abrir la revisión.",productionReady:false});return;
+          }
+          try {
+            if(action==="save"){
+              if(body.confirmData!==true)throw new Error("Confirme expresamente los datos antes de guardar.");
+              const evidence=buildServiceD20Evidence(stored,body.values,actor.id);
+              const saved=caseStore.save(id,stored.answers,undefined,evidence);
+              await persistAdaptiveCase(saved);
+              sendJson(response,200,serviceD20State(saved));return;
+            }
+            if(!state.selected)throw new Error("Guarde y confirme primero el perfil y los datos del borrador de servicios.");
+            const pack=generateServiceAsaDraft({caseId:id,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase(state.funding as ServiceAsaFunding));
+            const latest=caseStore.get(id);
+            if(serviceD20Revision(latest)!==state.revision)throw new Error("El expediente ha cambiado. Prepare una nueva vista previa.");
+            if(action==="preview"){
+              sendJson(response,200,{revision:state.revision,packageSha256:pack.sha256,documents:pack.manifest.documents,supplements:pack.manifest.supplements,pending:pack.manifest.pending,operativity:pack.manifest.operativity,branding:pack.manifest.branding,review:state.review?.packageSha256===pack.sha256?state.review:null,draftOnly:true,productionReady:false});return;
+            }
+            if(body.packageSha256!==pack.sha256)throw new Error("La huella del paquete no coincide con la vista previa vigente.");
+            if(action==="download"){
+              await persistAdaptiveCase(caseStore.saveUniversalEvidence(latest.caseId,serviceD20DownloadReceipt(latest,pack.sha256,actor.id)));
+              response.setHeader("x-contrata-ia-draft-only","true");
+              response.setHeader("x-contrata-ia-package-sha256",pack.sha256);
+              sendZip(response,pack.bytes,pack.fileName);return;
+            }
+            if(body.confirmReview!==true)throw new Error("Confirme que ha revisado los documentos del borrador y sus complementos, si los hay.");
+            if(!serviceD20HasDownload(latest,pack.sha256,actor.id))throw new Error("Descargue con su sesión el ZIP de esta versión antes de registrar la revisión.");
+            const saved=caseStore.saveUniversalEvidence(latest.caseId,makeServiceD20Record(latest,pack,actor.id));
+            await persistAdaptiveCase(saved);
+            sendJson(response,200,serviceD20State(saved));
+          } catch(error) {
+            sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});
+          }
+          return;
+        }
+      }
+
       const lb120PreviewCaseId = request.method === "POST" ? lb120CaseId(url.pathname, "preview") : null;
       if (lb120PreviewCaseId) {
         const actor = security.authenticate(request); security.require(actor, "OPERATOR");
@@ -359,7 +449,13 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         if (!templateStore) { sendJson(response,503,{error:"La vista previa exige la persistencia remota acreditada de plantillas.",productionReady:false}); return; }
         const result = await generateLB103AuthoritativeSupplyPackage({caseValue,presentedSeals:{snapshotSha256:typeof body.snapshotSha256==="string"?body.snapshotSha256:"",documentarySelectionSha256:typeof body.documentarySelectionSha256==="string"?body.documentarySelectionSha256:""},templateStore});
         if (!result.ready || !result.package) { sendJson(response,409,{error:"La vista previa D20 ha sido bloqueada.",blockers:result.blockers,productionReady:false}); return; }
-        sendJson(response,200,createLB120DocumentPreview(result.preflight,result.package)); return;
+        const preview=createLB120DocumentPreview(result.preflight,result.package);
+        const durableReview=Boolean(reviewCasePersistenceConfig());
+        if(durableReview){
+          if(!result.package.bytes||!result.package.fileName)throw new Error("La vista previa no contiene una copia de revisión íntegra.");
+          await saveReviewPackage(preview,result.package.fileName,result.package.bytes);
+        }
+        sendJson(response,200,supplyReviewTemplateIsolationEnabled()?{...preview,...(durableReview?{reviewPackagePersisted:true,reviewCommit:process.env.RENDER_GIT_COMMIT??process.env.GITHUB_SHA}:{}),finalizationBlockers:[...preview.finalizationBlockers,"Entorno de ensayo: descarga de borradores para revisión; la aceptación final no está habilitada."]}:preview); return;
       }
 
       const lb120ReviewPackageCaseId = request.method === "POST" ? lb120CaseId(url.pathname, "review-package") : null;
@@ -368,16 +464,26 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         const body = await readJson(request);
         const caseValue=caseStore.get(lb120ReviewPackageCaseId); const priorBlockers=auditLB120PriorDecisionEvidence(caseValue.universalEvidence??{});
         if(priorBlockers.length){sendJson(response,409,{error:"La revisión documental D20 exige el cierre validado de D01 a D19.",blockers:priorBlockers,productionReady:false});return;}
+        if(reviewCasePersistenceConfig()){
+          const preflight=evaluateLB103ServerValidatedPreflight(caseValue);
+          const snapshot=typeof body.snapshotSha256==="string"?body.snapshotSha256:"",selection=typeof body.documentarySelectionSha256==="string"?body.documentarySelectionSha256:"",expected=typeof body.packageSha256==="string"?body.packageSha256:"";
+          if(!preflight.generationReady||snapshot!==preflight.snapshot?.sha256||selection!==preflight.documentarySelection?.sha256){sendJson(response,409,{error:"Las decisiones del expediente han cambiado. Rehaga la vista previa D20.",productionReady:false});return;}
+          const exact=await getReviewPackage(caseValue.caseId,snapshot,selection,expected);
+          if(!exact){sendJson(response,409,{error:"No existe una copia de la vista previa en esta versión. Rehaga la vista previa D20.",productionReady:false});return;}
+          response.setHeader("x-contrata-ia-draft-only","true");sendZip(response,exact.bytes,`BORRADOR_REVISION_${exact.fileName}`);return;
+        }
         const templateStore = createHttpPersistedUniversalTemplateAssetStoreFromEnv();
         if (!templateStore) { sendJson(response,503,{error:"La copia de revisión exige la persistencia remota acreditada de plantillas.",productionReady:false}); return; }
         const result = await generateLB103AuthoritativeSupplyPackage({caseValue,presentedSeals:{snapshotSha256:typeof body.snapshotSha256==="string"?body.snapshotSha256:"",documentarySelectionSha256:typeof body.documentarySelectionSha256==="string"?body.documentarySelectionSha256:""},templateStore});
         if (!result.ready || !result.package?.bytes || !result.package.fileName) { sendJson(response,409,{error:"La copia de revisión D20 ha sido bloqueada.",blockers:result.blockers,productionReady:false}); return; }
+        if(supplyReviewTemplateIsolationEnabled())response.setHeader("x-contrata-ia-draft-only","true");
         sendZip(response,result.package.bytes,`BORRADOR_REVISION_${result.package.fileName}`); return;
       }
 
       const lb120ConsentCaseId = request.method === "POST" ? lb120CaseId(url.pathname, "consent") : null;
       if (lb120ConsentCaseId) {
         const actor = security.authenticate(request); security.require(actor, "REVIEWER");
+        if(supplyReviewTemplateIsolationEnabled()){sendJson(response,409,{error:"La aceptación final no está habilitada en el entorno de ensayo.",productionReady:false});return;}
         const body = await readJson(request) as unknown as LB120ConsentInput;
         const caseValue=caseStore.get(lb120ConsentCaseId); const priorBlockers=auditLB120PriorDecisionEvidence(caseValue.universalEvidence??{});
         if(priorBlockers.length){sendJson(response,409,{error:"D20 exige el cierre validado de D01 a D19.",blockers:priorBlockers,productionReady:false});return;}
@@ -388,6 +494,27 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         const preview=createLB120DocumentPreview(result.preflight,result.package);
         if(preview.finalizationBlockers.length){sendJson(response,409,{error:"La aceptación final no está habilitada.",blockers:preview.finalizationBlockers,productionReady:false});return;}
         sendJson(response,200,{record:createLB120FinalConsent(preview,body,actor.id),humanValidationRequired:true,productionReady:false}); return;
+      }
+
+      const serviceDraft = /^\/api\/adaptive\/cases\/([^/]+)\/service-asa-draft$/.exec(url.pathname);
+      if (request.method === "POST" && serviceDraft && process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1") {
+        security.require(security.authenticate(request), "OPERATOR");
+        const stored = caseStore.get(decodeURIComponent(serviceDraft[1]!));
+        const digest = evaluateLB103ServerValidatedPreflight(stored).snapshot;
+        const body = await readJson(request);
+        if (!digest || digest.contractType !== "SERVICE" || digest.procedure !== "ABIERTO_SIMPLIFICADO_ABREVIADO"
+          || !isServiceAsaFunding(digest.financing) || body.snapshotSha256 !== digest.sha256) {
+          sendJson(response,409,{error:"El borrador exige el expediente y la huella vigentes para servicios abreviados sin lotes y financiación compatible.",productionReady:false});
+          return;
+        }
+        try {
+          const pack=generateServiceAsaDraft({caseId:stored.caseId,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase(digest.financing));
+          response.setHeader("x-contrata-ia-draft-only","true");
+          sendZip(response,pack.bytes,pack.fileName);
+        } catch(error) {
+          sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});
+        }
+        return;
       }
 
       const preflightCaseId = request.method === "GET" ? routeCaseId(url.pathname, "lb103-preflight") : null;
@@ -403,6 +530,7 @@ export function createLB103AuthoritativeServer(caseStore: AdaptiveCaseStore = ad
         const actor = security.authenticate(request);
         security.require(actor, "OPERATOR");
         const body = await readJson(request);
+        if(supplyReviewTemplateIsolationEnabled()){sendJson(response,409,{error:"La descarga definitiva no está habilitada en ensayo. Utilice la copia D20 de revisión.",productionReady:false});return;}
         const snapshotSha256 = typeof body.snapshotSha256 === "string" ? body.snapshotSha256 : "";
         const documentarySelectionSha256 = typeof body.documentarySelectionSha256 === "string" ? body.documentarySelectionSha256 : "";
         const templateStore = createHttpPersistedUniversalTemplateAssetStoreFromEnv();
@@ -449,8 +577,7 @@ export async function startLB103AuthoritativeServer(
   host = process.env.HOST ?? "0.0.0.0",
 ): Promise<http.Server> {
   await ensurePersistedLb105SupplyTemplates();
-  const remote = HttpAdaptiveCaseMirror.fromEnvironment();
-  if (remote) await remote.hydrate(adaptiveCases);
+  await hydrateAdaptiveCases();
   const server = createLB103AuthoritativeServer();
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

@@ -1,6 +1,12 @@
+import { supplyDataProcessingIssues } from "../intake/lb95/SupplyAsaDataProcessing";
+import { assertSupplyGuidedDataFacts, SUPPLY_GUIDED_DATA_FACTS } from "../intake/lb119/SupplyGuidedDataFacts";
+import { supplyAnnexTableIssues } from "../intake/lb95/SupplyAsaAnnexTables";
+import { supplyCheckboxIssues } from "../intake/lb95/SupplyAsaAnnexCheckboxes";
+import { remainingAnnexIssues, supplyCostBreakdownIssue, supplyAbnormality } from "../intake/lb95/SupplyAsaAnnexRemaining";
+import { supplyAsaConditionalIssues } from "../intake/lb95/SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime, supplyVariantIssue } from "../intake/lb95/SupplyAsaDocumentConsistency";
 import { supplyNeedsModificationProposal } from "../intake/lb115/SupplyNeedsModificationRecovery";
-import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
+import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING, SUPPLY_MARKET_PARTIAL } from "../intake/lb108/SupplyMarketEvidence";
 import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
@@ -51,14 +57,20 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
   const journey = evaluateSupplyUserJourney(record);
   const divided = record.fields["lots.divisionIntoLots"]?.value === true;
   const needsBasedSupply = record.fields["economic.needsBasedContractDa33"]?.value === true;
+  const residual=record.fields["administrative.pcapAnnexIResidualDecisions"]?.value as Record<string,unknown>|undefined;
+  const guidedData=record.fields[SUPPLY_GUIDED_DATA_FACTS];
+  const positive=/^Tratamiento por cuenta de la Administración/i.test(String(record.fields["dataProtection.processingScenario"]?.value??""))||/^s[ií]$/iu.test(String(residual?.personalDataTreatment??""));
   const paths = [...new Set([
     ...journey.stages.filter(stage => stage.id !== "DOCUMENTS" && stage.id !== "FINAL_REVIEW").flatMap(stage => stage.applicablePaths),
-    ...supplyAsaPcapRequiredFieldPaths(),
-    "administrative.pcapAnnexIResidualDecisions",
+    ...supplyAsaPcapRequiredFieldPaths().filter(path=>path!=="administrative.pcapAnnexIResidualDecisions"),
     "execution.performanceMonitoringRegime",
     "execution.paymentRegime",
     "economic.unitPrices",
+    "economic.pblCostBreakdown",
+    ...(!supplyAbnormality(record) ? ["criteria.abnormallyLowTenderParameters"] : []),
     ...(needsBasedSupply ? ["criteria.abnormallyLowTenderParameters"] : []),
+    ...(positive||guidedData?.value!==undefined?[SUPPLY_GUIDED_DATA_FACTS]:[]),
+    "administrative.pcapAnnexIResidualDecisions",
   ])].filter(path => path !== "lots.noDivisionJustification" || !divided);
   const fields = paths.map(fieldPath => {
     const definition = LB103_DOCUMENT_FIELDS.find(item => item.fieldPath === fieldPath);
@@ -67,6 +79,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     let contentHelp: string | undefined;
     let proposedText: string | undefined;
     let awardCriteriaReviewRequired = false;
+    let dataReviewRequired = false;
     const fundingEu = record.fields["economic.fundingSource"]?.value === "EU_FUNDS";
     const additionalAnnexRows = fieldPath === "administrative.pcapAnnexIResidualDecisions" ? [...supplyAsaPaymentFormDecisions, ...(fundingEu ? supplyAsaFundingFormDecisions : [])] : [];
     let marketCatalogue: Parameters<typeof draftSupplyMarketNarrative>[0] | undefined;
@@ -76,19 +89,27 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       const hasReferences = references?.status === "HUMAN_VALIDATED" && references.humanValidated &&
         Array.isArray(references.value) && references.value.length > 0;
       const hasStudy = validatedSupplyMarketStudyNames(record).length > 0;
-      semanticReady = !reason.includes(SUPPLY_MARKET_PENDING) && (hasStudy || hasReferences || !needsSupplyMarketEvidence(reason));
+      semanticReady = !reason.includes(SUPPLY_MARKET_PENDING) && !reason.includes(SUPPLY_MARKET_PARTIAL) && (hasStudy || hasReferences || !needsSupplyMarketEvidence(reason));
       if (!semanticReady) {
         const catalogue = record.fields["economic.unitPrices"];
         marketCatalogue = Array.isArray(catalogue?.value) ? catalogue.value.filter(row => row?.reference && row?.description && row?.unit && Number.isSafeInteger(row?.unitPriceCents)) : [];
         proposedText = needsSupplyMarketEvidence(reason) ? draftSupplyMarketNarrative(marketCatalogue, savedCataloguePriceReferences(savedCatalogue, marketCatalogue)) : reason;
-        contentHelp = proposedText.includes(SUPPLY_MARKET_PENDING)
+        contentHelp = proposedText.includes(SUPPLY_MARKET_PARTIAL)
+          ? "El estudio recuperado es parcial. Complete las referencias sin importe comparable o identifique el estudio acreditado y sustituya el texto de carencia por la motivación real antes de validar."
+          : proposedText.includes(SUPPLY_MARKET_PENDING)
           ? "El expediente conserva los importes del catálogo. Seleccione el Excel original del estudio para incorporar sus referencias a la justificación y continuar."
           : "Se han recuperado los datos de comparación guardados en el expediente. Revise la propuesta y valide la justificación.";
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
-      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu); semanticReady = !contentHelp; } catch { semanticReady = false; }
+      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value) ?? remainingAnnexIssues(record,field.value) ?? supplyAnnexTableIssues(record,field.value) ?? supplyDataProcessingIssues(record,field.value) ?? supplyCheckboxIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
     }
+    if(fieldPath===SUPPLY_GUIDED_DATA_FACTS){
+      try{assertSupplyGuidedDataFacts(field?.value);if(field?.status!=="HUMAN_VALIDATED"||!field.humanValidated)throw Error("Falta confirmación humana.");}
+      catch{semanticReady=false;dataReviewRequired=true;contentHelp="Recupere y confirme los hechos del paso 7, Datos y seguridad (D19), antes de generar el Anexo I. No se presume el encargo ni la categoría ENS.";}
+      if(semanticReady&&/^Tratamiento por cuenta de la Administración/i.test(String(record.fields["dataProtection.processingScenario"]?.value??""))&&(field?.value as {dataScenario:string}).dataScenario!=="PROCESSOR"){semanticReady=false;dataReviewRequired=true;contentHelp="El escenario de tratamiento previo y los hechos de D19 no coinciden. Revise Datos y seguridad."; }
+    }
+    if (fieldPath === "economic.pblCostBreakdown") { contentHelp=supplyCostBreakdownIssue(record);semanticReady=!contentHelp; }
     if (fieldPath === "execution.paymentRegime" && !parseSupplyPaymentRegime(field?.value)) {
       semanticReady = false;
       contentHelp = "Confirme la modalidad (pago único o abonos parciales) y describa cuándo se paga cada entrega.";
@@ -174,7 +195,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
     return { fieldPath, label: marketCatalogue ? "Justificación del precio a partir de las referencias de mercado" : definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
-      contentIssue: contentHelp, awardCriteriaReviewRequired, modificationProposal,
+      contentIssue: contentHelp, awardCriteriaReviewRequired, dataReviewRequired, modificationProposal,
       proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows] : undefined,

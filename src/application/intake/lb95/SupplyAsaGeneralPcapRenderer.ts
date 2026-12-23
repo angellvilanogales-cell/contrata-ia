@@ -1,11 +1,13 @@
+import { applySupplyAsaAnnexEditorialEntries } from "./SupplyAsaAnnexEditorial";
+import { applyDocumentTypographyEntries, auditDocumentHyphenationEntries } from "../lb105/DocumentTypography";
 import { JDA_SUPPLY_ASA_2026 } from "../../../domain/documentModel/JdaSupplyAsaOctober2026Model";
-import { readOdtZip } from "../lb23/OdtPackageCodec";
+import { readOdtZip, writeOdtZip } from "../lb23/OdtPackageCodec";
 import { bindOctober2026Pcap } from "./JdaSupplyAsaOctober2026";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
 import { createHash } from "node:crypto";
 import type { UniversalSupplyAsaPlannedModificationDecision } from "../../../domain/expediente/UniversalExpedienteDomains";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
-import { UniversalOdtProductionRenderer, type UniversalEditableTemplateBinaryStore, type UniversalOdtRendererConfiguration, type UniversalTemplateValueFormatter } from "../lb23/UniversalOdtProductionRenderer";
+import { UniversalOdtProductionRenderer, computeOdtStyleFingerprint, type UniversalEditableTemplateBinaryStore, type UniversalOdtRendererConfiguration, type UniversalTemplateValueFormatter } from "../lb23/UniversalOdtProductionRenderer";
 import { JDA_SUPPLY_ASA_LB34_EDITABLE_ASSET, JDA_SUPPLY_ASA_LB34_MAPPING_PROFILE, JDA_SUPPLY_ASA_LB34_RENDERER_CONFIGURATION, JDA_SUPPLY_ASA_LB34_PHYSICAL_BINDINGS, FERRETERIA_PLANNED_MODIFICATION_PROFILE_ID } from "../lb34/JuntaSupplyAsaModificationSection";
 import { auditJdaSupplyAsaRenderedOdt } from "../lb35/JuntaSupplyAsaAnexoIResidualAudit";
 import { completeSupplyAsaAnnexIResidualFields } from "./SupplyAsaAnnexIResidualCompletion";
@@ -234,7 +236,12 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
       payment.value, input.record);
     const residual = auditJdaSupplyAsaRenderedOdt(completed.bytes, true);
     if (!residual.ready) throw new Error(`Auditoría residual PCAP: ${residual.blockers.join(" ")}`);
-    const bytes = completed.bytes;
+    // Source and legal materialization have already passed the official-model
+    // guards. Disable hyphenation only on the final editable copy.
+    const finalEntries = applyDocumentTypographyEntries(applySupplyAsaAnnexEditorialEntries(readOdtZip(completed.bytes)), ["Text_20_body","Normal"]);
+    const typographyBlockers=auditDocumentHyphenationEntries(finalEntries);
+    if(typographyBlockers.length)throw new Error(typographyBlockers.join(" "));
+    const bytes=writeOdtZip(finalEntries);
     return {
       ready: true,
       document: {
@@ -243,7 +250,7 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
         bytes,
         sha256: createHash("sha256").update(bytes).digest("hex"),
         templateId: asset.templateId,
-        renderedStyleFingerprint: rendered.renderedStyleFingerprint,
+        renderedStyleFingerprint: computeOdtStyleFingerprint(finalEntries),
       },
       blockers: [],
       humanValidationRequired: true,
