@@ -237,7 +237,7 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
     if (!residual.ready) throw new Error(`Auditoría residual PCAP: ${residual.blockers.join(" ")}`);
     // Source and legal materialization have already passed the official-model
     // guards. Disable hyphenation only on the final editable copy.
-    const finalEntries = applyDocumentTypographyEntries(readOdtZip(completed.bytes), ["Text_20_body"]);
+    const finalEntries = applyDocumentTypographyEntries(readOdtZip(completed.bytes), ["Text_20_body","Normal"]);
     const typographyBlockers=auditDocumentHyphenationEntries(finalEntries);
     if(typographyBlockers.length)throw new Error(typographyBlockers.join(" "));
     const bytes=writeOdtZip(finalEntries);

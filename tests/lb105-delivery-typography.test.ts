@@ -47,11 +47,14 @@ describe("Perfil tipográfico de entrega, sin alterar los activos acreditados",(
  for(const model of ["AUTOFINANCED","EU_FUNDS"] as const)it(`comprueba el PCAP físico ${model} de octubre 2026`,()=>{
   const source=readFileSync(`knowledge/runtime-templates/JDA-PCAP-SUPPLY-ASA-${model}-2026-10-16.odt`);
   expect(auditDocumentHyphenation(source).length).toBeGreaterThan(0);
-  const bytes=applyDocumentTypography(source,["Text_20_body"]);
+  const bytes=applyDocumentTypography(source,["Text_20_body","Normal"]);
   expect(auditDocumentHyphenation(bytes)).toEqual([]);
   const before=part(source,"styles.xml"),after=part(bytes,"styles.xml");
   const bodyBefore=block(before,"Text_20_body"),bodyAfter=block(after,"Text_20_body");
   expect(bodyAfter).toContain('fo:font-size="10.5pt"');
+  const normalAfter=block(after,"Normal"),normalBefore=block(before,"Normal");
+  expect(normalAfter).toContain('fo:font-size="10.5pt"');expect(normalAfter).toContain('fo:text-align="justify"');
+  expect(normalAfter.match(/style:font-name="[^"]+"/)?.[0]).toBe(normalBefore.match(/style:font-name="[^"]+"/)?.[0]);
   expect(bodyAfter).toContain('fo:text-align="justify"');
   expect(bodyAfter.match(/style:font-name="[^"]+"/)?.[0]).toBe(bodyBefore.match(/style:font-name="[^"]+"/)?.[0]);
   const body=(xml:string)=>xml.slice(xml.indexOf("<office:body>"));

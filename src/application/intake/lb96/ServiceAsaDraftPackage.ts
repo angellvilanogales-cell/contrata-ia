@@ -652,7 +652,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ],
   };
   const docs=[
-    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(applyDocumentTypographyEntries(rendered,["Text_20_body"]))},
+    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(applyDocumentTypographyEntries(rendered,["Text_20_body","Normal"]))},
     {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections))},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",pptSections))},
   ];
