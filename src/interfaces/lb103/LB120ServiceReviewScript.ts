@@ -338,6 +338,11 @@ function prepResults(p){
    extra.forEach(function(d){attachments.append(element("li",d.name+" · "+d.sha256));});
    result.append(element("p","Complemento: texto para trasladar al anuncio oficial tras revisión. No es el anuncio completo.","info"),attachments);
  }
+ if(p.branding){var b=p.branding,brand=element("fieldset");brand.append(element("legend","Emblemas oficiales del fondo"),element("p",b.assets?.length?"Recursos gráficos acreditados: "+b.profile+". Confirme su correspondencia con la operación.":"No se han incorporado emblemas específicos sin acreditar.",b.assets?.length?"info":"warning"));(b.assets||[]).forEach(function(x){brand.append(element("p",x.label+" · "+x.derivation));});result.append(brand);}
+ if(p.operativity){var o=p.operativity,operativity=element("fieldset");operativity.append(element("legend","Simulación técnica de operatividad"),element("p","Pruebas reproducibles sobre los datos y documentos de esta versión. No son adjudicación, fiscalización ni aprobación de los pliegos.","info"));
+   (o.checks||[]).forEach(function(c){var labels={COMPROBADO_TECNICAMENTE:"Comprobado técnicamente",REQUIERE_REVISION:"Requiere revisión",DISCREPANCIA:"Discrepancia",NO_APLICABLE:"No aplica"};operativity.append(element("p",(labels[c.status]||c.status)+": "+c.detail,c.status==="COMPROBADO_TECNICAMENTE"?"ok":c.status==="NO_APLICABLE"?"muted":"warning"));});
+   operativity.append(element("p","Los ejemplos y las huellas individuales constan en manifest.json del ZIP.","muted"));result.append(operativity);
+ }
  (p.pending||[]).forEach(function(t){result.append(element("p",t,"warning"));});displayReview(p.review);
  var download=button(extra.length?"Descargar el borrador y el texto para el anuncio":"Descargar los tres ODT para revisión","serv-d20-download"), confirm=button("Registrar revisión técnica","serv-d20-confirm");confirm.disabled=true;
  var check=element("input");check.type="checkbox";check.id="serv-d20-confirm-check";
@@ -383,7 +388,16 @@ function bootstrap(){
   if(!id){status("Pulse «Nuevo expediente» o abra un expediente antes de iniciar la revisión.","warning");return;}
   try{
    var opened=await request(null,null,id);if(attempt!==opening)return;
-   state=opened;if(!state.compatible){status("El expediente seleccionado no corresponde a este perfil. Sus datos no se han modificado.","warning");return;}
+   state=opened;if(!state.compatible){
+     status((state.compatibilityReason||"El expediente seleccionado no corresponde a este perfil.")+" Sus datos no se han modificado.","warning");
+     if(state.lotReadiness?.active){
+       var lotInfo=element("fieldset");lotInfo.append(element("legend","Comprobación de datos de los lotes"),element("p",state.lotReadiness.setupReady?"Objeto, CPV y reparto del PBL coherentes. Esto no habilita la generación física por lotes.":"Quedan datos de los lotes por comprobar en los pasos de origen.","info"));
+       state.lotReadiness.lots.forEach(function(l){lotInfo.append(element("p",l.name+" · "+l.cpvs.join(", ")+(l.pblVatIncludedCents===undefined?"":" · "+new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(l.pblVatIncludedCents/100))));});
+       state.lotReadiness.issues.forEach(function(t){lotInfo.append(element("p",t,"warning"));});
+       state.lotReadiness.remainingPhysicalCoverage.forEach(function(t){lotInfo.append(element("p",t,"muted"));});form.append(lotInfo);
+     }
+     return;
+   }
    editView();loaded=state.selected;save.disabled=false;prepare.disabled=false;
    status("Revise los datos y confirme los que falten.");displayReview(state.review);
   }catch(e){if(attempt===opening)status(e.message,"warning");}

@@ -624,7 +624,7 @@ it.skipIf(!asset)("aplica físicamente todos los epígrafes del Manual V03 y no 
   const pack=generateServiceAsaDraft(record(vars),base), files=readOdtZip(pack.bytes);
   for(const [document,name] of [["MEMORY","MEMORIA_BORRADOR.odt"],["PPT","PPT_BORRADOR.odt"]] as const){
     const xml=Buffer.from(readOdtZip(files.find(f=>f.name===name)!.bytes).find(e=>e.name==="content.xml")!.bytes).toString("utf8");
-    const headings=[...xml.matchAll(/<text:h [^>]+>([0-9.]+)\. ([^<]+)<\/text:h>/gu)].map(m=>({number:m[1]!,title:m[2]!}));
+    const headings=[...xml.matchAll(/<text:h [^>]+>([\s\S]*?)<\/text:h>/gu)].map(m=>m[1]!.replace(/<[^>]+>/gu,"").match(/^([0-9.]+)\. (.+)$/u)).filter((m):m is RegExpMatchArray=>!!m).map(m=>({number:m[1]!,title:m[2]!}));
     expect(auditCanonicalMemoryPptHeadings({document,family:"SERVICE",headings}).blockers).toEqual([]);
     expect(headings.filter(h=>!h.number.includes("."))).toHaveLength(document==="MEMORY"?19:12);
     expect(headings).toHaveLength(canonicalMemoryPptStructure({document,family:"SERVICE"}).length);
@@ -719,6 +719,8 @@ it.skipIf(!euAsset)("genera dos ternas físicas del modelo europeo sin alterar s
  for(const [key,fixture] of [["climatizacion",HVAC],["limpieza",CLEAN]] as const){
   const r=record({...fixture,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":euFacts,"service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No existe acceso a datos personales en el ensayo.","dataProtection.processorAgreementRegime":"No procede un encargo.","service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No procede ENS en el escenario validado."}),pack=generateServiceAsaDraft(r,base);
   expect(pack.manifest.source.sha256).toBe(sha(base));expect(pack.manifest.profile).toBe("SERVICE_ASA_EU_OFFICIAL_BASE_DRAFT");
+  expect(pack.manifest.branding).toMatchObject({profile:"FEDER",status:"OFFICIAL_GRAPHIC_ASSETS_VERIFIED"});
+  for(const doc of readOdtZip(pack.bytes).filter(e=>e.name.endsWith(".odt"))){const image=readOdtZip(doc.bytes).find(x=>x.name===pack.manifest.branding!.assets[0]!.odtPath);expect(image).toBeDefined();expect(sha(image!.bytes)).toBe(pack.manifest.branding!.assets[0]!.sha256);}
   const docs=inspect(pack.bytes); expect(docs.pcap).toContain("FEDER 2021-2027"); expect(docs.pcap).toContain("SIM-UE-2026-99"); expect(docs.pcap).toContain("conflicto de interés"); expect(docs.pcap).toContain("ANEXO XV-A"); expect(docs.pcap).toContain("ANEXO XV-B"); expect(docs.pcap).toContain("ANEXO XVI"); expect(docs.memory).toContain("SIM-UE-2026-99"); expect(docs.ppt).toContain("SIM-UE-2026-99"); expect(docs.memory).not.toContain("La financiación se efectúa con fondos propios.");
   const pcapBytes=readOdtZip(pack.bytes).find(x=>x.name==="PCAP_BORRADOR.odt")!.bytes;
   const xml=Buffer.from(readOdtZip(pcapBytes).find(x=>x.name==="content.xml")!.bytes).toString();
@@ -740,6 +742,8 @@ it.skipIf(!euAsset)("integra encargo de tratamiento especial en servicios PRTR y
  const r=record({...service,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":facts});
  const ev=buildServiceAnnexEvidence(r.fields,"lb119",{annex15Purpose:{choice:"CONFIRMED",detail:input.processingPurpose},annex15Controller:{choice:"CONFIRMED",detail:"Organismo de ensayo (RAT https://example.invalid/rat)"},annex15Chain:{choice:"CONTROLLER"},annex15Duration:{choice:"CONTRACT"},annex15Activities:{choice:"CONFIRMED",detail:input.processingPurpose},annex15Subjects:{choice:"CONFIRMED",detail:input.dataSubjectCategories},annex15Categories:{choice:"CONFIRMED",detail:input.personalDataCategories},annex15End:{choice:"RETURN",detail:input.returnOrDeletionRegime},ensAdditional:{choice:"NO"}},"Simulación");r.fields[ev.key]=ev;
  const result=generateServiceAsaDraft(r,source),docs=inspect(result.bytes),zip=readOdtZip(result.bytes),pcap=zip.find(e=>e.name==="PCAP_BORRADOR.odt")!.bytes;
+ expect(result.manifest.branding).toMatchObject({profile:"PRTR",status:"OFFICIAL_GRAPHIC_ASSETS_VERIFIED"});expect(result.manifest.branding!.assets).toHaveLength(4);for(const doc of zip.filter(e=>e.name.endsWith(".odt"))){for(const a of result.manifest.branding!.assets){const img=readOdtZip(doc.bytes).find(x=>x.name===a.odtPath);expect(img).toBeDefined();expect(sha(img!.bytes)).toBe(a.sha256);}}
+ for(const doc of Object.values(docs))expect(doc).toContain("Plan de Recuperación, Transformación y Resiliencia - Financiado por la Unión Europea – NextGenerationEU");
  for(const doc of Object.values(docs)){expect(doc).toContain("SIM-PRTR");expect(doc).toContain("SIM-9");expect(doc).toContain("SIM-E");}
  const xml=Buffer.from(readOdtZip(pcap).find(e=>e.name==="content.xml")!.bytes).toString();
  const ops=/<table:table table:name="Tabla4"[^>]*>[\s\S]*?<\/table:table>/u.exec(xml)![0];
@@ -771,4 +775,17 @@ it.skipIf(!euAsset)("D20 guarda, selecciona el ODT UE, previsualiza y descarga u
   const bytes=Buffer.from(await download.arrayBuffer());expect(sha(bytes)).toBe(information.packageSha256);expect(inspect(bytes).pcap).toContain("FEDER 2021-2027");expect(selected.every(f=>f==="EU_FUNDS")).toBe(true);
   if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"servicio-eu-d20-feder.zip"),bytes);}
  }finally{await new Promise<void>(ok=>server.close(()=>ok()));rmSync(dir,{recursive:true,force:true});vi.unstubAllEnvs();}
+},60000);
+
+it.skipIf(!euAsset)("inserta las insignias oficiales FSE+ en las tres piezas y no adivina otros fondos europeos",()=>{
+ const source=readFileSync(euAsset!);
+ const fixture={...HVAC,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":{...euFacts,fund:"FSE+ 2021-2027",operationReference:"SIM-FSE-2026-02"},"service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No existe acceso a datos personales en el ensayo.","dataProtection.processorAgreementRegime":"No procede un encargo.","service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No procede ENS en el escenario validado."};
+ const result=generateServiceAsaDraft(record(fixture),source),docs=inspect(result.bytes),zip=readOdtZip(result.bytes);
+ expect(result.manifest.branding).toMatchObject({profile:"FSEPLUS",status:"OFFICIAL_GRAPHIC_ASSETS_VERIFIED"});
+ const asset=result.manifest.branding!.assets[0]!;expect(asset.sourceSha256).toMatch(/^[a-f0-9]{64}$/);expect(asset.derivation).toContain("p.17");
+ for(const doc of zip.filter(e=>e.name.endsWith(".odt"))){const entries=readOdtZip(doc.bytes),img=entries.find(x=>x.name===asset.odtPath);expect(img).toBeDefined();expect(sha(img!.bytes)).toBe(asset.sha256);const stylesXML=Buffer.from(entries.find(x=>x.name==="styles.xml")!.bytes).toString();expect(stylesXML).toContain(asset.odtPath);expect(stylesXML).not.toContain('xlink:href="Pictures/100000000000032000000135ED779B61.png"');expect(stylesXML).not.toContain('xlink:href="Pictures/100000010000059E000000843BADB040.png"');expect(stylesXML).not.toContain("Pictures/CI-EU-JDA-FEDER");expect(stylesXML).not.toContain("Pictures/CI-EU-JDA-PRTR");expect(Buffer.from(entries.find(x=>x.name==="META-INF/manifest.xml")!.bytes).toString()).toContain(asset.odtPath);}
+ expect(docs.pcap).toContain("SIM-FSE-2026-02");expect(docs.pcap).toContain("PRTR/MRR: No");expect(docs.pcap).not.toContain("Operaciones de tratamiento seleccionadas:");
+ for(const fund of ["FEADER 2021-2027","FEDER y FSE+","FEDER-FEMPA"]){const other=generateServiceAsaDraft(record({...fixture,"service.asaEuFunding":{...euFacts,fund}}),source);expect(other.manifest.branding).toMatchObject({profile:null,status:"PENDING_OFFICIAL_GRAPHIC_ASSETS",assets:[]});expect(other.manifest.pending.join(" ")).toContain("No se insertan emblemas por analogía");for(const doc of readOdtZip(other.bytes).filter(e=>e.name.endsWith(".odt")))expect(readOdtZip(doc.bytes).some(x=>x.name.startsWith("Pictures/CI-EU-"))).toBe(false);}
+ expect(()=>generateServiceAsaDraft(record({...fixture,"service.asaEuFunding":{...euFacts,fund:"FEDER",prtr:true,prtrMeasures:"Ensayo"}}),source)).toThrow(/contradice/);
+ if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"servicio-eu-fseplus-insignias.zip"),result.bytes);}
 },60000);

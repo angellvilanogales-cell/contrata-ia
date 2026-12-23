@@ -1,4 +1,4 @@
-import {applyDocumentTypography,auditDocumentHyphenation} from "../src/application/intake/lb105/DocumentTypography";
+import {applyDocumentTypography,auditDocumentHyphenation,auditDocumentEditorialState} from "../src/application/intake/lb105/DocumentTypography";
 import {auditCanonicalOdtVisualProfile} from "../src/application/intake/lb105/CanonicalOdtVisualAudit";
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
@@ -57,9 +57,19 @@ describe("Redacción material de suministros",()=>{
   expect(visibleOdtParagraphs(ppt.bytes).join(" ").split(/\s+/).length).toBeGreaterThan(750);
   expect(xml(mem.bytes)).not.toContain("{{");expect(xml(ppt.bytes)).not.toContain("{{");
   expect(auditCanonicalOdtStructure({bytes:mem.bytes,document:"MEMORY",family:"SUPPLY"}).ready).toBe(true);
-  for(const doc of [mem,ppt])expect(auditCanonicalOdtVisualProfile(doc.bytes,"DELIVERY").blockers).toEqual([]);
+  for(const doc of [mem,ppt])expect(auditCanonicalOdtVisualProfile(doc.bytes,"EDITORIAL").blockers).toEqual([]);
   const pcap=files.find(e=>e.name.startsWith("PCAP_"))!;
   expect(auditDocumentHyphenation(pcap.bytes)).toEqual([]);
+  expect(result.manifest?.editorialReview?.mode).toBe("DRAFT");
+  expect(result.manifest?.editorialReview?.pendingFields.map(f=>f.fieldPath)).toEqual(["administrative.promotingUnit","administrative.competenceBasis"]);
+  expect(auditDocumentEditorialState(mem.bytes,"DRAFT").blockers).toEqual([]);
+  const confirmedValues={...NEW_SUPPLY_VALUES,"administrative.promotingUnit":"Unidad promotora ficticia de simulación","administrative.competenceBasis":"Simulación: referencia de competencia ficticia SIM-COMP, sin valor administrativo."};
+  const definitive=await generateSupplyUserDocumentPackage({record:record(confirmedValues),templateStore:physicalStore});expect(definitive.ready,definitive.blockers.join(" ")).toBe(true);
+  expect(definitive.manifest?.editorialReview?.pendingFields).toEqual([]);
+  const finalDocs=readOdtZip(definitive.bytes!).filter(e=>e.name.endsWith(".odt"));
+  for(const d of finalDocs)expect(auditDocumentEditorialState(d.bytes,definitive.manifest!.editorialReview!.mode).blockers).toEqual([]);
+  const out=process.env.CONTRATA_EDITORIAL_STATE_OUT;if(out){const {mkdirSync,writeFileSync}=await import("node:fs");mkdirSync(out,{recursive:true});writeFileSync(out+"/SUPPLY_EDITORIAL_DRAFT_NO_PUBLICABLE.zip",result.bytes!);writeFileSync(out+"/SUPPLY_EDITORIAL_VALIDATED_NO_PUBLICABLE.zip",definitive.bytes!);}
+
  });
  it.skipIf(!physicalPaths.MEMORIA||!physicalPaths.PPT)("redacta el suministro por necesidades con sus subepígrafes y sin consumo mínimo",async()=>{
   const vals={...NEW_SUPPLY_VALUES,"economic.needsBasedContractDa33":true,"technical.supplyVariant":"CATALOGUE_NEEDS","technical.hasSuccessiveOrders":true,"economic.priceDeterminationRegime":"Precios unitarios de los pedidos efectivamente recibidos", "execution.paymentRegime":"Pago sucesivo: Abono de unidades efectivamente recibidas de conformidad.","execution.plannedModificationRegime":{budgetStability:{applicable:false,maximumPercent:0},needsDa33:{applicable:true,maximumPercent:10,limits:["Incremento acreditado antes del agotamiento del presupuesto."]},other:{applicable:false,maximumPercent:0,limits:[]}}};

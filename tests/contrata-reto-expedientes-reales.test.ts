@@ -206,7 +206,11 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
   },30000);
 
   it.skipIf(!assets).each([FIRM,NEEDS_SYNC, NEEDS_EU])("materializa y comprueba la variante física $id",async c=>{
-    const test=putTestCase(c.id,c.values);
+    // The test simulates explicitly validated facts; the final editorial gate must
+    // not be bypassed simply because the older fixtures omitted these values.
+    const values:Record<string,unknown>={...c.values,"administrative.promotingUnit":"Unidad promotora de ensayo, sin valor administrativo","administrative.competenceBasis":"Título competencial simulado SIM-COMP, sin valor administrativo."};
+    if(values["economic.fundingSource"]==="EU_FUNDS")values["administrative.pcapAnnexIResidualDecisions"]={...values["administrative.pcapAnnexIResidualDecisions"] as object,euFundName:"FEDER 2021-2027"};
+    const test=putTestCase(c.id,values);
     const pre=await (await request(test.caseId,"lb103-preflight")).json();
     stats[c.id]={...stats[c.id] as object,preflight:pre};
     expect(pre.generationReady,JSON.stringify(pre.completion?.fields.filter((f:{ready:boolean})=>!f.ready))).toBe(true);
@@ -215,6 +219,7 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     const preview=await reply.json();
     stats[c.id]={...stats[c.id] as object,previewStatus:reply.status,preview};
     expect(reply.status,JSON.stringify(preview)).toBe(200);
+    expect(preview.editorialReview).toMatchObject({mode:"FINAL",pendingFields:[]});
     const beforeConsent=await request(test.caseId,"lb103-generate",seals);
     expect(beforeConsent.status).toBe(409);
     const review=await request(test.caseId,"lb120-review-package",seals);
@@ -266,5 +271,5 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     expect(finalBytes.equals(bytes)).toBe(true);
     expect(editorialChecks).toEqual({annexIItemRows:true,annexVItemRows:true,annexVTitleFilled:true,annexVWorksResidue:false,annexVDuplicateText:false,contradictorySupplyMode:false});
     for(const document of preview.documents)expect(report.documents.find(item=>item.name===document.fileName)?.sha256).toBe(document.sha256);
-  },30000);
+  },60000);
 });

@@ -35,5 +35,12 @@ describe("LB120 · conclusión, coherencia documental y consentimiento final",()
     const old={...audited,manifest:{...audited.manifest,annexIReview:{...audited.manifest.annexIReview,structural:undefined}}};
     expect(createLB120DocumentPreview(preflight,old).finalizationBlockers.join(" ")).toContain("falta la auditoría");
   });
+  it("el color no permite obviar un dato de Memoria aún no acreditado",()=>{
+   const withMarks={...pkg,manifest:{...pkg.manifest!,editorialReview:{mode:"DRAFT" as const,pendingFields:[{fieldPath:"administrative.competenceBasis",label:"Título competencial",help:"Concretar la norma."}]}}};
+   const p=createLB120DocumentPreview(preflight,withMarks);expect(p.editorialReview?.mode).toBe("DRAFT");expect(p.finalizationBlockers.join(" ")).toContain("Título competencial");
+   expect(()=>createLB120FinalConsent(p,input(),"revisora.a")).toThrow(/Título competencial/);
+   const recolored={...withMarks,manifest:{...withMarks.manifest,editorialReview:{...withMarks.manifest.editorialReview,mode:"FINAL" as const}}};
+   expect(createLB120DocumentPreview(preflight,recolored).finalizationBlockers.length).toBeGreaterThan(0);
+  });
   it("invalida el consentimiento cuando cambia un documento",()=>{const preview=createLB120DocumentPreview(preflight,pkg);const record=createLB120FinalConsent(preview,input(),"revisora.a","2026-09-15T10:00:00.000Z");const field={key:"closure.finalConsentRecord",value:record,status:"HUMAN_VALIDATED",sources:[],humanValidationRequired:true,humanValidated:true,humanValidation:{by:"revisora.a",at:"2026-09-15T10:00:00.000Z"}} as const;expect(validateLB120FinalConsent(field,preview)).toEqual([]);const changed={...preview,documents:preview.documents.map(d=>d.kind==="PPT"?{...d,sha256:hash("8")}:d)};expect(validateLB120FinalConsent(field,changed)).toContain("La huella consentida de PPT ya no coincide.");});
 });

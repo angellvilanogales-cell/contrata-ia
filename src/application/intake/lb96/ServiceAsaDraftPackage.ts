@@ -1,3 +1,6 @@
+import { assessServiceAsaOperativity } from "./ServiceAsaOperativity";
+import { applyDocumentEditorialState, type DocumentReviewMark } from "../lb105/DocumentEditorialState";
+import { prepareServiceEuBranding, applyServiceEuBranding, serviceEuBrandingManifest, type ServiceEuBranding } from "./ServiceAsaEuBranding";
 import { isServiceAsaFunding, parseServiceAsaEuFunding, serviceAsaEuFundingLines, serviceAsaEuArbitration, type ServiceAsaFunding } from "./ServiceAsaEuFunding";
 import { applyDocumentTypographyEntries, auditDocumentHyphenation, DOCUMENT_BODY_FONT_SIZE_PT } from "../lb105/DocumentTypography";
 import { canonicalMemoryPptStructure, type CanonicalNonPcapDocument } from "../../../domain/documentModel/CanonicalMemoryPptStructure";
@@ -123,7 +126,7 @@ function replaceTableRows(xml:string, header:string, rows:readonly (readonly str
 }
 
 type Block = string | {heading:string; rows:readonly (readonly [string,string])[]};
-function canonical(title:string,caseId:string,subject:string,sections:readonly (readonly [string,readonly Block[]])[]) {
+function canonical(title:string,caseId:string,subject:string,sections:readonly (readonly [string,readonly Block[]])[],branding?:ServiceEuBranding,prtr=false) {
   const block=(value:Block)=>typeof value==="string"?p(value,"Body"):
     p(value.heading,"Task")+value.rows.map(([label,txt])=>
       `<text:p text:style-name="Detail"><text:span text:style-name="Label">${escape(label)}: </text:span>${xmlText(txt)}</text:p>`).join("");
@@ -138,11 +141,12 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
 <style:style style:name="Task" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.22cm" fo:margin-bottom="0.10cm" fo:keep-with-next="always" fo:margin-left="0.32cm"/><style:text-properties fo:font-weight="bold"/></style:style>
 <style:style style:name="Detail" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:margin-left="0.32cm" fo:margin-bottom="0.08cm"/></style:style>
 <style:style style:name="Label" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
-</office:automatic-styles><office:body><office:text>${p(DRAFT,"Status")}${p(title,"Title")}${p(subject,"Subject")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
+</office:automatic-styles><office:body><office:text>${p(DRAFT,"Status")}${prtr?p("Plan de Recuperación, Transformación y Resiliencia - Financiado por la Unión Europea – NextGenerationEU","Body"):""}${p(title,"Title")}${p(subject,"Subject")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
   const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false" fo:font-family="Liberation Sans" fo:language="es" fo:country="ES"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
   const manifest=`<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${rootText}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MEDIA}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
   const entry=(name:string,value:string,method:0|8):OdtZipEntry=>({name,bytes:Buffer.from(value),method,modTime:0,modDate:33,externalAttributes:0});
-  return writeOdtZip(applyDocumentTypographyEntries([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)],["Body","Detail"]));
+  const entries=applyDocumentTypographyEntries([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)],["Body","Detail"]);
+  return writeOdtZip(branding?applyServiceEuBranding(entries,branding):entries);
 }
 
 /** Use the same canon as the supply templates. No ad-hoc numbering or omitted common sections. */
@@ -160,6 +164,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const officialSource=serviceSource(funding);
   if (hash(source)!==officialSource.sha256) throw new Error("El ODT no coincide con la versión oficial de servicios de octubre de 2026 para la financiación validada.");
   const eu=funding==="EU_FUNDS"?parseServiceAsaEuFunding(confirmed(record,"service.asaEuFunding")):undefined;
+  const branding=eu?prepareServiceEuBranding(eu):undefined;
   const fundingLines=eu?serviceAsaEuFundingLines(eu):[];
   if (!/^EXP-[A-Za-z0-9-]{8,80}$/.test(record.caseId)) throw new Error("Identificador de expediente no válido.");
   if (confirmed(record,"contractType")!=="SERVICE" || confirmed(record,"procedure")!=="ABIERTO_SIMPLIFICADO_ABREVIADO" || confirmed(record,"lots.divisionIntoLots")!==false) {
@@ -300,7 +305,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...tender.issues.map(x=>"Pendiente: "+x.detail),
     ...technical.tasks.flatMap((t,i)=>{const missing=[!t.method?"desarrollo de actuaciones":null,!t.means?"medios específicos (o motivar que no procede)":null,!t.acceptance?"criterio de conformidad":null].filter(Boolean);return missing.length?[`Pendiente en PPT, tarea ${i+1}: ${missing.join("; ")}.`]:[];}),
     ...annex.pending,
-    ...(eu?["Financiación europea: verificar el expediente de financiación, la elegibilidad y el porcentaje; incorporar los emblemas oficiales del programa y los requisitos de visibilidad antes de aprobar.","Financiación europea: verificar el régimen de arbitraje, DACI, conservación y controles de la operación. No se declaran realizadas las verificaciones.",...(eu.prtr?["PRTR: comprobar las medidas específicas y la referencia de operación, la aplicación de MINERVA, DNSH, hitos y demás obligaciones de la financiación."]:[])]:[]),
+    ...(eu?["Financiación europea: verificar el expediente de financiación, la elegibilidad y el porcentaje y los requisitos de visibilidad antes de aprobar.",...(branding?.pending??[]),"Financiación europea: verificar el régimen de arbitraje, DACI, conservación y controles de la operación. No se declaran realizadas las verificaciones.",...(eu.prtr?["PRTR: comprobar las medidas específicas y la referencia de operación, la aplicación de MINERVA, DNSH, hitos y demás obligaciones de la financiación."]:[])]:[]),
 
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
@@ -311,7 +316,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   if(!file)throw new Error("No consta el contenido editable del PCAP.");
   const xml=Buffer.from(file.bytes).toString("utf8"), paragraphs=physicalParagraphs(xml);
   const changes:Change[]=[
-    after(3,DRAFT,...pending,"Actualice el índice del PCAP en el editor de texto al terminar la revisión."),after(7,caseId),
+    after(3,DRAFT,...(eu?.prtr?["Plan de Recuperación, Transformación y Resiliencia - Financiado por la Unión Europea – NextGenerationEU"]:[]),...pending,"Actualice el índice del PCAP en el editor de texto al terminar la revisión."),after(7,caseId),
     {index:9,apply:original=>scoped(original,"Titulo:","Título:",9)+p(title)},
     after(11,locality||"Pendiente de confirmar."),after(15,cpvDisplay),
     placeholder(617,title),placeholder(618,caseId),placeholder(619,locality||"Pendiente de confirmar."),
@@ -572,7 +577,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...(!known("guarantees.definitiveGuaranteeRegime")?["Pendiente en Memoria §12: validar el régimen de garantías."]:[]),
     ...(!known("execution.assignmentRegime")?["Pendiente en Memoria §14: validar el régimen de cesión."]:[]),
     ...(!technicalAnnexes?["Pendiente en PPT §12: verificar si se requieren anexos técnicos adicionales, su identificación y versión."]:[]),
-    "Pendiente de prueba de operatividad: simular ofertas, bajas, empates, penalidades, recepción y pagos aplicables.",
+    "Pendiente de prueba de operatividad humana: revisar simulaciones técnicas y las reglas no comprobadas; no equivale a aprobación.",
   ];
   pending.push(...additionalPending);
   const memorySections:Record<string,readonly Block[]>={
@@ -756,15 +761,57 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       technicalAnnexes?sentence(technicalAnnexes):"Pendiente: comprobar si procede incorporar anexos técnicos adicionales, identificarlos y verificar sus versiones antes de aprobar el PPT.",
     ],
   };
+  const typographicalPcap=applyDocumentTypographyEntries(rendered,["Text_20_body","Normal"],["Tabla2","Tabla4"],["Tabla2"]);
   const docs=[
-    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(applyDocumentTypographyEntries(rendered,["Text_20_body","Normal"],["Tabla2","Tabla4"],["Tabla2"]))},
-    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections))},
-    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",pptSections))},
+    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(branding?applyServiceEuBranding(typographicalPcap,branding):typographicalPcap)},
+    {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections),branding,eu?.prtr)},
+    {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",pptSections),branding,eu?.prtr)},
   ];
+  // Review marks come from the explicit unresolved or verification entries produced by this generation,
+  // not from an arbitrary keyword scan of user-provided evidence.
+  const reviewState=(value:string):DocumentReviewMark["state"]=>/^(?:PENDIENTE DE REVISIÓN|Verificación humana:|Financiación europea: verificar|PRTR: comprobar|Pendiente de prueba de operatividad|Anexo I §15(?:\.E)?: (?:revisar|comprobar)|Anexo XII: la declaración)/u.test(value)?"PROPOSAL":"PENDING";
+  const reviewMarks:DocumentReviewMark[]=[{text:DRAFT,state:"PROPOSAL"},...pending.map((value):DocumentReviewMark=>({text:value,state:reviewState(value)}))];
+  // Each exact fallback below is added only when its originating fact is absent. Mark the body location,
+  // not merely the cover issue list (whose descriptions can differ from the inserted placeholder).
+  const missingText=[
+    ...(!unit?["Pendiente: identificar la unidad promotora."]:[]),
+    ...(!competenceBasis?["Pendiente: acreditar la competencia y, en su caso, la delegación. No se presume a partir del nombre del órgano."]:[]),
+    ...(!sourcePcap.authorization?["Pendiente: confirmar la habilitación específica.","Pendiente de confirmar en Aptitud."]:[]),
+    ...(!sourcePcap.mode||!options?["Pendiente de confirmar en Procedimiento."]:[]),
+    ...(sourcePcap.mode==="URGENTE"&&!sourcePcap.urgencyDate?["pendiente de consignar en el paso de Procedimiento"]:[]),
+    ...(needsScope===undefined||!locality||!paymentType?["Pendiente de confirmar."]:[]),
+    ...(!tender.tie?["Pendiente: confirme en Criterios si procede añadir un criterio específico o aplicar el orden supletorio."]:[]),
+    ...(!consequences?["Otras condiciones especiales: pendiente de confirmar en Condiciones especiales."]:[]),
+    ...(sub.critical===undefined||sub.disclosure===undefined?["Pendiente de confirmar en Subcontratación."]:[]),
+    ...(subrogation.required&&!subrogation.informationPenalty?["Pendiente de concretar."]:[]),
+    ...(!completion.acceptance||!completion.invoicing?["Pendiente de confirmar en Ejecución."]:[]),
+    ...(completion.warrantyMonths===undefined?["Pendiente de confirmar en Garantías."]:[]),
+    ...(!completion.warrantyText?["Pendiente: confirmar el plazo y régimen de garantía contractual."]:[]),
+    ...(!completion.noRevision&&!completion.affirmativeRevision?["Pendiente: confirmar el régimen de revisión de precios.","Revisión de precios: pendiente de confirmar en su paso de origen."]:[]),
+    ...(!completion.scenario?["Pendiente de confirmar en Datos y seguridad.","Pendiente: definir el escenario de protección de datos.","Pendiente: definir el escenario de datos y seguridad."]:[]),
+    ...(!manager?["Pendiente: identificar la persona o unidad responsable del contrato.","Pendiente: identificar la unidad responsable de la interlocución técnica."]:[]),
+    ...(!known("criteria.economicSolvency")?["Pendiente: validar la acreditación de solvencia económica."]:[]),
+    ...(!known("criteria.technicalSolvency")?["Pendiente: validar la acreditación de solvencia técnica."]:[]),
+    ...(!known("guarantees.definitiveGuaranteeRegime")?["Pendiente: confirmar el régimen de garantía definitiva."]:[]),
+    ...(!known("execution.assignmentRegime")?["Pendiente: confirmar el régimen de cesión."]:[]),
+    ...(!known("technical.technicalPurpose")?["Pendiente: validar la finalidad técnica de la prestación."]:[]),
+    ...technical.tasks.flatMap(t=>[...(!t.method?["Pendiente de desarrollar, o justificar que el alcance descrito es suficiente."]:[]),...(!t.means?["Pendiente de determinar si deben especificarse medios vinculados a esta tarea.","Pendiente: determinar si deben especificarse medios vinculados a esta tarea."]:[]),...(!t.acceptance?["Pendiente de concretar, o confirmar que la evidencia indicada permite comprobar el resultado.","Pendiente: criterio técnico de conformidad."]:[])]),
+  ];
+  reviewMarks.push(...missingText.map((text):DocumentReviewMark=>({text,state:"PENDING"})));
+  if(!completion.warrantyText)reviewMarks.push({text:"Pendiente: comprobar el plazo de garantía contractual validado en Garantías.",state:"PENDING"});
+  if(!technicalAnnexes)reviewMarks.push({text:"Pendiente: comprobar si procede incorporar anexos técnicos adicionales, identificarlos y verificar sus versiones antes de aprobar el PPT.",state:"PENDING"});
+  if(completion.dir3.some(x=>!x.code)||completion.dir3.length!==3)reviewMarks.push({text:"Pendiente",state:"PENDING",wholeParagraph:true});
+  // Exact generated Annex I paragraphs remain visibly pending in the working copy as well as in the issue list.
+  if(annex.pending.length)for(const change of annex.changes)for(const value of change.paragraphs){
+    if(/\b[Pp]endiente(?: de confirmar| de concretar| de determinar|:)/u.test(value))reviewMarks.push({text:value,state:reviewState(value)});
+  }
+  for(const doc of docs){doc.bytes=applyDocumentEditorialState(doc.bytes,"DRAFT",reviewMarks);}
   for(const doc of docs){const typographyBlockers=auditDocumentHyphenation(doc.bytes);if(typographyBlockers.length)throw new Error(doc.kind+": "+typographyBlockers.join(" "));}
+  const operativity=assessServiceAsaOperativity(record,docs,officialSource.sha256);
+  pending.push(...operativity.checks.filter(c=>c.status==="DISCREPANCIA").map(c=>"Prueba de operatividad: "+c.detail));
   const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];
   const manifest={caseId,profile:eu?"SERVICE_ASA_EU_OFFICIAL_BASE_DRAFT":"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
-    pending,source:officialSource,documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
+    pending,operativity,source:officialSource,...(branding?{branding:serviceEuBrandingManifest(branding)}:{}),documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
     supplements:supplements.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)}))};
   const bytes=zipStoredFiles([...docs.concat(supplements).map(d=>({name:d.name,bytes:d.bytes})),{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
   return {bytes,sha256:hash(bytes),manifest,fileName:`BORRADOR_SERVICIOS_NO_PUBLICABLE_${caseId}.zip`};

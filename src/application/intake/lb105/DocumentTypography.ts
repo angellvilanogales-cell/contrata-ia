@@ -107,3 +107,5 @@ export function auditDocumentHyphenationEntries(entries:readonly OdtZipEntry[]):
 export function auditDocumentHyphenation(bytes:Uint8Array):string[]{
   return auditDocumentHyphenationEntries(readOdtZip(bytes));
 }
+
+export {applyDocumentEditorialState,applyDocumentEditorialStateEntries,applyDocumentEditorialStateDetailedEntries,auditDocumentEditorialState,auditDocumentEditorialStateEntries,documentReviewSpan,type DocumentEditorialMode,type DocumentReviewState,type DocumentReviewMark} from "./DocumentEditorialState";

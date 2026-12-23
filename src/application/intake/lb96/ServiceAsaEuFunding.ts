@@ -1,3 +1,4 @@
+import { identifyServiceEuBrand } from "./ServiceAsaEuBranding";
 /** Decisions supplied and confirmed by the contracting authority, never inferred from the source model. */
 export const SERVICE_ASA_EU_FUNDING_FIELD="service.asaEuFunding";
 export type ServiceAsaFunding="AUTOFINANCED"|"EU_FUNDS";
@@ -11,7 +12,8 @@ export function parseServiceAsaEuFunding(input:unknown):ServiceAsaEuFunding{
  if(typeof d.prtr!=="boolean"||typeof d.arbitration!=="boolean")throw Error("Financiación europea: confirme expresamente PRTR y la propuesta relativa al arbitraje.");
  const fund=required("fund","el tipo de fondo o programa");
  if(/\b(PRTR|MRR|NEXT[ -]?GENERATION(?:EU)?)\b/iu.test(fund)&&!d.prtr)throw Error("El fondo declarado es PRTR/MRR: revise la decisión sobre PRTR.");
- return {fund,percent:d.percent,operationReference:required("operationReference","la referencia de la operación o resolución de financiación"),obligations:required("obligations","las obligaciones concretas de financiación y su verificación"),prtr:d.prtr,prtrMeasures:d.prtr?required("prtrMeasures","las medidas específicas PRTR (hitos, objetivos, DNSH, antifraude y controles aplicables)"):"",arbitration:d.arbitration,arbitrationDetails:d.arbitration?required("arbitrationDetails","la propuesta de arbitraje y sus límites"):""};
+ const result:ServiceAsaEuFunding={fund,percent:d.percent,operationReference:required("operationReference","la referencia de la operación o resolución de financiación"),obligations:required("obligations","las obligaciones concretas de financiación y su verificación"),prtr:d.prtr,prtrMeasures:d.prtr?required("prtrMeasures","las medidas específicas PRTR (hitos, objetivos, DNSH, antifraude y controles aplicables)"):"",arbitration:d.arbitration,arbitrationDetails:d.arbitration?required("arbitrationDetails","la propuesta de arbitraje y sus límites"):""};
+ identifyServiceEuBrand(result);return result;
 }
 export function serviceAsaEuFundingLines(d:ServiceAsaEuFunding):string[]{
  return [`Financiación con fondos europeos: Sí. Fondo/programa: ${d.fund}. Porcentaje acreditado: ${new Intl.NumberFormat("es-ES",{maximumFractionDigits:4}).format(d.percent)} %.`,"Referencia de operación o resolución de financiación: "+d.operationReference,"Obligaciones específicas y evidencias: "+d.obligations,

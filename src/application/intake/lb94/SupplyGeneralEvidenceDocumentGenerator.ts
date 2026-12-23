@@ -1,3 +1,4 @@
+import { SUPPLY_EDITORIAL_REVIEW_FIELDS, supplyEditorialFact } from "./SupplyEditorialReviewFacts";
 import { supplyDataProcessingClauses } from "../lb95/SupplyAsaDataProcessing";
 import { supplyAbnormality, supplyTieBreak } from "../lb95/SupplyAsaAnnexRemaining";
 import { isYes, isNotApplicable, supplyVariantLines } from "../lb95/SupplyAsaConditionalFields";
@@ -288,11 +289,11 @@ function awardCriteriaSummary(record: UniversalEvidenceRecord): string {
 
 function backgroundAndCompetence(record: UniversalEvidenceRecord): string {
   const authority = text(record, "administrative.contractingAuthority");
-  const promoter=observedText(record,"administrative.promotingUnit");
-  const competence=observedText(record,"administrative.competenceBasis");
+  const promoter=supplyEditorialFact(record,"administrative.promotingUnit");
+  const competence=supplyEditorialFact(record,"administrative.competenceBasis");
   return paragraphs("La presente memoria se redacta para motivar la preparación de un contrato de suministro y dejar constancia de las decisiones que determinan su necesidad, objeto, economía, procedimiento y condiciones de ejecución, de acuerdo con los artículos 28 y 116 LCSP.",
-    promoter?`Unidad promotora: ${promoter}`:"No consta en los datos aportados la identificación separada de la unidad promotora; deberá completarse en el expediente.",
-    `Órgano de contratación identificado: ${authority}. ${competence?`Título competencial: ${competence}`:"La competencia concreta y, en su caso, la delegación deberán acreditarse documentalmente antes de la aprobación; no se deducen de la mera denominación del órgano."}`,
+    promoter?`Unidad promotora: ${sentence(promoter)}`:SUPPLY_EDITORIAL_REVIEW_FIELDS[0].unknownText,
+    `Órgano de contratación identificado: ${authority}. ${competence?`Título competencial: ${sentence(competence)}`:SUPPLY_EDITORIAL_REVIEW_FIELDS[1].unknownText}`,
     "La memoria, el pliego de cláusulas administrativas particulares y el pliego de prescripciones técnicas deberán integrarse en el expediente con los informes y actuaciones preparatorias que correspondan, sin sustituir el acuerdo de aprobación del órgano competente.");
 }
 

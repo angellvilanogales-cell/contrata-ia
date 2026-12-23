@@ -51,7 +51,7 @@ describe("Terna real de suministros con encargo efectivo: D19 + Anexo I",()=>{
    expect(evaluateLB103DocumentCompletion(incomplete).fields.find(f=>f.fieldPath==="supply.guidedDataFacts")?.dataReviewRequired).toBe(true);
  });
  it.skipIf(!folder).each(["AUTOFINANCED","EU_FUNDS"] as const)("genera la terna completa %s y concilia Anexo I, Memoria y PPT",async funding=>{
-   const decisions={...base,...(funding==="EU_FUNDS"?{euFundName:"FEDER ficticio",euCofinancingPercent:"60"}:{})};
+   const decisions={...base,...(funding==="EU_FUNDS"?{euFundName:"FEDER 2021-2027",euCofinancingPercent:"60"}:{})};
    const input=funding==="EU_FUNDS"?{...d0,serversOrAssociatedServices:true,serverLocationRegime:"Ubicación en España, declaración previa a formalización",subprocessorsForeseen:true,subprocessorRegime:"Proveedor simulado, autorización previa escrita",systemsSupportPublicService:true,ensApplicable:true,ensCategory:"MEDIUM" as const,ensConformityEvidence:"Certificación de conformidad de categoría media a acreditar"}:d0;
    if(funding==="EU_FUNDS"){decisions.ensCategory="MEDIUM";decisions.ensRequirements="Certificación de conformidad de categoría media";}
    const r=record(input,decisions,funding);
@@ -59,6 +59,10 @@ describe("Terna real de suministros con encargo efectivo: D19 + Anexo I",()=>{
    expect(result.blockers).toEqual([]);expect(result.ready).toBe(true);
    const entries=readOdtZip(result.bytes!);
    const docs=entries.filter(e=>e.name.endsWith(".odt"));expect(docs.length).toBe(3);
+   if(funding==="EU_FUNDS"){
+     expect(result.manifest?.branding?.profile).toBe("FEDER");expect(result.manifest?.branding?.assets.length).toBeGreaterThan(0);
+     for(const e of docs){const odt=readOdtZip(e.bytes);expect(odt.some(x=>x.name.startsWith("Pictures/CI-EU-JDA-FEDER"))).toBe(true);expect(Buffer.from(odt.find(x=>x.name==="styles.xml")!.bytes).toString()).toContain("Pictures/CI-EU-JDA-FEDER");}
+   }else expect(result.manifest?.branding).toBeUndefined();
    for(const e of docs){assertXmlNesting(xml(e.bytes));const text=odtContentXmlToText(xml(e.bytes));expect(text).toContain(decisions.dataController);expect(text).toContain(decisions.dataRisk);expect(text).toContain(input.processingPurpose);}
    const pcap=docs.find(e=>e.name.startsWith("PCAP"))!;const annex=extractContractingAuthorityAnexoIText(xml(pcap.bytes));expect(annex).toContain("Entrega nominal");expect(annex).not.toContain("Nombre de categoría de actividad");
    const inventory=JSON.parse(Buffer.from(entries.find(e=>e.name==="REVISION_ANEXO_I_NO_PUBLICAR.json")!.bytes).toString());
