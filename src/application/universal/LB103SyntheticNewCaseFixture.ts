@@ -6,7 +6,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   "administrative.pcapAnnexIResidualDecisions": {
     spendingMode:"Ordinaria",dir3Manager:"T00000001",dir3Processor:"T00000002",dir3Accounting:"T00000003",
     objectSpecification: "Cien unidades de material de oficina según las prescripciones técnicas de la prueba.",
-    allowVariants:"No",specialSecurityMeasures:"No",
+    conformityDays:"30",sectoralRegime:"No procede",allowVariants:"No",variantElements:"No procede",variantMinimum:"No procede",variantModalities:"No procede",variantCharacteristics:"No procede",variantLink:"No procede",specialSecurityMeasures:"No",
     goodsAsPayment:"No",increaseUnits:"No",organizationRequirements:"No",criticalParts:"No",
     subcontractOffer:"No",subcontractServers:"No",directSubcontractPayments:"No",strictSubcontractPayments:"No",protectedEmployment:"No",
     totalUnits: "100",

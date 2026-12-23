@@ -1,3 +1,4 @@
+import { assertConditionalDetail, isYes, isNotApplicable, SUPPLY_VARIANT_PARTS, supplyVariantLines, supplyAsaConditionalIssues } from "./SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime } from "./SupplyAsaDocumentConsistency";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
@@ -71,7 +72,12 @@ const additionalChoices: readonly SupplyAsaResidualDecisionDefinition[] = [
   {id:"strictSubcontractPayments",label:"Comprobación estricta de pagos a subcontratistas y suministradores",control:"YES_NO",pattern:/^Comprobación por el órgano de contratación del estricto cumplimiento de los pagos/i},
   {id:"protectedEmployment",label:"Reserva de ejecución en programas de empleo protegido",control:"YES_NO",pattern:/^Reserva de un porcentaje mínimo de la ejecución/i},
 ];
-export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices];
+const newFields: readonly SupplyAsaResidualDecisionDefinition[] = [
+  {id:"sectoralRegime",label:"Régimen jurídico específico por razón del objeto (norma, precepto y alcance, o No procede)",control:"TEXT",pattern:/^1\.D\.\s*RÉGIMEN JURÍDICO ESPECÍFICO/i},
+  {id:"conformityDays",label:"Plazo de aprobación de la conformidad (días naturales desde la entrega efectiva)",control:"TEXT",pattern:/^Plazo para aprobar los documentos que acrediten la conformidad/i},
+  ...Object.entries(SUPPLY_VARIANT_PARTS).map(([id,label])=>({id,label,control:"TEXT" as const,pattern:/^En caso afirmativo, indicar/i})),
+];
+export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices,...newFields];
 
 export const supplyAsaFundingFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
   { id: "euFundName", label: "Fondo y programa de financiación europea", control: "TEXT", pattern:/^Tipo de Fondo:/i },
@@ -104,15 +110,16 @@ export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts v
   const row=value as Record<string,unknown>;const expected=new Set([...SUPPLY_ASA_ANNEX_I_FORM_DECISIONS,...supplyAsaFundingFormDecisions,...supplyAsaPaymentFormDecisions].map(item=>item.id));
   const unexpected=Object.keys(row).filter(key=>!expected.has(key));if(unexpected.length)throw new Error(`Decisiones residuales no reconocidas: ${unexpected.join(", ")}.`);
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
-  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
+  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(Object.hasOwn(SUPPLY_VARIANT_PARTS,definition.id)&&!isYes(row.allowVariants)&&current===undefined)continue;if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
   const dependencies: Record<string,string>={professionalAuthorizationDetail:"professionalAuthorization",specialConditionPenaltiesDetail:"specialConditionPenalties",delayPenaltyDetail:"delayPenalty",defectivePerformanceDetail:"defectivePerformancePenalty",partialPerformanceDetail:"partialPerformancePenalty",environmentalSocialDetail:"environmentalSocialPenalty",insuranceTerms:"insuranceRequired",suspensionSpecialRulesDetail:"suspensionSpecialRules",criticalPartsDetail:"criticalParts",organizationRequirementsDetail:"organizationRequirements"};
   for(const [detail,choice] of Object.entries(dependencies)){
-    if(/^s[ií]$/iu.test(String(row[choice]).trim())&&/^(?:no procede|no aplica|pendiente|n\/a)\.?$/iu.test(String(row[detail]).trim()))
-      throw new Error(`${detail}: la respuesta afirmativa exige concretar sus condiciones.`);
+    assertConditionalDetail(row[choice],row[detail],detail);
   }
   if(!/\d/.test(String(row.totalUnits)))throw new Error("Número total de unidades: indique una cifra o una relación cuantificada concreta.");
   if(/^s[ií]$/i.test(String(row.personalDataTreatment).trim())&&!/^s[ií]$/i.test(String(row.specialSecurityMeasures).trim()))throw new Error("Medidas especiales de seguridad: el modelo exige responder Sí cuando la ejecución requiere tratamiento de datos por cuenta del responsable.");
-  if(/^s[ií]$/i.test(String(row.allowVariants).trim()))throw new Error("La admisión de variantes requiere definir sus requisitos, límites y modalidades antes de generar el pliego.");
+  if(!/^(?:[1-9]|[12]\d|30)$/.test(String(row.conformityDays)))throw new Error("Conformidad: indique entre 1 y 30 días naturales desde la entrega efectiva (art. 198.4 LCSP).");
+  for(const [id,label] of Object.entries(SUPPLY_VARIANT_PARTS))assertConditionalDetail(row.allowVariants,row[id],label);
+  if(!isNotApplicable(row.sectoralRegime)&&(/pendiente|por determinar|que determine|^normativa (?:general|vigente|aplicable)\.?$/iu.test(String(row.sectoralRegime))||!/(?:art[ií]culo|art\.|anexo|disposici[oó]n)\s*\w/iu.test(String(row.sectoralRegime))))throw new Error("Régimen jurídico específico: identifique norma, precepto y alcance o declare expresamente No procede.");
   if(!/\d/.test(String(row.totalAmount)))throw new Error("Importe total asociado a las unidades: indique el importe concreto con IVA.");
   if(String(row.objectSpecification).length>500)throw new Error("Especificaciones adicionales del objeto: utilice una síntesis de hasta 500 caracteres y traslade el catálogo detallado a la tabla del PPT.");
   if(String(row.totalUnits).length>120)throw new Error("Número total de unidades: indique el total numérico; el desglose por artículo debe figurar en la tabla del PPT.");
@@ -186,6 +193,65 @@ function completePayment(section: string, regime: string): string {
   return section;
 }
 
+/** Completa exclusivamente el campo subordinado al encabezado correcto.
+ *  Se exige un único localizador y un marcador no materializado. */
+function completeConditionalParagraph(section:string,parent:RegExp,child:RegExp,value:string):string {
+  const paragraphs=topLevelParagraphs(section);
+  const parents=paragraphs.filter(item=>parent.test(visible(item.xml).trim()));
+  if(parents.length!==1)throw new Error("No se localiza un único encabezado condicional del Anexo I.");
+  const found=paragraphs.filter(item=>item.start>=parents[0]!.end).slice(0,4)
+    .find(item=>child.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+  if(!found)throw new Error("No se localiza el detalle del encabezado condicional del Anexo I.");
+  const next=materialize(found.xml,visible(found.xml),value);
+  return section.slice(0,found.start)+next+section.slice(found.end);
+}
+function transferAgentConditionalFields(content:string,value:SupplyAsaAnnexIResidualDecisionValues,record?:UniversalEvidenceRecord):string {
+  const issue=record&&supplyAsaConditionalIssues(record,value);
+  if(issue)throw new Error(issue);
+  const a=annexStart(content,"I"),b=annexStart(content,"II");
+  let annex=content.slice(a,b);
+  const sector=topLevelParagraphs(annex).filter(item=>newFields[0]!.pattern.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+  if(sector.length!==1)throw new Error("No se localiza el epígrafe 1.D del Anexo I.");
+  const field=sector[0]!;
+  annex=annex.slice(0,field.start)+materialize(field.xml,visible(field.xml),isNotApplicable(value.sectoralRegime)?"No se establece régimen jurídico sectorial específico por razón del objeto, sin perjuicio de las normas generales aplicables.":value.sectoralRegime!)+annex.slice(field.end);
+  const variants=supplyVariantLines(value);
+  annex=completeConditionalParagraph(annex,/^Posibilidad de variantes/i,/^En caso afirmativo, indicar/i,variants.length?variants.join("; ")+". Las variantes autorizadas deberán recogerse también en el anuncio de licitación (art. 142 LCSP).":"No procede; no se admiten variantes.");
+  const exactBlank=(pattern:RegExp,detail:string)=>{
+    const entries=topLevelParagraphs(annex).filter(item=>pattern.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+    if(entries.length!==1)throw new Error("El modelo ha cambiado: no se localiza el campo condicional "+pattern.source);
+    const item=entries[0]!;annex=annex.slice(0,item.start)+materialize(item.xml,visible(item.xml),detail)+annex.slice(item.end);
+  };
+  exactBlank(newFields[1]!.pattern,value.conformityDays+" días naturales desde la entrega efectiva.");
+  if(!isYes(value.integrativeOffer))exactBlank(/^En caso afirmativo, combinación o combinaciones de lotes/i,"No procede; no se admiten ofertas integradoras.");
+  if(!isYes(value.priceVariation))exactBlank(/^Supuestos y reglas para su determinación/i,"No procede; no se establece variación por objetivos.");
+  if(!isYes(value.protectedEmployment)){
+    exactBlank(/^Porcentaje reservado:/i,"0");
+    exactBlank(/^Mecanismos de control:/i,"No procede");
+  }
+  if(!isYes(value.directSubcontractPayments)){
+    annex=completeConditionalParagraph(annex,/^Se prevén pagos directos a subcontratistas/i,/^a\) Régimen de abono del precio/i,"No procede");
+    annex=completeConditionalParagraph(annex,/^Se prevén pagos directos a subcontratistas/i,/^b\) Periodicidad del pago/i,"No procede");
+    annex=completeConditionalParagraph(annex,/^Se prevén pagos directos a subcontratistas/i,/^c\) Registro para presentación de facturas/i,"No procede");
+  }
+  if(record?.fields["processing.processingType"]?.value==="ORDINARIA")exactBlank(/^Urgente, según Resolución de fecha/i,"No procede; tramitación ordinaria.");
+  if(record?.fields["administrative.reservedContractDa4"]?.value===false)exactBlank(/^Uno o varios lotes\. En este caso, indicar lotes reservados/i,"No procede; contrato no reservado.");
+  if(record&&isNotApplicable(record.fields["economic.priceRevisionRegime"]?.value)){
+    const formulas=topLevelParagraphs(annex).filter(item=>/^Fórmula:/i.test(visible(item.xml).trim())&&/_{3,}/.test(visible(item.xml)));
+    if(formulas.length!==2)throw new Error("No se localizan ambas fórmulas condicionales de revisión del modelo oficial.");
+    for(const item of formulas.reverse())annex=annex.slice(0,item.start)+materialize(item.xml,visible(item.xml),"No procede; no se prevé revisión de precios.")+annex.slice(item.end);
+  }
+  content=content.slice(0,a)+annex+content.slice(b);
+  if(variants.length){
+    const fixed="Cada persona licitadora no podrá presentar más de una proposición, ni";
+    const revised="Cada persona licitadora no podrá presentar más de una proposición, sin perjuicio de las variantes autorizadas por el apartado 5 del Anexo I, de conformidad con los artículos 139.3 y 142 LCSP. Tampoco podrá";
+    const paragraphs=topLevelParagraphs(content.slice(0,a)).filter(item=>visible(item.xml).includes(fixed));
+    if(paragraphs.length!==1)throw new Error("No se localiza la cláusula de proposición única para armonizarla con las variantes.");
+    const p=paragraphs[0]!;
+    if(!p.xml.includes(fixed))throw new Error("La cláusula de proposición única ha cambiado de estructura; revise el modelo.");
+    content=content.slice(0,p.start)+p.xml.replace(fixed,revised)+content.slice(p.end);
+  }
+  return content;
+}
 function replaceParagraph(section:string, pattern:RegExp, change:(xml:string)=>string):string {
   const match=topLevelParagraphs(section).find(item=>pattern.test(visible(item.xml).trim()));
   return match ? section.slice(0,match.start)+change(match.xml)+section.slice(match.end) : section;
@@ -296,11 +362,6 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
       annex=replaceParagraph(annex,calculation,xml=>`${xml.slice(0,xml.indexOf(">")+1)}Método de cálculo: ${xmlEscape(amounts.map(item=>`${item.label} (${formatted(item.amount as number)})`).join(", "))}, IVA excluido. El estudio económico figura en la memoria justificativa.</text:p>`);
     }
   }
-  const receipt=value("execution.receiptAndAcceptanceRegime");
-  if(typeof receipt==="string") {
-    const days=/en (?:el plazo de )?(\d+) días/i.exec(receipt)?.[1];
-    if(days) annex=replaceParagraph(annex,/^Plazo para aprobar los documentos que acrediten la conformidad/i,xml=>materialize(xml,visible(xml),`${days} días desde la entrega efectiva.`));
-  }
   const criteria=value("criteria.awardCriteria");
   if(Array.isArray(criteria) && criteria.length && criteria.every(row=>typeof row?.formulaOrMethod==="string"&&row.formulaOrMethod.trim())) {
     const paragraphs=topLevelParagraphs(annex);
@@ -361,6 +422,19 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
     const open=xml.slice(0,xml.indexOf(">")+1);
     return `${open}Cada persona licitadora solo podrá presentar una oferta económica por cada lote al que licite. No se admitirá una oferta que supere el presupuesto de licitación del lote correspondiente.</text:p>`;
   });
+  if(residual&&isYes(residual.allowVariants)){
+    const offerParagraph=topLevelParagraphs(section).filter(item=>/^Cada persona licitadora (?:solamente podrá presentar|solo podrá presentar)/i.test(visible(item.xml).trim()));
+    if(offerParagraph.length!==1)throw new Error("No se localiza la regla de proposición económica del Anexo V para las variantes.");
+    const p=offerParagraph[0]!;
+    const start=p.xml.slice(0,p.xml.indexOf(">")+1);
+    const lines=[
+      "Una proposición económica por licitador"+(divided?" y por lote al que licite":"")+", sin perjuicio de que incluya las variantes expresamente autorizadas por el apartado 5 del Anexo I. Cada alternativa se documentará en ficha separada y se sujetará a los mismos criterios de adjudicación y límites presupuestarios que la oferta base.",
+      "Identificación de la ficha (oferta base o variante autorizada): _______________________.",
+      "Si es variante, referencia y elementos afectados: _______________________.",
+      "Adjunte documentación que acredite los mínimos, modalidades y características exigidos en el apartado 5 del Anexo I."
+    ].map(line=>start+xmlEscape(line)+"</text:p>").join("");
+    section=section.slice(0,p.start)+lines+section.slice(p.end);
+  }
   if(String(residual?.goodsAsPayment??"").trim().toLowerCase()==="no"){
     section=replaceParagraph(section,/^Valoración de los bienes entregados por la Administración/i,
       xml=>materialize(xml,visible(xml),"No procede"));
@@ -458,6 +532,7 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
       content=content.slice(0,position)+next+content.slice(position+paragraph.xml.length);
     }
   }
+  content=transferAgentConditionalFields(content,value,record);
   if(europeanFunding!==undefined){
     const start=annexStart(content,"I"),end=annexStart(content,"II");
     const paragraph=topLevelParagraphs(content.slice(start,end)).find(item=>/^Financiación con Fondos Europeos\s*:\s*Sí\s*\/\s*No/i.test(visible(item.xml).trim()));

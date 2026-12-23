@@ -1,6 +1,7 @@
+import { supplyAsaConditionalIssues } from "../intake/lb95/SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime, supplyVariantIssue } from "../intake/lb95/SupplyAsaDocumentConsistency";
 import { supplyNeedsModificationProposal } from "../intake/lb115/SupplyNeedsModificationRecovery";
-import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../intake/lb108/SupplyMarketEvidence";
+import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING, SUPPLY_MARKET_PARTIAL } from "../intake/lb108/SupplyMarketEvidence";
 import { buildSupplyLotJustificationProposal, completeSupplyLotJustificationProposal, hasOnlyAdministrativeLotReason, GENERIC_SUPPLY_LOT_JUSTIFICATION, SUPPLY_LOT_DRAFT_PENDING, SUPPLY_LOT_JUSTIFICATION_HELP } from "../intake/lb107/SupplyLotJustification";
 import type { UniversalEvidenceRecord } from "../intake/lb52/UniversalEvidenceWorkspace";
 import { evaluateSupplyUserJourney } from "../intake/lb95/SupplyUserJourneyCoordinator";
@@ -76,18 +77,20 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       const hasReferences = references?.status === "HUMAN_VALIDATED" && references.humanValidated &&
         Array.isArray(references.value) && references.value.length > 0;
       const hasStudy = validatedSupplyMarketStudyNames(record).length > 0;
-      semanticReady = !reason.includes(SUPPLY_MARKET_PENDING) && (hasStudy || hasReferences || !needsSupplyMarketEvidence(reason));
+      semanticReady = !reason.includes(SUPPLY_MARKET_PENDING) && !reason.includes(SUPPLY_MARKET_PARTIAL) && (hasStudy || hasReferences || !needsSupplyMarketEvidence(reason));
       if (!semanticReady) {
         const catalogue = record.fields["economic.unitPrices"];
         marketCatalogue = Array.isArray(catalogue?.value) ? catalogue.value.filter(row => row?.reference && row?.description && row?.unit && Number.isSafeInteger(row?.unitPriceCents)) : [];
         proposedText = needsSupplyMarketEvidence(reason) ? draftSupplyMarketNarrative(marketCatalogue, savedCataloguePriceReferences(savedCatalogue, marketCatalogue)) : reason;
-        contentHelp = proposedText.includes(SUPPLY_MARKET_PENDING)
+        contentHelp = proposedText.includes(SUPPLY_MARKET_PARTIAL)
+          ? "El estudio recuperado es parcial. Complete las referencias sin importe comparable o identifique el estudio acreditado y sustituya el texto de carencia por la motivación real antes de validar."
+          : proposedText.includes(SUPPLY_MARKET_PENDING)
           ? "El expediente conserva los importes del catálogo. Seleccione el Excel original del estudio para incorporar sus referencias a la justificación y continuar."
           : "Se han recuperado los datos de comparación guardados en el expediente. Revise la propuesta y valide la justificación.";
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
-      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu); semanticReady = !contentHelp; } catch { semanticReady = false; }
+      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
     }
     if (fieldPath === "execution.paymentRegime" && !parseSupplyPaymentRegime(field?.value)) {
       semanticReady = false;

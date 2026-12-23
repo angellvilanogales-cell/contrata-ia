@@ -33,6 +33,7 @@ export interface LB120DocumentPreview {
   readonly packageSha256: string;
   readonly documents: readonly { kind: "PCAP" | "MEMORIA" | "PPT"; fileName: string; sha256: string; provenance: string }[];
   readonly finalizationBlockers: readonly string[];
+  readonly annexIReview?: NonNullable<SupplyUserDocumentPackage["manifest"]>["annexIReview"];
   readonly crossDocumentAuditReady: true;
   readonly blockers: readonly string[];
   readonly humanConsentRequired: true;
@@ -104,6 +105,7 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
     packageSha256: pkg.sha256,
     documents: pkg.manifest.documents.map(document => ({ kind: document.kind, fileName: document.fileName, sha256: document.sha256, provenance: document.provenance })),
     finalizationBlockers,
+    ...("annexIReview" in pkg.manifest&&pkg.manifest.annexIReview?{annexIReview:pkg.manifest.annexIReview}:{}),
     crossDocumentAuditReady: true,
     blockers: [],
     humanConsentRequired: true,

@@ -1,7 +1,8 @@
+import { isYes, isNotApplicable, supplyVariantLines } from "../lb95/SupplyAsaConditionalFields";
 import { documentLabel, normalizeSupplyDocumentaryText } from "./SupplyDocumentaryText";
 export { normalizeSupplyDocumentaryText } from "./SupplyDocumentaryText";
 import { sumSupplyCatalogueCents } from "../lb108/SupplyCatalogueBudget";
-import { needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING } from "../lb108/SupplyMarketEvidence";
+import { needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING, SUPPLY_MARKET_PARTIAL } from "../lb108/SupplyMarketEvidence";
 import type { PublicValuationReference, SupportingDocumentReference } from "../lb108/EconomicStartingPointEngine";
 import { readOdtZip } from "../lb23/OdtPackageCodec";
 import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRenderer";
@@ -124,8 +125,12 @@ function needSummary(record: UniversalEvidenceRecord): string {
     needsBased(record) ? "La determinación de cantidades estimadas permite adaptar los pedidos al consumo efectivo, sin comprometer gasto por unidades innecesarias. El límite presupuestario y el régimen de modificación constituyen controles independientes de la previsión de consumo." : "Las cantidades definidas y las características mínimas del catálogo delimitan la prestación; su comprobación permite apreciar si los bienes sirven efectivamente a la finalidad indicada. Las unidades y condiciones no se amplían por el mero hecho de figurar en esta memoria."
   );
 }
+function sectoralText(record:UniversalEvidenceRecord):string{
+  const sector=residualDecisions(record).sectoralRegime;
+  return typeof sector==="string"&&sector.trim()?isNotApplicable(sector)?"No se establece régimen jurídico sectorial específico por razón del objeto, sin perjuicio de las normas generales aplicables.":"Régimen jurídico específico por razón del objeto: "+sentence(sector):"";
+}
 function memoryObject(record: UniversalEvidenceRecord): string {
-  return paragraphs(text(record,"object"),"La prestación se encuadra en la adquisición de bienes muebles en los términos del artículo 16 LCSP. Su alcance y condiciones técnicas se desarrollan en el PPT, sin modificar la delimitación del objeto ni las reglas de concurrencia del PCAP.");
+  return paragraphs(text(record,"object"),sectoralText(record),"La prestación se encuadra en la adquisición de bienes muebles en los términos del artículo 16 LCSP. Su alcance y condiciones técnicas se desarrollan en el PPT, sin modificar la delimitación del objeto ni las reglas de concurrencia del PCAP.");
 }
 function pptObject(record: UniversalEvidenceRecord): string {
   return paragraphs(text(record,"object"),observedText(record,"technical.technicalPurpose"),"El presente pliego concreta las características de los bienes, los requisitos mínimos por referencia, las condiciones de entrega y las comprobaciones necesarias para su recepción. La definición técnica se aplicará conjuntamente con el PCAP y con la oferta adjudicada, sin que una mera denominación comercial sustituya la acreditación de las prestaciones exigidas.");
@@ -157,7 +162,7 @@ function technicalSpecifications(record: UniversalEvidenceRecord): string {
     ["technical.equivalenceRegime", "Referencias técnicas y equivalencias"],
     ["technical.specialRequirements", "Prescripciones especiales"],
   ];
-  return paragraphs(...rows.flatMap(([path,label])=>{
+  return paragraphs(sectoralText(record),...supplyVariantLines(residualDecisions(record)),...rows.flatMap(([path,label])=>{
     // La finalidad y las obligaciones ambientales se desarrollan en sus propios epígrafes; no se duplican aquí.
     if(path==="technical.technicalPurpose"||path==="technical.environmentalTechnicalRegime")return[];
     const current=observed(record,path);return current===null?[]:[`${label}: ${sentence(stringifyControlled(current))}`];
@@ -199,7 +204,7 @@ function valuationBasis(record: UniversalEvidenceRecord): string {
   const methods = (optionalValue(record, "economic.valuationMethodology") ?? []) as readonly string[];
   const generic = needsSupplyMarketEvidence(reason);
   const studies = validatedSupplyMarketStudyNames(record);
-  if (reason.includes(SUPPLY_MARKET_PENDING) || (generic && !references.length && !studies.length)) {
+  if (reason.includes(SUPPLY_MARKET_PENDING) || reason.includes(SUPPLY_MARKET_PARTIAL) || (generic && !references.length && !studies.length)) {
     throw new Error("Paso 2 · Presupuesto: complete el estudio de mercado con los datos de precio utilizados y la forma en que se han seleccionado o ajustado para obtener los precios del catálogo.");
   }
   const sources = references.map(source =>
@@ -276,7 +281,7 @@ function awardCriteriaSummary(record: UniversalEvidenceRecord): string {
     const reason = typeof row.objectLinkReason === "string" && row.objectLinkReason.trim() ? ` Vinculación con el objeto: ${sentence(row.objectLinkReason)}` : "";
     return `${index + 1}. ${name}: ${Number.isFinite(weight) ? `${weight} puntos` : "ponderación definida"}; ${automatic ? "valoración automática mediante fórmula" : "valoración técnica conforme al método definido"}.${method}${reason}`;
   }).join("\n\n");
-  return paragraphs("La selección de la oferta se ajustará a los criterios y ponderaciones definidos en este expediente, conforme a los artículos 145 y 146 LCSP. La comparación debe ser objetiva, reproducible y vinculada al objeto, sin que la exigencia de requisitos mínimos técnicos se convierta por sí sola en una mejora puntuable.",formatted,motivation?sentence(motivation.trim()):"",labelled(record,"criteria.abnormallyLowTenderParameters","Ofertas anormalmente bajas (artículo 149 LCSP)"),labelled(record,"criteria.tieBreakCriteria","Desempate (artículo 147 LCSP)"),"Las fórmulas, el método de acreditación y las reglas complementarias se materializan en el PCAP. Para validar su funcionamiento debe comprobarse que las puntuaciones suman cien, que las ofertas comparables producen resultados reproducibles y que se tratan los casos límite.");
+  return paragraphs("La selección de la oferta se ajustará a los criterios y ponderaciones definidos en este expediente, conforme a los artículos 145 y 146 LCSP. La comparación debe ser objetiva, reproducible y vinculada al objeto, sin que la exigencia de requisitos mínimos técnicos se convierta por sí sola en una mejora puntuable.",formatted,...(isYes(residualDecisions(record).allowVariants)?["Variantes admitidas conforme al artículo 142 LCSP. Las alternativas autorizadas deben constar expresamente en el anuncio de licitación.",...supplyVariantLines(residualDecisions(record))]:["No se admiten variantes a la prestación definida."]),motivation?sentence(motivation.trim()):"",labelled(record,"criteria.abnormallyLowTenderParameters","Ofertas anormalmente bajas (artículo 149 LCSP)"),labelled(record,"criteria.tieBreakCriteria","Desempate (artículo 147 LCSP)"),"Las fórmulas, el método de acreditación y las reglas complementarias se materializan en el PCAP. Para validar su funcionamiento debe comprobarse que las puntuaciones suman cien, que las ofertas comparables producen resultados reproducibles y que se tratan los casos límite.");
 }
 
 function backgroundAndCompetence(record: UniversalEvidenceRecord): string {
@@ -360,7 +365,7 @@ function managementExecutionPaymentSummary(record: UniversalEvidenceRecord): str
   const payment=text(record,"execution.paymentRegime");
   return paragraphs(`De acuerdo con el artículo 62 LCSP, la supervisión de la prestación corresponde a la persona o unidad responsable del contrato. Responsable identificado: ${manager}. ${functions}`,
     `Seguimiento: ${text(record,"execution.performanceMonitoringRegime")}`,
-    `Recepción y conformidad: ${receipt}`,invoice?`Facturación: ${invoice}`:"La facturación se vinculará a las prestaciones cuya conformidad se haya documentado. La Administración deberá facilitar los códigos de facturación que procedan.",
+    `Recepción y conformidad: ${receipt}`,residualDecisions(record).conformityDays?`La aprobación de los documentos de conformidad deberá realizarse dentro de los ${residualDecisions(record).conformityDays} días naturales siguientes a la entrega efectiva (artículo 198.4 LCSP).`:"",invoice?`Facturación: ${invoice}`:"La facturación se vinculará a las prestaciones cuya conformidad se haya documentado. La Administración deberá facilitar los códigos de facturación que procedan.",
     `Régimen de pago: ${payment}`,"El artículo 198 LCSP vincula el abono al cumplimiento de la prestación y a la aprobación del documento de conformidad. La recepción, la conformidad, la factura y la orden de pago son actuaciones diferentes y han de conservar su trazabilidad para el control del gasto.");
 }
 
@@ -644,7 +649,7 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
         { slotId: "catalogueTechnicalTable", value: catalogueTechnicalTable(input.record) },
         { slotId: "supplyVariantRequirements", value: supplyVariantRequirements(input.record) },
         { slotId: "performanceMonitoringRegime", value: paragraphs(text(input.record,"execution.performanceMonitoringRegime"),labelled(input.record,"technical.verificationMethods","Métodos de verificación"),"La comprobación de cada referencia permitirá distinguir las unidades conformes de las que presenten defectos, divergencias o carencias. Las incidencias se documentarán para su resolución, de modo que quede constancia de la entrega a la que se refieren.") },
-        { slotId: "receiptAndAcceptanceRegime", value: paragraphs(text(input.record,"execution.receiptAndAcceptanceRegime"),"La entrega material no equivale por sí sola a la conformidad. De acuerdo con el artículo 300 LCSP, si los bienes no se encuentran en condiciones de recepción se dejará constancia y se indicará al contratista la subsanación o el nuevo suministro que proceda de acuerdo con lo pactado.") },
+        { slotId: "receiptAndAcceptanceRegime", value: paragraphs(text(input.record,"execution.receiptAndAcceptanceRegime"),residualDecisions(input.record).conformityDays?`Plazo de aprobación de la conformidad: ${residualDecisions(input.record).conformityDays} días naturales desde la entrega efectiva.`:"","La entrega material no equivale por sí sola a la conformidad. De acuerdo con el artículo 300 LCSP, si los bienes no se encuentran en condiciones de recepción se dejará constancia y se indicará al contratista la subsanación o el nuevo suministro que proceda de acuerdo con lo pactado.") },
         { slotId: "specialExecutionConditions", value: paragraphs(stringifyControlled(value(input.record,"execution.specialExecutionConditions")),"La empresa deberá respetar las características, cantidades y condiciones de entrega de cada referencia. La comprobación de las obligaciones técnicas se efectuará durante la ejecución y en la recepción, sin añadir penalidades o requisitos no establecidos en el PCAP.") },
         { slotId: "technicalWarrantySummary", value: technicalWarrantySummary(input.record) },
         { slotId: "pptDataProtectionSummary", value: pptDataProtectionSummary(input.record) },

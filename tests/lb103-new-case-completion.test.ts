@@ -1,5 +1,5 @@
 import { confirmSupplyNeedsModification } from "../src/application/intake/lb115/SupplyNeedsModificationRecovery";
-import { draftSupplyMarketNarrative, supplyMarketNarrative, withSupplyMarketNarrative, SUPPLY_MARKET_PENDING } from "../src/application/intake/lb108/SupplyMarketEvidence";
+import { draftSupplyMarketNarrative, supplyMarketNarrative, withSupplyMarketNarrative, SUPPLY_MARKET_PENDING, SUPPLY_MARKET_PARTIAL } from "../src/application/intake/lb108/SupplyMarketEvidence";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -108,6 +108,7 @@ describe("LB103 nuevo expediente y selección física", () => {
       const priceDecision = (fields: typeof completionRecord.fields) =>
         evaluateLB103DocumentCompletion({...completionRecord,fields}).fields.find(field=>field.fieldPath===methodPath);
       expect(priceDecision(fieldsWithGenericStudy)).toMatchObject({ready:false});
+      expect(priceDecision({...fieldsWithGenericStudy,[methodPath]:{...fieldsWithGenericStudy[methodPath],value:"Importe para una referencia. "+SUPPLY_MARKET_PARTIAL}})).toMatchObject({ready:false});
       const restoredStudy = evaluateLB103ServerValidatedPreflight({
         ...restored, universalEvidence:fieldsWithGenericStudy,
         supplyCatalogue:{
@@ -253,6 +254,7 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(partial).toContain("importe para 1 de los 2 artículos");
     expect(partial).toContain("no recoge un importe de comparación individual");
     expect(partial).not.toContain(SUPPLY_MARKET_PENDING);
+    expect(partial).toContain(SUPPLY_MARKET_PARTIAL);
     const original = "Base sin IVA: 250 céntimos. Fuente o método de valoración declarado: Estudio de mercado. Metodologías estructuradas: QUOTES_OR_CATALOGUES.";
     const revised = withSupplyMarketNarrative(original, draft);
     expect(revised).toContain("Base sin IVA: 250 céntimos.");
