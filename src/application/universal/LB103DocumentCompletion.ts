@@ -1,3 +1,5 @@
+import { supplyAnnexTableIssues } from "../intake/lb95/SupplyAsaAnnexTables";
+import { supplyCheckboxIssues } from "../intake/lb95/SupplyAsaAnnexCheckboxes";
 import { remainingAnnexIssues, supplyCostBreakdownIssue, supplyAbnormality } from "../intake/lb95/SupplyAsaAnnexRemaining";
 import { supplyAsaConditionalIssues } from "../intake/lb95/SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime, supplyVariantIssue } from "../intake/lb95/SupplyAsaDocumentConsistency";
@@ -93,7 +95,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
-      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value) ?? remainingAnnexIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
+      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value) ?? remainingAnnexIssues(record,field.value) ?? supplyAnnexTableIssues(record,field.value) ?? supplyCheckboxIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
     }
     if (fieldPath === "economic.pblCostBreakdown") { contentHelp=supplyCostBreakdownIssue(record);semanticReady=!contentHelp; }
     if (fieldPath === "execution.paymentRegime" && !parseSupplyPaymentRegime(field?.value)) {

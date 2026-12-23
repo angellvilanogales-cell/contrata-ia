@@ -97,6 +97,12 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
   const pcap = pkg.manifest.documents.find(document => document.kind === "PCAP");
   const finalizationBlockers = pcap?.provenance.startsWith("OFFICIAL_MODEL:") ? []
     : ["El PCAP de revisión procede de una plantilla derivada. Falta integrar el modelo oficial aplicable para la aceptación final."];
+  if("annexIReview" in pkg.manifest&&pkg.manifest.annexIReview){
+    const inventory=pkg.manifest.annexIReview;
+    if(inventory.requiresReview>0)finalizationBlockers.push("Anexo I: quedan "+inventory.requiresReview+" campos textuales que requieren revisión.");
+    if(!inventory.structural)finalizationBlockers.push("Anexo I: falta la auditoría de tablas y casillas de esta versión del documento.");
+    else if(inventory.structural.requiresReview>0)finalizationBlockers.push("Anexo I: quedan "+inventory.structural.requiresReview+" incidencias de tablas o casillas por resolver. Consulte el inventario del ZIP.");
+  }else if(String(pkg.manifest.profile??"").startsWith("SUPPLY_ASA_"))finalizationBlockers.push("Anexo I: falta el inventario de campos de esta versión del documento.");
   return {
     schemaVersion: "LB120-PREVIEW-1",
     caseId: preflight.snapshot.caseId,

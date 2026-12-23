@@ -4,6 +4,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
   need: "PRUEBA SINTÉTICA: comprobar el recorrido completo de un expediente nuevo.",
   "administrative.contractingAuthority": "Órgano ficticio de prueba técnica",
   "administrative.pcapAnnexIResidualDecisions": {
+    representationReview:"GENERAL",reservedEntities:"NO_PROCEDE",reservedScopeMode:"NO_PROCEDE",ensCategory:"NO_PROCEDE",urgentResolutionDate:"No procede",dir3ManagerName:"Órgano gestor ficticio de ensayo",dir3ProcessorName:"Unidad tramitadora ficticia de ensayo",dir3AccountingName:"Oficina contable ficticia de ensayo",penaltyTableRows:"No procede",
     lotAllocationRule:"No procede",otherExecutionConditions:"No procede",essentialConditions:"No procede",seriousConditions:"No procede",subcontractInfringementPenalty:"0",subcontractInfringementResolution:"No",defectiveMinor:"No procede",defectiveSerious:"No procede",defectiveVerySerious:"No procede",preparatoryAdvance:"No",advanceOperations:"No procede",advanceProgramme:"No procede",advanceValuation:"No procede",advanceAmortization:"No procede",
     spendingMode:"Ordinaria",dir3Manager:"T00000001",dir3Processor:"T00000002",dir3Accounting:"T00000003",
     objectSpecification: "Cien unidades de material de oficina según las prescripciones técnicas de la prueba.",

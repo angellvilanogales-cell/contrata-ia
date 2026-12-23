@@ -1,5 +1,19 @@
+import { auditSupplyCheckboxes } from "./SupplyAsaAnnexCheckboxes";
 import {extractContractingAuthorityAnexoIText} from "../lb35/JuntaSupplyAsaAnexoIResidualAudit";
+import { inventorySupplyAnnexTables } from "./SupplyAsaAnnexTables";
 import type {UniversalEvidenceRecord} from "../lb52/UniversalEvidenceWorkspace";
+export type StructuralClassification = "REQUIRES_REVIEW"|"CONDITIONAL_NOT_APPLICABLE"|"STRUCTURAL"|"RESOLVED";
+export interface StructuralRow {section:string;text:string;classification:StructuralClassification;reason:string}
+export interface StructuralCounts {examined:number;requiresReview:number;conditionalNotApplicable:number;structural:number;resolved:number}
+export interface StructuralAnnexSummary {version:"ANNEX_I_STRUCTURAL_V1";tables:StructuralCounts;checkboxes:StructuralCounts;requiresReview:number}
+export function summarizeStructuralRows(rows:readonly StructuralRow[]):StructuralCounts {
+  return {examined:rows.length,requiresReview:rows.filter(r=>r.classification==="REQUIRES_REVIEW").length,conditionalNotApplicable:rows.filter(r=>r.classification==="CONDITIONAL_NOT_APPLICABLE").length,structural:rows.filter(r=>r.classification==="STRUCTURAL").length,resolved:rows.filter(r=>r.classification==="RESOLVED").length};
+}
+export function combinedStructuralAnnexReview<T extends StructuralRow,C extends StructuralRow>(tableRows:readonly T[],checkboxRows:readonly C[]){
+  const tables=summarizeStructuralRows(tableRows),checkboxes=summarizeStructuralRows(checkboxRows);
+  const summary:StructuralAnnexSummary={version:"ANNEX_I_STRUCTURAL_V1",tables,checkboxes,requiresReview:tables.requiresReview+checkboxes.requiresReview};
+  return {...summary,tableRows,checkboxRows};
+}
 export interface AnnexReviewRow {
   section:string;
   line:number;
@@ -24,7 +38,8 @@ export function inventorySupplyAnnexI(contentXml:string, record:UniversalEvidenc
     rows.push({section,line:index+1,text:text.slice(0,1000),classification:inactiveData?"CONDITIONAL_NOT_APPLICABLE":"REQUIRES_REVIEW",
       reason:inactiveData?"No se ha declarado tratamiento por cuenta del responsable. Contrastar el epígrafe condicional antes de la revisión jurídica.":"Candidato a campo variable pendiente de clasificación semántica. No completar por suposición."});
   });
+  const structural=combinedStructuralAnnexReview(inventorySupplyAnnexTables(contentXml,record).rows,auditSupplyCheckboxes(contentXml,record).rows);
   return {scope:"Anexo I exclusivamente; no incluye campos de licitadores de otros anexos.",candidateCount:rows.length,
     requiresReview:rows.filter(r=>r.classification==="REQUIRES_REVIEW").length,conditionalNotApplicable:rows.filter(r=>r.classification==="CONDITIONAL_NOT_APPLICABLE").length,
-    rows,publicationReady:false as const};
+    rows,structural,publicationReady:false as const};
 }

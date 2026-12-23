@@ -69,7 +69,7 @@ describe("Transferencia de guardas del Agente IA · modelos físicos y evidencia
    if(process.env.CONTRATA_AGENT_PORT_OUT){mkdirSync(process.env.CONTRATA_AGENT_PORT_OUT,{recursive:true});writeFileSync(process.env.CONTRATA_AGENT_PORT_OUT+"/"+funding+"_variantes_NO_PUBLICABLE.odt",result.document!.bytes);}
  },30000);
  it("resuelve los 22 campos en un caso con tres lotes, límites, penalidades y abonos preparatorios",async()=>{
-   const decisions={...base,lot1:"Lote 1",lot2:"Lote 2",lotsDescription:"Tres lotes",maxOfferableLots:"3",maxAwardableLots:"1",lotAllocationRule:"Adjudicar primero el lote en que la ventaja en puntos sobre la segunda oferta sea mayor; en empate, número de lote ascendente.",subcontractInfringementPenalty:"25",subcontractInfringementResolution:"Sí",defectivePerformancePenalty:"Sí",defectivePerformanceDetail:"Penalidades del 1 % del precio del contrato por entrega defectuosa acreditada.",defectiveMinor:"Embalaje deteriorado: 1 % del precio sin IVA.",defectiveSerious:"No procede",defectiveVerySerious:"No procede",preparatoryAdvance:"Sí",advanceOperations:"Acopio de material específico del contrato, previa garantía por el importe íntegro del abono.",advanceProgramme:"Calendario de acopio y entrega.",advanceValuation:"Hasta 10 % del precio acreditado mediante factura y acta de comprobación.",advanceAmortization:"Descuento íntegro en la factura de recepción.",otherExecutionConditions:"No procede",essentialConditions:"No procede",seriousConditions:"No procede"};
+   const decisions={...base,lot1:"Lote 1",lot2:"Lote 2",lotsDescription:"Tres lotes",maxOfferableLots:"3",maxAwardableLots:"1",lotAllocationRule:"Adjudicar primero el lote en que la ventaja en puntos sobre la segunda oferta sea mayor; en empate, número de lote ascendente.",subcontractInfringementPenalty:"25",subcontractInfringementResolution:"Sí",defectivePerformancePenalty:"Sí",defectivePerformanceDetail:"Penalidades del 1 % del precio del contrato por entrega defectuosa acreditada.",defectiveMinor:"Embalaje deteriorado: 1 % del precio sin IVA.",penaltyTableRows:"Embalaje deteriorado | Entrega con embalaje deteriorado acreditada | 1 % del precio sin IVA.",defectiveSerious:"No procede",defectiveVerySerious:"No procede",preparatoryAdvance:"Sí",advanceOperations:"Acopio de material específico del contrato, previa garantía por el importe íntegro del abono.",advanceProgramme:"Calendario de acopio y entrega.",advanceValuation:"Hasta 10 % del precio acreditado mediante factura y acta de comprobación.",advanceAmortization:"Descuento íntegro en la factura de recepción.",otherExecutionConditions:"No procede",essentialConditions:"No procede",seriousConditions:"No procede"};
    const r=record({...NEW_SUPPLY_VALUES,[field]:decisions,"lots.divisionIntoLots":true,"lots.lots":[{id:"1",description:"Lote de blocs"},{id:"2",description:"Lote de carpetas"},{id:"3",description:"Lote adicional"}],"economic.unitPrices":[{reference:"A-1",description:"Bloc",quantity:50,unit:"ud",unitPriceCents:500,lot:"1"},{reference:"A-2",description:"Carpeta estándar",quantity:25,unit:"ud",unitPriceCents:1500,lot:"2"},{reference:"A-3",description:"Carpeta reforzada",quantity:25,unit:"ud",unitPriceCents:1500,lot:"3"}]});
    const result=await renderSupplyAsaGeneralPcap({record:r,templateStore:store});
    expect(result.blockers).toEqual([]);const content=xml(result.document!.bytes),annex=extractContractingAuthorityAnexoIText(content);
@@ -80,6 +80,18 @@ describe("Transferencia de guardas del Agente IA · modelos físicos y evidencia
    expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions,subcontractInfringementPenalty:"51"})).toThrow(/0 y 50/);
    expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions,advanceOperations:"Acopio sin acreditación."})).toThrow(/garantía/);
    expect(supplyCostBreakdownIssue(record({...NEW_SUPPLY_VALUES,"economic.pblCostBreakdown":[{concept:"Costes directos",amountExVatCents:10000},{concept:"Costes indirectos",amountExVatCents:500}]}))).toContain("sumar exactamente");
+ },30000);
+ it.each(["AUTOFINANCED","EU_FUNDS"] as const)("genera el PCAP %s con reserva de un lote, urgencia y ENS acreditado",async funding=>{
+   const decisions={...base,representationReview:"INSTRUMENTAL",reservedEntities:"CEE",reservedScopeMode:"LOTS",reservedScope:"1",lotsDescription:"Dos lotes",lot1:"Blocs",lot2:"Carpetas",maxOfferableLots:"2",maxAwardableLots:"2",urgentResolutionDate:"21/12/2026",ensCategory:"MEDIUM",ensRequirements:"No procede",...(funding==="EU_FUNDS"?{euFundName:"FEDER ficticio",euCofinancingPercent:"60"}:{})};
+   const r=record({...NEW_SUPPLY_VALUES,[field]:decisions,object:"Suministro de material de oficina: ensayo con reserva DA 4.ª de un lote","economic.fundingSource":funding,"processing.processingType":"URGENTE","administrative.reservedContractDa4":true,"lots.divisionIntoLots":true,"lots.lots":[{id:"1",description:"Blocs"},{id:"2",description:"Carpetas"}],"economic.unitPrices":(NEW_SUPPLY_VALUES["economic.unitPrices"] as any[]).map((row,i)=>({...row,lot:String(i+1)})),"security.ensRegime":"ENS aplicable. Categoría declarada por el órgano competente: MEDIUM. Evidencia: informe ficticio de categoría. La categoría no ha sido inferida por el asistente."});
+   const result=await renderSupplyAsaGeneralPcap({record:r,templateStore:store});
+   expect(result.blockers).toEqual([]);const content=xml(result.document!.bytes),review=inventorySupplyAnnexI(content,r);
+   expect(review.structural.requiresReview).toBe(0);
+   expect(review.structural.checkboxRows.find(c=>c.controlId==="control5")?.checked).toBe(true);
+   expect(review.structural.checkboxRows.find(c=>c.controlId==="control8")?.checked).toBe(true);
+   expect(review.structural.checkboxRows.find(c=>c.controlId==="control10")?.text).toContain("21/12/2026");
+   expect(review.structural.checkboxRows.find(c=>c.controlId==="control14")?.checked).toBe(true);
+   expect(review.structural.checkboxRows.find(c=>c.controlId==="control12")?.checked).toBe(true);
  },30000);
  it("genera la rama no aplicable sin inventar cláusula sectorial ni variante",async()=>{
    const result=await renderSupplyAsaGeneralPcap({record:record(NEW_SUPPLY_VALUES),templateStore:store});
@@ -121,6 +133,10 @@ describe("Contraste material de la terna con los mismos datos, no solo el PCAP",
    expect(inventory.publicationReady).toBe(false);expect(inventory.rows.length).toBe(inventory.candidateCount);
    expect(inventory.requiresReview+inventory.conditionalNotApplicable).toBe(inventory.candidateCount);
    expect(inventory.requiresReview).toBe(0);
+   expect(inventory.structural.checkboxes.examined).toBe(39);
+   expect(inventory.structural.tables.examined).toBeGreaterThan(0);
+   expect(inventory.structural.requiresReview).toBe(0);
+   expect(manifest.annexIReview.structural.requiresReview).toBe(0);
    expect(inventory.rows.some((row:{text:string})=>row.text.includes("Operaciones preparatorias"))).toBe(false);
    expect(inventory.rows.some((row:{text:string})=>row.text.includes("1.D. RÉGIMEN"))).toBe(false);
    if(process.env.CONTRATA_AGENT_PORT_OUT)writeFileSync(process.env.CONTRATA_AGENT_PORT_OUT+"/TERNA_VARIANTES_NO_PUBLICABLE.zip",result.bytes!);
