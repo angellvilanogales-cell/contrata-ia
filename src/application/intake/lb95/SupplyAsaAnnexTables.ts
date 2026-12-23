@@ -107,9 +107,12 @@ function fillCell(cell:Cell,value:string):string{
   if(cell.covered||cell.control)throw Error("No se altera la estructura combinada de una celda ni un control de formulario.");
   const start=/^<table:table-cell(?=[\s>])[^>]*>/u.exec(cell.xml)?.[0];
   let para=/<text:p(?=[\s/>])[^>]*>/u.exec(cell.xml)?.[0]?.replace(/\s*\/>$/u,">")??'<text:p text:style-name="Table_20_Contents">';
-  // Prior DIR3 materialization may have inserted a bare text:p. Preserve
-  // explicit table paragraph styles; otherwise use the accredited table body.
-  if(!/\btext:style-name="/u.test(para))para=para.replace(/>$/u,' text:style-name="Table_20_Contents">');
+  // Newly inserted values no longer inherit the original placeholder's
+  // inline font. Use the existing official table body style (10.5 pt,
+  // Source Sans Pro) rather than a placeholder paragraph with 12pt serif.
+  // Cell borders, dimensions and headers remain unchanged.
+  if(/\btext:style-name="/u.test(para))para=para.replace(/\btext:style-name="[^"]*"/u,'text:style-name="Table_20_Contents"');
+  else para=para.replace(/>$/u,' text:style-name="Table_20_Contents">');
   if(!start)throw new Error("Celda ODF sin anclaje en el modelo oficial.");
   return start+para+escape(value)+"</text:p></table:table-cell>";
 }

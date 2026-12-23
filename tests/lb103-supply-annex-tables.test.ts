@@ -48,6 +48,7 @@ describe("Anexo I suministro ASA: celdas, formas y límites de aplicación",()=>
   expect(controls(table(result,"Tabla5"))).toHaveLength(20);
   const names=odtContentXmlToText(table(result,"Tabla3"));
   expect(names).toContain(choices.dir3ManagerName);expect(names).toContain(choices.dir3ProcessorName);expect(names).toContain(choices.dir3AccountingName);
+  for(const name of [choices.dir3ManagerName,choices.dir3ProcessorName,choices.dir3AccountingName])expect(table(result,"Tabla3")).toContain('text:style-name="Table_20_Contents">'+name+"</text:p>");
   expect(names).not.toContain("Intervención General");expect(names).not.toContain("A01004456");
   expect(odtContentXmlToText(table(result,"Tabla22"))).toContain("no se establecen penalidades");
   expect(odtContentXmlToText(table(result,"Tabla2"))).toContain("no se ha previsto encargo");
