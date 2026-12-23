@@ -1,4 +1,4 @@
-import { evaluateSpecialCategoryDataRegime, type SpecialDataFacts } from "./SpecialCategoryDataRegime";
+import { assertSpecialActivitiesScope, evaluateSpecialCategoryDataRegime, type SpecialDataFacts } from "./SpecialCategoryDataRegime";
 export const LB119_DATA_PROTECTION_SECURITY_VERSION="LB119-DATA-PROTECTION-SECURITY-V1" as const;
 export type DataScenario="NO_ACCESS"|"INCIDENTAL_ACCESS"|"PROCESSOR";
 export interface DataProtectionSecurityInput {dataScenario:DataScenario;scenarioJustification:string;processingPurpose:string;personalDataCategories:string;dataSubjectCategories:string;processingOperations:string;specialCategoryOrCriminalData:boolean;specialDataFacts?:SpecialDataFacts;processorAgreementIncluded:boolean;confidentialityRegime:string;returnOrDeletionRegime:string;serversOrAssociatedServices:boolean;serverLocationRegime:string;subprocessorsForeseen:boolean;subprocessorRegime:string;internationalTransfers:boolean;internationalTransferRegime:string;systemsSupportPublicService:boolean;ensApplicable:boolean;ensCategory:""|"BASIC"|"MEDIUM"|"HIGH";ensConformityEvidence:string;securityMeasuresRegime:string;incidentAndContinuityRegime:string;securityContactRegime:string}
@@ -15,6 +15,7 @@ export function evaluateDataProtectionSecurity(i:DataProtectionSecurityInput):Da
  if(i.specialDataFacts!==undefined&&(!i.specialCategoryOrCriminalData||i.dataScenario!=="PROCESSOR"))throw Error("Los hechos de datos especialmente protegidos no corresponden al escenario declarado.");
  if(i.specialCategoryOrCriminalData&&i.dataScenario!=="PROCESSOR")throw Error("Los hechos de datos especialmente protegidos requieren un escenario de tratamiento efectivo.");
  const special=i.specialCategoryOrCriminalData?evaluateSpecialCategoryDataRegime(i.specialDataFacts,i.internationalTransfers):undefined;
+ if(special)assertSpecialActivitiesScope(special.facts,i.dataSubjectCategories,i.personalDataCategories);
  let personal:string,agreement:string;
  if(i.dataScenario==="NO_ACCESS"){personal=`No se prevé acceso ni tratamiento de datos personales. Motivación: ${reason}. Se mantiene la obligación general de cumplimiento y ${confidentiality}.`;agreement="No procede contrato de encargo porque no existe tratamiento por cuenta de la Administración.";}
  else if(i.dataScenario==="INCIDENTAL_ACCESS"){personal=`Puede producirse acceso meramente incidental, no necesario para tratar datos. Motivación: ${reason}. Se prohíbe usarlos y se aplicará ${confidentiality}.`;agreement="No procede encargo mientras el acceso sea exclusivamente incidental; cualquier cambio obliga a revisar este bloque.";}

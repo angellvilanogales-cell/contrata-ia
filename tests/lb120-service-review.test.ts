@@ -10,7 +10,7 @@ it("valida el perfil de servicios sin modificar un expediente de suministros ni 
   const c={...base,answers:{__lb103:{contractType:"SUPPLY"}}} as AdaptiveStoredCase;
   expect(()=>buildServiceD20Evidence(c,{object:"No debe sobreescribirse"},"test")).toThrow(/no corresponde/);
   expect(()=>buildServiceD20Evidence(base,{"closure.finalConsentRecord":{}},"test")).toThrow(/campo no admitido/);
-  const fields=buildServiceD20Evidence(base,{object:"Mantenimiento", "technical.executionLocations":["Centro Olivo"]},"test");
+  const fields=buildServiceD20Evidence(base,{"economic.fundingSource":"AUTOFINANCED",object:"Mantenimiento", "technical.executionLocations":["Centro Olivo"]},"test");
   const s={...base,universalEvidence:fields};
   expect(serviceD20State(s)).toMatchObject({selected:true,compatible:true,productionReady:false});
   expect(fields.object?.humanValidation?.by).toBe("test");
@@ -21,7 +21,7 @@ it("valida el perfil de servicios sin modificar un expediente de suministros ni 
 });
 
 it("no confunde una revisión de borrador de otra versión con la vigente",()=>{
-  const fields=buildServiceD20Evidence(base,{object:"Mantenimiento"},"test");
+  const fields=buildServiceD20Evidence(base,{"economic.fundingSource":"AUTOFINANCED",object:"Mantenimiento"},"test");
   const active={...base,universalEvidence:fields};
   const rev=serviceD20Revision(active);
   const c={...active,universalEvidence:{...fields,[SERVICE_ASA_D20_RECORD]:{...fields.object!,key:SERVICE_ASA_D20_RECORD,value:{revision:rev,packageSha256:"test-pkg",draftOnly:true}}}};
@@ -46,5 +46,15 @@ it("recupera costes y criterios confirmados en el recorrido sin dar por válidos
     condition:{text:"Control laboral.",verification:"Comprobación de partes."},
   });
   expect(full.universalEvidence["service.asaReviewDecisions"]).toBeUndefined();
-  expect(()=>buildServiceD20Evidence(full,{baseTenderBudgetCents:1439900},"ensayo")).toThrow(/presupuesto validado/);
+  expect(()=>buildServiceD20Evidence(full,{"economic.fundingSource":"AUTOFINANCED",baseTenderBudgetCents:1439900},"ensayo")).toThrow(/presupuesto validado/);
+});
+
+it("exige financiación explícita y no cambia la fuente validada de otro perfil",()=>{
+ expect(()=>buildServiceD20Evidence(base,{object:"Servicio"},"test")).toThrow(/Seleccione fondos/);
+ const eu={fund:"FSE+ 2021-2027",percent:85,operationReference:"SIM-UE-01",obligations:"Control mensual de evidencias simuladas.",prtr:false,prtrMeasures:"",arbitration:false,arbitrationDetails:""};
+ expect(()=>buildServiceD20Evidence(base,{"economic.fundingSource":"EU_FUNDS"},"test")).toThrow(/financiación europea/);
+ const fields=buildServiceD20Evidence(base,{"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":eu},"test"),stored={...base,universalEvidence:fields};
+ expect(serviceD20State(stored)).toMatchObject({funding:"EU_FUNDS",fundingValidated:true,selected:true});
+ expect(()=>buildServiceD20Evidence(stored,{"economic.fundingSource":"AUTOFINANCED"},"test")).toThrow(/no coincide/);
+ for(const x of [{...eu,fund:"fondos europeos"},{...eu,percent:0},{...eu,percent:100.1},{...eu,percent:80.12345},{...eu,fund:"MRR",prtr:false},{...eu,prtr:true},{...eu,operationReference:"pendiente"},{...eu,arbitration:true}])expect(()=>buildServiceD20Evidence(base,{"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":x},"test")).toThrow();
 });

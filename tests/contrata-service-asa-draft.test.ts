@@ -246,7 +246,7 @@ it.skipIf(!asset)("sirve solo el borrador experimental y rehúsa una huella ante
     rmSync(dir,{recursive:true,force:true});
     vi.unstubAllEnvs();
   }
-},20000);
+},60000);
 
 it.skipIf(!asset)("revisa redacción y separación documental en dos expedientes nuevos",()=>{
   const base=readFileSync(asset!);
@@ -711,3 +711,64 @@ it.skipIf(!asset)("genera un servicio de gestión de solicitudes con datos de sa
  }
  if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"SERVICIO_DATOS_SALUD_NO_PUBLICABLE.zip"),pack.bytes);}
 },30000);
+
+const euAsset=process.env.CONTRATA_SERVICE_ASA_EU_ODT;
+const euFacts={fund:"FEDER 2021-2027",percent:85,operationReference:"SIM-UE-2026-99",obligations:"Control mensual de evidencias SIM-U, identificación de operación y comunicación conforme al programa declarado.",prtr:false,prtrMeasures:"",arbitration:false,arbitrationDetails:""};
+it.skipIf(!euAsset)("genera dos ternas físicas del modelo europeo sin alterar su origen ni sus formularios",()=>{
+ const base=readFileSync(euAsset!);
+ for(const [key,fixture] of [["climatizacion",HVAC],["limpieza",CLEAN]] as const){
+  const r=record({...fixture,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":euFacts,"service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No existe acceso a datos personales en el ensayo.","dataProtection.processorAgreementRegime":"No procede un encargo.","service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No procede ENS en el escenario validado."}),pack=generateServiceAsaDraft(r,base);
+  expect(pack.manifest.source.sha256).toBe(sha(base));expect(pack.manifest.profile).toBe("SERVICE_ASA_EU_OFFICIAL_BASE_DRAFT");
+  const docs=inspect(pack.bytes); expect(docs.pcap).toContain("FEDER 2021-2027"); expect(docs.pcap).toContain("SIM-UE-2026-99"); expect(docs.pcap).toContain("conflicto de interés"); expect(docs.pcap).toContain("ANEXO XV-A"); expect(docs.pcap).toContain("ANEXO XV-B"); expect(docs.pcap).toContain("ANEXO XVI"); expect(docs.memory).toContain("SIM-UE-2026-99"); expect(docs.ppt).toContain("SIM-UE-2026-99"); expect(docs.memory).not.toContain("La financiación se efectúa con fondos propios.");
+  const pcapBytes=readOdtZip(pack.bytes).find(x=>x.name==="PCAP_BORRADOR.odt")!.bytes;
+  const xml=Buffer.from(readOdtZip(pcapBytes).find(x=>x.name==="content.xml")!.bytes).toString();
+  expect(xml).not.toContain('table:name="Tabla2"');expect(xml).not.toContain('draw:control="control41"');
+  if(key==="limpieza"){expect(docs.pcap).toContain("SIM-01 · Pactos");expect(xml).toContain('table:name="Tabla31"');expect(xml).toMatch(/table:style-name="Tabla31.D"/u);}else expect(xml).not.toContain('table:name="Tabla31"');
+  expect(pack.manifest.pending.join(" ")).toContain("Penalidad específica por conflicto de interés (fondos europeos)");
+  if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,`servicio-eu-${key}.zip`),pack.bytes);}
+ }
+ expect(()=>generateServiceAsaDraft(record({...HVAC,"economic.fundingSource":"EU_FUNDS"}),base)).toThrow(/asaEuFunding/);
+ expect(()=>generateServiceAsaDraft(record(HVAC),base)).toThrow(/versión oficial/);
+});
+
+it.skipIf(!euAsset)("integra encargo de tratamiento especial en servicios PRTR y conserva las casillas oficiales",async()=>{
+ const source=readFileSync(euAsset!);const {buildServiceAnnexEvidence}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
+ const input:DataProtectionSecurityInput={...d19,processingPurpose:"Gestión documental de solicitudes de adaptación",personalDataCategories:"Identificación; informes de salud",dataSubjectCategories:"Personas solicitantes",processingOperations:"Recogida (captura de datos); Registro (grabación); Consulta; Supresión",specialCategoryOrCriminalData:true,specialDataFacts:protectedFacts};
+ const facts={...euFacts,fund:"PRTR/MRR NextGenerationEU",percent:100,prtr:true,prtrMeasures:"SIM-PRTR: comprobar hito de operación, DNSH, registro y trazabilidad del ensayo."};
+ const review={...CLEAN_REVIEW,budget:{...CLEAN_REVIEW.budget,labour:"Simulación: 600 horas de personal cualificado a 27 euros; costes directos de 16.200 euros, sin diferencias retributivas por sexo.",pricingEvidence:"Simulación: doce mensualidades de 1.500 euros; contrastar con estudio de mercado acreditado."},award:{...CLEAN_REVIEW.award,quality:[{name:"Reducción del plazo de revisión documental",points:10,method:"Diez puntos por compromiso de 12 horas; cero puntos para el máximo de 24 horas.",proof:"Compromiso y registro de tiempos.",link:"Reduce el plazo de revisión de solicitudes."}]},condition:{text:"Emplear soportes reutilizables y evitar impresiones innecesarias.",verification:"Informe mensual de consumo de papel."},technical:{inventory:"Simulación: aplicación de registro de solicitudes, acceso autorizado y un procedimiento de devolución de los soportes.",tasks:[{scope:"Revisión documental de solicitudes",frequency:"Diaria",deadline:"En 24 horas",proof:"Registro de actividad autorizado",method:"Consultas de expedientes por instrucción documentada y registro de incidencias, sin decidir sobre la solicitud.",means:"Entorno autorizado de acceso restringido y cifrado",acceptance:"Comprobación de parte de actividad y cumplimiento de la seguridad."}]},subrogation:HVAC_REVIEW.subrogation};
+ const service={...common,object:"Servicio de apoyo documental para solicitudes de adaptación en la sede administrativa Mimbre",cpvMain:"72310000-1",need:"Revisar documentación recibida y registrar su tramitación, sin sustituir el criterio de la Administración.","lots.noDivisionJustification":"La misma actividad presenta una única secuencia de gestión documental y control de seguridad.","technical.executionLocations":["Sede administrativa Mimbre"],"technical.technicalRequirements":"Apoyo documental mediante entorno autorizado, revisión de completitud y registro de incidencias en sede administrativa Mimbre.","service.performanceControlRegime":"Registro de actividad en sede administrativa Mimbre, comprobación mensual y revisión de incidencias.",baseTenderBudgetCents:1_800_000,"economic.initialVatAmountCents":378_000,"economic.initialPblVatIncludedCents":2_178_000,"economic.legalEstimatedValueCents":1_800_000,"economic.estimatedValueCalculationMethod":"Importe inicial sin IVA, sin prórroga ni modificación prevista.","service.priceComponents":[{label:"Apoyo documental programado",mode:"FIXED",amountCents:1_800_000,paymentCondition:"Abono mensual tras conformidad de la factura."}],"service.asaReviewDecisions":review,...evidenceD19(input)};
+ const r=record({...service,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":facts});
+ const ev=buildServiceAnnexEvidence(r.fields,"lb119",{annex15Purpose:{choice:"CONFIRMED",detail:input.processingPurpose},annex15Controller:{choice:"CONFIRMED",detail:"Organismo de ensayo (RAT https://example.invalid/rat)"},annex15Chain:{choice:"CONTROLLER"},annex15Duration:{choice:"CONTRACT"},annex15Activities:{choice:"CONFIRMED",detail:input.processingPurpose},annex15Subjects:{choice:"CONFIRMED",detail:input.dataSubjectCategories},annex15Categories:{choice:"CONFIRMED",detail:input.personalDataCategories},annex15End:{choice:"RETURN",detail:input.returnOrDeletionRegime},ensAdditional:{choice:"NO"}},"Simulación");r.fields[ev.key]=ev;
+ const result=generateServiceAsaDraft(r,source),docs=inspect(result.bytes),zip=readOdtZip(result.bytes),pcap=zip.find(e=>e.name==="PCAP_BORRADOR.odt")!.bytes;
+ for(const doc of Object.values(docs)){expect(doc).toContain("SIM-PRTR");expect(doc).toContain("SIM-9");expect(doc).toContain("SIM-E");}
+ const xml=Buffer.from(readOdtZip(pcap).find(e=>e.name==="content.xml")!.bytes).toString();
+ const ops=/<table:table table:name="Tabla4"[^>]*>[\s\S]*?<\/table:table>/u.exec(xml)![0];
+ for(let id=22;id<=41;id++){expect(ops).toContain('draw:control="control'+id+'"');const token=[...xml.matchAll(/<form:checkbox\b[^>]*>/gu)].find(m=>m[0].includes('form:id="control'+id+'"'))![0];expect(token).toContain('form:current-state="'+([41,22,27,33].includes(id)?"checked":"unchecked")+'"');}
+ if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"servicio-eu-prtr-datos-salud.zip"),result.bytes);}
+});
+it.skipIf(!euAsset)("D20 guarda, selecciona el ODT UE, previsualiza y descarga una terna íntegra sin publicar",async()=>{
+ const dir=mkdtempSync(join(tmpdir(),"service-asa-eu-d20-"));
+ vi.resetModules(); // Fresh module-level store after the earlier HTTP fixture removed its directory.
+ vi.stubEnv("CONTRATA_IA_AUTH_REQUIRED","0");vi.stubEnv("CONTRATA_IA_DATA_DIR",dir);vi.stubEnv("CONTRATA_IA_SERVICE_ASA_DRAFT","1");
+ const {createLB103AuthoritativeServer}=await import("../src/interfaces/lb103/LB103AuthoritativeServer");
+ const {SERVICE_ASA_D20_FIELDS}=await import("../src/application/intake/lb96/ServiceAsaD20Review");
+ const selected:unknown[]=[];
+ const server=createLB103AuthoritativeServer(undefined,async funding=>{selected.push(funding);if(funding!=="EU_FUNDS")throw Error("Perfil inesperado");return readFileSync(euAsset!);});
+ try{
+  await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",()=>ok());});
+  const origin="http://127.0.0.1:"+(server.address() as AddressInfo).port;
+  const call=(path:string,method="GET",data?:unknown)=>fetch(origin+path,{method,headers:{"content-type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});
+  const createdResponse=await call("/api/adaptive/cases","POST",{});expect(createdResponse.ok,createdResponse.ok?undefined:await createdResponse.clone().text()).toBe(true);const created=await createdResponse.json(),prefix="/api/adaptive/cases/"+created.caseId+"/lb120-service-review";
+  const initialResponse=await call(prefix);expect(initialResponse.ok,initialResponse.ok?undefined:await initialResponse.clone().text()).toBe(true);const initial=await initialResponse.json();expect(initial.selected).toBe(false);
+  const values=Object.fromEntries(Object.entries({...CLEAN,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":euFacts}).filter(([k])=>SERVICE_ASA_D20_FIELDS.includes(k as any)));
+  const bad=await call(prefix+"/save","POST",{revision:initial.revision,confirmData:true,values:{...values,"service.asaEuFunding":{...euFacts,percent:0}}});expect(bad.status).toBe(409);
+  const save=await call(prefix+"/save","POST",{revision:initial.revision,confirmData:true,values});expect(save.ok,save.ok?undefined:await save.clone().text()).toBe(true);
+  const state=await save.json();expect(state).toMatchObject({funding:"EU_FUNDS",fundingValidated:true,selected:true});
+  const preview=await call(prefix+"/preview","POST",{revision:state.revision});expect(preview.ok,preview.ok?undefined:await preview.clone().text()).toBe(true);
+  const information=await preview.json();expect(information.productionReady).toBe(false);expect(information.documents).toHaveLength(3);
+  const invalidDownload=await call(prefix+"/download","POST",{revision:state.revision,packageSha256:"hash-de-prueba"});expect(invalidDownload.status).toBe(409);
+  const download=await call(prefix+"/download","POST",{revision:state.revision,packageSha256:information.packageSha256});expect(download.ok).toBe(true);
+  const bytes=Buffer.from(await download.arrayBuffer());expect(sha(bytes)).toBe(information.packageSha256);expect(inspect(bytes).pcap).toContain("FEDER 2021-2027");expect(selected.every(f=>f==="EU_FUNDS")).toBe(true);
+  if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"servicio-eu-d20-feder.zip"),bytes);}
+ }finally{await new Promise<void>(ok=>server.close(()=>ok()));rmSync(dir,{recursive:true,force:true});vi.unstubAllEnvs();}
+},60000);

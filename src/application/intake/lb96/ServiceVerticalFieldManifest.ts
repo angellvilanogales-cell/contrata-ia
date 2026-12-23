@@ -1,6 +1,7 @@
 export type ServiceVariant = "CLEANING" | "TRAINING" | "MAINTENANCE" | "OTHER_SERVICE";
 
 export const SERVICE_VERTICAL_FIELD_MANIFEST = [
+  {fieldPath:"service.asaEuFunding",label:"Decisiones verificadas de financiación europea",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
   {fieldPath:"service.priceRevisionFacts",label:"Hechos y fórmula de revisión de precios confirmados",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
   {fieldPath:"service.guidedDataFacts",label:"Datos estructurados de protección de datos validados",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},
   {fieldPath:"service.tenderOptions",label:"Mesa, reserva y variantes del expediente",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const},

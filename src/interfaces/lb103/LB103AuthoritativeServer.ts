@@ -5,6 +5,7 @@ import { LB121_SERVICE_ANNEX_SCRIPT } from "./LB121ServiceAnnexScript";
 import { buildServiceD20Evidence, makeServiceD20Record, serviceD20DownloadReceipt, serviceD20HasDownload, serviceD20Revision, serviceD20State } from "../../application/intake/lb96/ServiceAsaD20Review";
 import { LB120_SERVICE_REVIEW_SCRIPT } from "./LB120ServiceReviewScript";
 import { hydrateAdaptiveCases, persistAdaptiveCase } from "../lb6/LB6Server";
+import { isServiceAsaFunding, type ServiceAsaFunding } from "../../application/intake/lb96/ServiceAsaEuFunding";
 import { fetchServiceAsaDraftBase, generateServiceAsaDraft } from "../../application/intake/lb96/ServiceAsaDraftPackage";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
@@ -168,7 +169,7 @@ function runtimeVersion() {
 
 export function createLB103AuthoritativeServer(
   caseStore: AdaptiveCaseStore = adaptiveCases,
-  loadServiceAsaDraftBase: () => Promise<Uint8Array> = fetchServiceAsaDraftBase,
+  loadServiceAsaDraftBase: (funding?:ServiceAsaFunding) => Promise<Uint8Array> = fetchServiceAsaDraftBase,
 ): http.Server {
   const baseServer = createLB102RuntimeServerWithSourceIngress();
   const baseRequest = baseServer.listeners("request")[0] as ((request: IncomingMessage, response: ServerResponse) => void) | undefined;
@@ -413,7 +414,7 @@ export function createLB103AuthoritativeServer(
               sendJson(response,200,serviceD20State(saved));return;
             }
             if(!state.selected)throw new Error("Guarde y confirme primero el perfil y los datos del borrador de servicios.");
-            const pack=generateServiceAsaDraft({caseId:id,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase());
+            const pack=generateServiceAsaDraft({caseId:id,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase(state.funding as ServiceAsaFunding));
             const latest=caseStore.get(id);
             if(serviceD20Revision(latest)!==state.revision)throw new Error("El expediente ha cambiado. Prepare una nueva vista previa.");
             if(action==="preview"){
@@ -502,12 +503,12 @@ export function createLB103AuthoritativeServer(
         const digest = evaluateLB103ServerValidatedPreflight(stored).snapshot;
         const body = await readJson(request);
         if (!digest || digest.contractType !== "SERVICE" || digest.procedure !== "ABIERTO_SIMPLIFICADO_ABREVIADO"
-          || digest.financing !== "AUTOFINANCED" || body.snapshotSha256 !== digest.sha256) {
-          sendJson(response,409,{error:"El borrador exige el expediente y la huella vigentes para servicios abreviados autofinanciados.",productionReady:false});
+          || !isServiceAsaFunding(digest.financing) || body.snapshotSha256 !== digest.sha256) {
+          sendJson(response,409,{error:"El borrador exige el expediente y la huella vigentes para servicios abreviados sin lotes y financiación compatible.",productionReady:false});
           return;
         }
         try {
-          const pack=generateServiceAsaDraft({caseId:stored.caseId,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase());
+          const pack=generateServiceAsaDraft({caseId:stored.caseId,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}},await loadServiceAsaDraftBase(digest.financing));
           response.setHeader("x-contrata-ia-draft-only","true");
           sendZip(response,pack.bytes,pack.fileName);
         } catch(error) {

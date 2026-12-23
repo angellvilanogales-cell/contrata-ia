@@ -1,3 +1,4 @@
+import { parseServiceAsaEuFunding } from "../lb96/ServiceAsaEuFunding";
 import { assertSupplyGuidedDataFacts, SUPPLY_GUIDED_DATA_FACTS } from "../lb119/SupplyGuidedDataFacts";
 import { evaluatePriceRevisionDecision } from "../lb116/PriceRevisionDecisionEngine";
 import { parseServiceTenderOptions, parseServiceConsequences } from "../lb96/ServiceAsaTenderDecisions";
@@ -54,6 +55,8 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
     assertLB120ConsentRecord(mutation.value, actorId);
   } else if (mutation.fieldPath === "administrative.pcapAnnexIResidualDecisions") {
     assertSupplyAsaAnnexIResidualDecisions(mutation.value);
+  } else if (mutation.fieldPath === "service.asaEuFunding") {
+    parseServiceAsaEuFunding(mutation.value);
   } else if (mutation.fieldPath === "service.asaReviewDecisions") {
     parseServiceAsaReview(mutation.value);
   } else if (mutation.fieldPath === "service.tenderOptions") {

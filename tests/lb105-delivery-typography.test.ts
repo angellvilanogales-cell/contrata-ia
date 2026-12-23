@@ -44,6 +44,22 @@ describe("Perfil tipográfico de entrega, sin alterar los activos acreditados",(
   expect(part(source,"content.xml")).toContain("\u00ad");
   expect(applyDocumentTypography(bytes)).toEqual(bytes);
  });
+ it("conserva los estilos de fila, impide su corte y repite solo el encabezado real",()=>{
+  const row=(style:string,value:string)=>`<table:table-row${style?` table:style-name="${style}"`:""}><table:table-cell><text:p>${value}</text:p></table:table-cell></table:table-row>`;
+  const table=(name:string,rows:string)=>`<table:table table:name="${name}">${rows}</table:table>`;
+  const sourceXml=`<office:document-content><office:automatic-styles><style:style style:name="OfficialRow" style:family="table-row"><style:table-row-properties style:min-row-height="0.5cm"/></style:style></office:automatic-styles><office:body><office:text>${table("Tabla2",row("OfficialRow","Encabezado")+row("","Actividad"))}${table("Tabla4",row("OfficialRow","Consulta"))}${table("Licitador",row("OfficialRow","Campo reservado"))}</office:text></office:body></office:document-content>`;
+  const source=writeOdtZip(readOdtZip(input()).map(e=>e.name==="content.xml"?{...e,bytes:Buffer.from(sourceXml)}:e));
+  const bytes=applyDocumentTypography(source,[],["Tabla2","Tabla4"],["Tabla2"]);
+  const xml=part(bytes,"content.xml");
+  expect(block(xml,"OfficialRow")).not.toContain("fo:keep-together");
+  expect(block(xml,"CI_Keep_Row_OfficialRow")).toContain('style:min-row-height="0.5cm" fo:keep-together="always"');
+  expect(block(xml,"CI_Keep_Row_Default")).toContain('fo:keep-together="always"');
+  expect(xml).toContain(table("Tabla2",`<table:table-header-rows>${row("CI_Keep_Row_OfficialRow","Encabezado")}</table:table-header-rows>${row("CI_Keep_Row_Default","Actividad")}`));
+  expect(xml).toContain(table("Tabla4",row("CI_Keep_Row_OfficialRow","Consulta")));
+  expect(xml).toContain(table("Licitador",row("OfficialRow","Campo reservado")));
+  expect(part(source,"content.xml")).toBe(sourceXml);
+  expect(applyDocumentTypography(bytes,[],["Tabla2","Tabla4"],["Tabla2"])).toEqual(bytes);
+ });
  for(const model of ["AUTOFINANCED","EU_FUNDS"] as const)it(`comprueba el PCAP físico ${model} de octubre 2026`,()=>{
   const source=readFileSync(`knowledge/runtime-templates/JDA-PCAP-SUPPLY-ASA-${model}-2026-10-16.odt`);
   expect(auditDocumentHyphenation(source).length).toBeGreaterThan(0);

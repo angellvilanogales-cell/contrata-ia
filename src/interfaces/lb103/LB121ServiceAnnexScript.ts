@@ -50,7 +50,7 @@ function renderPanel(block,qs){
  if(!panel){panel=el("section");panel.id=id;panel.className="card service-annex-panel";anchor.after(panel);}
  panel.dataset.signature=sig;panel.dataset.dirty="false";panel.replaceChildren();
  panel.append(el("h3","Anexo I · "+captions[block]),el("p","Elija las opciones que correspondan a este contrato. Las propuestas son orientativas y solo se trasladan al PCAP si las confirma. Si falta un hecho, déjelo pendiente; el borrador no habilita publicación."));
- if(block==="lb119"&&state.dataError){var warning=el("p",state.dataError),reopen=button("Revisar los hechos del tratamiento (D19)");warning.className="warning";reopen.onclick=function(){document.dispatchEvent(new CustomEvent("contrata-ia:review-service-data",{detail:{caseId:cid()}}));};panel.append(warning,reopen);return;}
+ if(block==="lb119"&&state.dataError){var warning=el("p",state.dataError),reopen=button("Revisar los hechos del tratamiento (D19)");warning.className="warning";reopen.onclick=function(){document.dispatchEvent(new CustomEvent("contrata-ia:review-service-data",{detail:{caseId:cid()}}));};panel.append(warning,reopen);if(!state.dataError.startsWith("Anexo I §15.B:"))return;}
  qs.forEach(function(q){panel.append(question(q,panel));});
  var check=el("input");check.type="checkbox";check.className="annex-confirm-check";check.id=id+"-confirm";
  var label=el("label"," Confirmo las decisiones de este apartado del Anexo I.");label.prepend(check);label.htmlFor=check.id;

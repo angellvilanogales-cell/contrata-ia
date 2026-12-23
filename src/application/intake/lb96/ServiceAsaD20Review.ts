@@ -1,3 +1,4 @@
+import { isServiceAsaFunding, parseServiceAsaEuFunding } from "./ServiceAsaEuFunding";
 import { readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { readServiceTenderDecisions } from "./ServiceAsaTenderDecisions";
 import { readServicePcapCompletion } from "./ServiceAsaPcapCompletion";
@@ -17,9 +18,9 @@ export const SERVICE_ASA_D20_FIELDS = [
   "administrative.contractingAuthority","administrative.promotingUnit","service.competenceBasis","service.technicalAnnexes","technical.executionLocations","technical.technicalRequirements",
   "service.performanceControlRegime","execution.receiptAndAcceptanceRegime","durationMonths","extensionMonths",
   "baseTenderBudgetCents","economic.initialVatAmountCents","economic.initialPblVatIncludedCents","economic.legalEstimatedValueCents",
-  "service.priceComponents","service.asaReviewDecisions",
+  "service.priceComponents","service.asaReviewDecisions","economic.fundingSource","service.asaEuFunding",
 ] as const;
-const profile = {contractType:"SERVICE",procedure:"ABIERTO_SIMPLIFICADO_ABREVIADO","economic.fundingSource":"AUTOFINANCED","lots.divisionIntoLots":false} as const;
+const profile = {contractType:"SERVICE",procedure:"ABIERTO_SIMPLIFICADO_ABREVIADO","lots.divisionIntoLots":false} as const;
 function isObject(x:unknown):x is Record<string,unknown>{return !!x&&typeof x==="object"&&!Array.isArray(x);}
 function digest(x:unknown){return createHash("sha256").update(JSON.stringify(x)).digest("hex");}
 export function serviceD20Revision(c:AdaptiveStoredCase) {
@@ -68,9 +69,13 @@ function inheritedGuidedReview(evidence:NonNullable<AdaptiveStoredCase["universa
 }
 export function serviceD20State(c:AdaptiveStoredCase){
   const evidence=c.universalEvidence??{};
-  const selected=Object.entries(profile).every(([key,v])=>evidence[key]?.value===v);
+  const funding=evidence["economic.fundingSource"]?.value;
+  const fundingEvidence=evidence["economic.fundingSource"];
+  const hasValidatedFunding=fundingEvidence?.status==="HUMAN_VALIDATED"&&fundingEvidence.humanValidated===true&&!!fundingEvidence.humanValidation?.by&&!!fundingEvidence.humanValidation?.at;
+  const fundingValidated=isServiceAsaFunding(funding)&&hasValidatedFunding;
+  const selected=fundingValidated&&Object.entries(profile).every(([key,v])=>evidence[key]?.value===v);
   const guided=(c.answers as unknown as {__lb103?:{contractType?:string}}).__lb103?.contractType;
-  const compatible=(!guided||guided==="SERVICE")&&Object.entries(profile).every(([key,v])=>!evidence[key]||evidence[key]?.value===v);
+  const compatible=(!hasValidatedFunding||isServiceAsaFunding(funding))&&(!guided||guided==="SERVICE")&&Object.entries(profile).every(([key,v])=>!evidence[key]||evidence[key]?.value===v);
   const revision=serviceD20Revision(c);
   const prior=evidence[SERVICE_ASA_D20_RECORD]?.value;
   const values={...inheritedGuidedReview(evidence),...Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]]))};
@@ -107,15 +112,22 @@ export function serviceD20State(c:AdaptiveStoredCase){
       verification:tenderDecisions.consequences.map(x=>x.verification).join(" "),
     }};
   }
-  return {caseId:c.caseId,selected,compatible,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
+  return {caseId:c.caseId,selected,compatible,funding,fundingValidated,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
     values,guidedPrice,guidedQuality,guidedPayment,guidedStability,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),pcapCompletion:readServicePcapCompletion(evidence),
     draftOnly:true,productionReady:false};
 }
 export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,reviewer:string){
-  if(!serviceD20State(c).compatible)throw new Error("Este expediente no corresponde a servicios abreviados autofinanciados sin lotes. No se modificará su perfil.");
+  if(!serviceD20State(c).compatible)throw new Error("Este expediente no corresponde a servicios abreviados sin lotes con financiación acreditada. No se modificará su perfil.");
   if(!isObject(input))throw new Error("Indique los datos de revisión.");
   if(Object.keys(input).some(k=>!SERVICE_ASA_D20_FIELDS.includes(k as typeof SERVICE_ASA_D20_FIELDS[number])))throw new Error("La revisión contiene un campo no admitido.");
   const old=c.universalEvidence??{}, fields={...old};
+  const priorFunding=old["economic.fundingSource"]?.value;
+  const priorValidated=serviceD20State(c).fundingValidated;
+  const funding=input["economic.fundingSource"]??(priorValidated?priorFunding:undefined);
+  if(!isServiceAsaFunding(funding))throw Error("Seleccione fondos propios o fondos europeos en Procedimiento.");
+  if(priorValidated&&priorFunding!==funding)throw Error("La financiación no coincide con la decisión guardada. Corríjala en Procedimiento.");
+  if(funding==="EU_FUNDS")parseServiceAsaEuFunding(input["service.asaEuFunding"]??old["service.asaEuFunding"]?.value);
+  else if(input["service.asaEuFunding"]!==undefined)throw Error("No declare datos de fondos europeos para un contrato autofinanciado.");
   for(const k of ["baseTenderBudgetCents","economic.initialVatAmountCents","economic.initialPblVatIncludedCents","economic.legalEstimatedValueCents"]){
     const prior=old[k];
     if(k in input&&prior?.status==="HUMAN_VALIDATED"&&prior.humanValidated&&prior.sources.some(s=>s.sourceId.startsWith("ui:lb108"))&&prior.value!==input[k]){
@@ -123,7 +135,7 @@ export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,revie
     }
   }
   const sourceId="ui:lb120:service-asa-draft";
-  for(const [fieldPath,value] of Object.entries({...profile,...input})){
+  for(const [fieldPath,value] of Object.entries({...profile,...input,"economic.fundingSource":funding})){
     const prev=old[fieldPath];
     if(prev?.status==="HUMAN_VALIDATED"&&prev.humanValidated&&prev.humanValidation?.by&&digest(prev.value)===digest(value))continue;
     const x=declareUniversalUiEvidence({fieldPath,value,sourceId},reviewer);

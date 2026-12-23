@@ -1,4 +1,4 @@
-import { evaluateSpecialCategoryDataRegime } from "../lb119/SpecialCategoryDataRegime";
+import { assertSpecialActivityTableCoverage, evaluateSpecialCategoryDataRegime } from "../lb119/SpecialCategoryDataRegime";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { evaluateDataProtectionSecurity, type DataProtectionSecurityInput } from "../lb119/DataProtectionSecurityEngine";
 import { assertSupplyGuidedDataFacts } from "../lb119/SupplyGuidedDataFacts";
@@ -93,6 +93,7 @@ export function supplyDataProcessingIssues(record:UniversalEvidenceRecord,row:Ro
   if(row.dataChain==="SUBENCARGO"&&!concrete(row.dataChainDetail))throw Error("Anexo I §15.A: concrete el encargado previo, acto de encargo y autorización.");
   if(row.dataChain==="DIRECTO"&&str(row.dataChainDetail)&&!isNotApplicable(row.dataChainDetail))throw Error("Anexo I §15.A: contratación directa incompatible con un encargo previo.");
   const categories=parseSupplyDataCategories(row);
+  if(i.specialDataFacts)assertSpecialActivityTableCoverage(i.specialDataFacts,categories);
   if(!sameCategories(categories,1,i.dataSubjectCategories)||!sameCategories(categories,2,i.personalDataCategories))throw Error("Anexo I §15.B: las categorías de personas y datos deben coincidir con D19; revise allí cualquier ampliación.");
   const ops=parseSupplyDataOperations(row);const prior=suggestSupplyDataOperationIds(i.processingOperations);
   if(prior.join(",")!==ops.join(","))throw Error("Anexo I §15.C: seleccione en D19 los mismos códigos o rótulos oficiales de operaciones, separados por comas; el Anexo no puede ampliar ni reducir el encargo.");

@@ -1,3 +1,4 @@
+import { isServiceAsaFunding, parseServiceAsaEuFunding, serviceAsaEuFundingLines, serviceAsaEuArbitration, type ServiceAsaFunding } from "./ServiceAsaEuFunding";
 import { applyDocumentTypographyEntries, auditDocumentHyphenation, DOCUMENT_BODY_FONT_SIZE_PT } from "../lb105/DocumentTypography";
 import { canonicalMemoryPptStructure, type CanonicalNonPcapDocument } from "../../../domain/documentModel/CanonicalMemoryPptStructure";
 import { serviceAsaDataOperations, serviceAsaDataRows } from "./ServiceAsaAnnexData";
@@ -23,11 +24,15 @@ import { parseServicePriceComponents } from "./ServiceAsaDraftEconomics";
 
 export const SERVICE_ASA_BASE_URL = "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/10/2026_10_16_pcap_servicios_abierto_simplificado_abreviado_autofinanciada.odt";
 export const SERVICE_ASA_BASE_SHA = "46b4c7e99dd8679170e8d4a2e36d1a8f63ae0014d5379b721f4d3c3f348d8835";
-export async function fetchServiceAsaDraftBase(): Promise<Uint8Array> {
-  const response=await fetch(SERVICE_ASA_BASE_URL,{signal:AbortSignal.timeout(15000),headers:{accept:"application/vnd.oasis.opendocument.text"}});
+export const SERVICE_ASA_EU_BASE_URL="https://www.juntadeandalucia.es/sites/default/files/inline-files/%5Bdate%3Acustom%3AY%5D/%5Bdate%3Acustom%3Am%5D/2026_10_16-pcap_servicios_abierto_simplificado_abreviado_ffee.odt";
+export const SERVICE_ASA_EU_BASE_SHA="74ba187922a8fe3c542f72c40819ecfc1bb00834f77ffdace3bfeee5fd02d3a6";
+const serviceSource=(funding:ServiceAsaFunding)=>funding==="EU_FUNDS"?{url:SERVICE_ASA_EU_BASE_URL,sha256:SERVICE_ASA_EU_BASE_SHA}:{url:SERVICE_ASA_BASE_URL,sha256:SERVICE_ASA_BASE_SHA};
+export async function fetchServiceAsaDraftBase(funding:ServiceAsaFunding="AUTOFINANCED"): Promise<Uint8Array> {
+  const source=serviceSource(funding);
+  const response=await fetch(source.url,{signal:AbortSignal.timeout(15000),headers:{accept:"application/vnd.oasis.opendocument.text"}});
   if(!response.ok)throw new Error(`La Junta no entrega la plantilla oficial de servicios: HTTP ${response.status}.`);
   const bytes=new Uint8Array(await response.arrayBuffer());
-  if(hash(bytes)!==SERVICE_ASA_BASE_SHA)throw new Error("La plantilla descargada no coincide con la versión acreditada.");
+  if(hash(bytes)!==source.sha256)throw new Error("La plantilla descargada no coincide con la versión acreditada.");
   return bytes;
 }
 const DRAFT = "BORRADOR DE REVISIÓN · NO PUBLICABLE";
@@ -63,7 +68,7 @@ function lines(record:UniversalEvidenceRecord,key:string) {
   return x.map((item:string)=>item.trim());
 }
 function xmlText(value:string){return value.split(/\r\n?|\n/u).map(escape).join("<text:line-break/>");}
-function p(line:string,style="P35"){return `<text:p text:style-name="${style}">${xmlText(line)}</text:p>`;}
+function p(line:string,style="P35"){return `<text:p text:style-name="${/^P\d+$/u.test(style)?"__ServiceInserted_"+style:style}">${xmlText(line)}</text:p>`;}
 function sentence(value:string){return /[.!?…]$/u.test(value.trim())?value.trim():value.trim()+".";}
 function physicalParagraphs(xml:string): Array<{start:number;end:number}> {
   const result:Array<{start:number;end:number}>=[], stack:number[]=[];
@@ -150,10 +155,15 @@ function serviceCanonicalSections(document:CanonicalNonPcapDocument,contents:Rea
 
 /** Only an editable review package: non-mapped Annex I decisions remain visibly pending. */
 export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:Uint8Array) {
-  if (hash(source)!==SERVICE_ASA_BASE_SHA) throw new Error("El ODT no coincide con la versión oficial de servicios de octubre de 2026.");
+  const funding=confirmed(record,"economic.fundingSource");
+  if(!isServiceAsaFunding(funding))throw Error("Este borrador requiere financiación propia o europea validada.");
+  const officialSource=serviceSource(funding);
+  if (hash(source)!==officialSource.sha256) throw new Error("El ODT no coincide con la versión oficial de servicios de octubre de 2026 para la financiación validada.");
+  const eu=funding==="EU_FUNDS"?parseServiceAsaEuFunding(confirmed(record,"service.asaEuFunding")):undefined;
+  const fundingLines=eu?serviceAsaEuFundingLines(eu):[];
   if (!/^EXP-[A-Za-z0-9-]{8,80}$/.test(record.caseId)) throw new Error("Identificador de expediente no válido.");
-  if (confirmed(record,"contractType")!=="SERVICE" || confirmed(record,"procedure")!=="ABIERTO_SIMPLIFICADO_ABREVIADO" || confirmed(record,"economic.fundingSource")!=="AUTOFINANCED" || confirmed(record,"lots.divisionIntoLots")!==false) {
-    throw new Error("Este borrador se limita a servicios por abierto simplificado abreviado, autofinanciados y sin división en lotes.");
+  if (confirmed(record,"contractType")!=="SERVICE" || confirmed(record,"procedure")!=="ABIERTO_SIMPLIFICADO_ABREVIADO" || confirmed(record,"lots.divisionIntoLots")!==false) {
+    throw new Error("Este borrador se limita a servicios por abierto simplificado abreviado, con financiación compatible y sin división en lotes.");
   }
   const dataFacts=readServiceDataFacts(record.fields);if(dataFacts.error)throw Error(dataFacts.error);
   const caseId=record.caseId, object=text(record,"object"), cpv=text(record,"cpvMain");
@@ -290,6 +300,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...tender.issues.map(x=>"Pendiente: "+x.detail),
     ...technical.tasks.flatMap((t,i)=>{const missing=[!t.method?"desarrollo de actuaciones":null,!t.means?"medios específicos (o motivar que no procede)":null,!t.acceptance?"criterio de conformidad":null].filter(Boolean);return missing.length?[`Pendiente en PPT, tarea ${i+1}: ${missing.join("; ")}.`]:[];}),
     ...annex.pending,
+    ...(eu?["Financiación europea: verificar el expediente de financiación, la elegibilidad y el porcentaje; incorporar los emblemas oficiales del programa y los requisitos de visibilidad antes de aprobar.","Financiación europea: verificar el régimen de arbitraje, DACI, conservación y controles de la operación. No se declaran realizadas las verificaciones.",...(eu.prtr?["PRTR: comprobar las medidas específicas y la referencia de operación, la aplicación de MINERVA, DNSH, hitos y demás obligaciones de la financiación."]:[])]:[]),
 
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
   const annexOffer=[`Se compromete a ejecutar el contrato de acuerdo con los pliegos y a formular los siguientes precios, sin IVA:`,
@@ -356,7 +367,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       {index:851,apply:()=>penalties.length?penalties.map(x=>p(x,"P126")).join(""):p("No se fijan penalidades específicas adicionales en este apartado.","P126")},
     ]:[]),
     ...(completion.scenario==="NO_ACCESS"||completion.scenario==="INCIDENTAL_ACCESS"?[{index:842,apply:()=>""}]:[]),
-    {index:774,apply:original=>scoped(original,'S<text:span text:style-name="T1562">í</text:span>/No',sourcePcap.authorization?(sourcePcap.authorization.required?"Sí":"No"):"Pendiente de confirmar en Aptitud.",774)},
+    {index:774,apply:original=>scoped(original,(eu?'S<text:span text:style-name="T1133">í</text:span>/No':'S<text:span text:style-name="T1562">í</text:span>/No'),sourcePcap.authorization?(sourcePcap.authorization.required?"Sí":"No"):"Pendiente de confirmar en Aptitud.",774)},
     {index:775,apply:()=>sourcePcap.authorization?p(sourcePcap.authorization.text,"P126"):""},
     ...(sub.rules.general?[after(853,sub.rules.general)]:[]),
     {index:855,apply:original=>scoped(original,"Sí/No",sub.critical===undefined?"Pendiente de confirmar en Subcontratación.":sub.critical?"Sí":"No",855)},
@@ -416,10 +427,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...(structuredVariants?[{index:1223,apply:()=>p(offerInstructions,"P149")+p("Rellene los campos con su oferta; las condiciones autorizadas constan en el apartado 5 del Anexo I.","P149")}]:[]),
     placeholder(1219,caseId),placeholder(1220,title),{index:1221,apply:()=>p("Lote: no procede (contrato sin división en lotes).","P149")},
     {index:1229,apply:original=>{
-      if(!original.includes("Se compromete,")||!original.includes("son objeto de licitación"))throw new Error("No se reconoce la fórmula original de oferta.");
+      if(!original.includes("Se compromete,")||!(eu?original.includes("IVA excluido."):original.includes("son objeto de licitación")))throw new Error("No se reconoce la fórmula original de oferta.");
       return [...(structuredVariants?variantOfferInputs:[]),...annexOffer,guidedPrice?`Importe de referencia sin IVA para totalizar la oferta = ${comparison}: _____________________ €. La puntuación se obtiene aplicando la fórmula del apartado 7 del Anexo I.`:`Importe de comparación sin IVA = ${comparison}: _____________________ €.`,...award.quality.map(q=>`${q.name}: consigne la oferta o adjunte su prueba según el apartado 7 del Anexo I.`)].map(line=>p(line,"P149")).join("");
     }},
-    {index:1232,apply:original=>scoped(original,'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>',guidedPrice?"IVA separado, calculado sobre el importe de referencia sin IVA (al tipo o tipos aplicables):":"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
+    {index:1232,apply:original=>scoped(original,(eu?'A esta cantidad le corresponde un IVA <text:span text:style-name="T1587">de</text:span>':'A esta cantidad le corresponde un IVA <text:span text:style-name="T1598">de</text:span>'),guidedPrice?"IVA separado, calculado sobre el importe de referencia sin IVA (al tipo o tipos aplicables):":"IVA separado, calculado sobre el importe de comparación sin IVA (al tipo o tipos aplicables):",1232)},
     {index:1238,apply:()=>p((structuredVariants?"Los límites se aplican por separado a la oferta base, en su caso, y a cada variante autorizada. ":"Solo se admitirá una oferta por licitador. ")+offerLimits,"P149")},
     {index:1482,apply:()=>subrogation.required?p(`${subDecision} Información aportada por quien emplea al personal; referencia: ${sentence(subrogation.source)}`,"P226")+p("La referencia identifica la fila sin mostrar el nombre. La tabla recoge el tipo de contrato, la fecha de antigüedad (alta), el vencimiento (fin), el salario bruto anual y la base mensual de cotización.","P226"):p("No procede en este expediente de prueba.","P226")},
   ];
@@ -449,8 +460,52 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       [1489,"Jornada\n(h/sem.)"],[1490,"Alta"],[1491,"Fin"],[1492,"Bruto anual\n(€)"],[1493,"Base mensual\n(€)"]] as const;
     changes.push(...headers.map(([index,label])=>({index,apply:()=>label?p(label,"P4"):""})));
   }
+  // The two pinned sources have different layouts, including inserted footnotes, sections and annexes.
+  // These offsets refer only to the audited destinations in the immutable 16/10/2026 sources;
+  // do not reuse them for another template. Extra EU paragraphs are addressed directly below.
+  const euIndex=(i:number)=>{
+    if(i===3)return 1;
+    if(i<30)return i-1;
+    if(i===195)return 210;
+    if(i>=617&&i<=718)return i+46;
+    if(i>=723&&i<=750)return i+50;
+    if(i>=752&&i<=889)return i+51;
+    if(i>=890&&i<=893)return i+52;
+    if(i===894)return 949;
+    if(i>=895&&i<=1080)return i+55;
+    if(i>=1087&&i<=1155)return i+54;
+    if(i>=1163&&i<=1170)return i+53;
+    if(i>=1190&&i<=1191)return i+52;
+    if(i>=1219&&i<=1238)return i+51;
+    if(i>=1246&&i<=1247)return i+50;
+    if(i>=1275&&i<=1276)return i+49;
+    if(i>=1303&&i<=1304)return i+48;
+    if(i>=1326&&i<=1327)return i+47;
+    if(i>=1354&&i<=1355)return i+46;
+    if(i>=1379&&i<=1380)return i+45;
+    if(i>=1401&&i<=1402)return i+44;
+    if(i>=1426&&i<=1427)return i+43;
+    if(i>=1482&&i<=1493)return i+122;
+    throw Error("No existe un ancla europea acreditada para "+i+".");
+  };
+  const mappedChanges=eu?changes.map(c=>({...c,index:euIndex(c.index),...(c.through!==undefined?{through:euIndex(c.through)}:{})})):changes;
+  if(eu){
+    // The conflict-of-interest infringement in the European model is mandatory and must not disappear
+    // when other contractual penalties are not selected.
+    const defect=mappedChanges.find(c=>c.index===942)!;
+    defect.apply=()=>p("Penalidades por cumplimiento defectuoso: Sí. Se mantiene la tipificación específica del modelo europeo de conflictos de interés.","P126");
+    const seriousChange=mappedChanges.find(c=>c.index===949)!;
+    const prevSerious=seriousChange.apply;
+    const c=annex.answers.euConflictPenalty;
+    const penaltyText=c?.choice==="DEFINED"&&c.detail?(()=>{const [amount,rule]=c.detail.split(/\r?\n/u).map(x=>x.trim()).filter(Boolean);
+      return "Penalidad específica por el incumplimiento anterior (conflicto de interés sobrevenido): "+amount+" % del precio del contrato, IVA excluido. "+rule+" Cada penalidad respetará el límite del 10 % y su conjunto el 50 %, conforme al artículo 192.1 LCSP. Se aplicará mediante el procedimiento del artículo 194 y no se duplicará por el mismo hecho.";
+    })():"Cuantía y graduación de la penalidad específica por conflicto de interés: pendiente de confirmar en Ejecución.";
+    seriousChange.apply=original=>prevSerious(original)+p(penaltyText,"P126");
+    mappedChanges.push({index:766,apply:original=>scoped(original,"Sí/No","Sí",766)},placeholder(767,eu.fund),placeholder(768,new Intl.NumberFormat("es-ES",{maximumFractionDigits:4}).format(eu.percent)),after(769,...fundingLines.slice(1)),after(652,serviceAsaEuArbitration(eu)),...([1522,1552,1577].flatMap(index=>[placeholder(index,caseId),placeholder(index+1,title)])));
+    if(eu.prtr===false)mappedChanges.push(after(109,"Las disposiciones específicas de ejecución del PRTR no se aplican por analogía a la operación no PRTR declarada. Debe verificarse la normativa específica del fondo seleccionado."),after(262,"Las previsiones anteriores específicas del PRTR no resultan aplicables según la financiación validada; permanecen las obligaciones generales de prevención de conflictos de interés de los fondos europeos."));
+  }
   let output=xml;
-  for(const change of changes.sort((a,b)=>b.index-a.index)){
+  for(const change of mappedChanges.sort((a,b)=>b.index-a.index)){
     const row=paragraphs[change.index];
     const end=change.through===undefined?row?.end:paragraphs[change.through]?.end;
     if(!row||end===undefined||end<row.start)throw new Error(`Ancla física ausente: ${change.index}.`);
@@ -486,6 +541,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     if(adjusted===table)throw new Error("No se reconoce la disposición oficial de la tabla de subrogación.");
     output=output.slice(0,tableStart)+adjusted+subrogation.staff.map(w=>p(`${w.code} · Pactos aplicables: ${w.terms}`)).join("")+output.slice(tableEnd);
   }
+  // Inserted paragraph styles are not interchangeable between the two official documents. Keep
+  // the existing official styles and map only our own newly authored paragraph markers.
+  const euStyles:Record<string,string>={P35:"P6",P126:"Normal",P121:"Normal",P108:"Normal",P179:"Normal",P180:"Normal",P149:"Normal",P226:"Normal",P4:"P822",P6:"P824"};
+  output=output.replace(/text:style-name="__ServiceInserted_(P\d+)"/gu,(_,name:string)=>`text:style-name="${eu?euStyles[name]??"Normal":name}"`);
   const rendered=entries.map(x=>x.name===file.name?{...x,bytes:Buffer.from(output,"utf8")}:x);
   if(computeOdtStyleFingerprint(rendered)!==computeOdtStyleFingerprint(entries))throw new Error("El render del borrador ha alterado los estilos del modelo.");
   const known=(key:string):string=>{
@@ -555,7 +614,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       totals[1]!,"El valor estimado se obtiene sin IVA, incorporando los importes de prórrogas y modificaciones al alza previstos; no equivale al presupuesto base con IVA.",
     ],
     FUNDING_ANNUALITIES:[
-      "La financiación se efectúa con fondos propios.",`Tramitación del gasto: ${budget.processing}.`,
+      ...(eu?[...fundingLines,serviceAsaEuArbitration(eu)]:["La financiación se efectúa con fondos propios."]),`Tramitación del gasto: ${budget.processing}.`,
       ...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`),
       "Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda.",
     ],
@@ -615,7 +674,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       ...(manager?["Responsable: "+sentence(manager)]:["Pendiente: identificar la persona o unidad responsable del contrato."]),sentence(control),sentence(conforming),
       ...(paymentType?[`Forma de pago: ${paymentType.toLowerCase()}.`]:[]),...payments,
       ...optional("execution.invoiceSubmissionRegime"),
-      ...aRows("workPlan","advancePayments","delayPenalties","defectPenalties","partialPenalties","ipRights"),
+      ...aRows("workPlan","advancePayments","delayPenalties","defectPenalties","euConflictPenalty","partialPenalties","ipRights"),
     ],
     DATA_SECURITY:[
       ...([completion.data,completion.agreement,completion.ensText,completion.servers,completion.transfers].filter(Boolean)),
@@ -692,20 +751,20 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       "Las obligaciones ambientales y de gestión de residuos comprendidas en las condiciones especiales se verificarán, cuando resulten aplicables, conforme a las evidencias del apartado 8.",
     ],
     TECHNICAL_DOCUMENTATION_ANNEXES:[
-      "Las evidencias de ejecución se identificarán por tarea:",...technical.tasks.map(t=>`${t.scope}: ${t.proof}`),
+      ...(eu?[fundingLines[0]!,fundingLines[1]!,fundingLines[2]!,...(eu.prtr?["Medidas específicas de ejecución de la operación: "+eu.prtrMeasures]:[])]:[]),"Las evidencias de ejecución se identificarán por tarea:",...technical.tasks.map(t=>`${t.scope}: ${t.proof}`),
       "Inventario o ámbito técnico: consta en el apartado 4 de este borrador.",
       technicalAnnexes?sentence(technicalAnnexes):"Pendiente: comprobar si procede incorporar anexos técnicos adicionales, identificarlos y verificar sus versiones antes de aprobar el PPT.",
     ],
   };
   const docs=[
-    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(applyDocumentTypographyEntries(rendered,["Text_20_body","Normal"]))},
+    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(applyDocumentTypographyEntries(rendered,["Text_20_body","Normal"],["Tabla2","Tabla4"],["Tabla2"]))},
     {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections))},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",pptSections))},
   ];
   for(const doc of docs){const typographyBlockers=auditDocumentHyphenation(doc.bytes);if(typographyBlockers.length)throw new Error(doc.kind+": "+typographyBlockers.join(" "));}
   const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];
-  const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
-    pending,source:{url:SERVICE_ASA_BASE_URL,sha256:SERVICE_ASA_BASE_SHA},documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
+  const manifest={caseId,profile:eu?"SERVICE_ASA_EU_OFFICIAL_BASE_DRAFT":"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
+    pending,source:officialSource,documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
     supplements:supplements.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)}))};
   const bytes=zipStoredFiles([...docs.concat(supplements).map(d=>({name:d.name,bytes:d.bytes})),{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
   return {bytes,sha256:hash(bytes),manifest,fileName:`BORRADOR_SERVICIOS_NO_PUBLICABLE_${caseId}.zip`};

@@ -12,6 +12,17 @@ var common=[
  ["execution.receiptAndAcceptanceRegime","Recepción y conformidad","textarea"],["durationMonths","Plazo inicial (meses)","integer"],["extensionMonths","Prórrogas (meses; 0 si no hay)","integer"],
  ["economic.initialVatAmountCents","IVA inicial (€)","money"]
 ];
+var fundingChoice=["economic.fundingSource","Fuente de financiación","select",["AUTOFINANCED","EU_FUNDS"],["Fondos propios","Fondos europeos"]];
+var euFields=[
+ ["fund","Fondo y programa (FEDER, FSE+, MRR u otro, nombre acreditado)","text"],
+ ["percent","Porcentaje de cofinanciación acreditado (%)","percent"],
+ ["operationReference","Referencia de la resolución de financiación y de la operación","textarea"],
+ ["obligations","Obligaciones específicas de financiación: publicidad, trazabilidad, comprobación y conservación documental","textarea"],
+ ["prtr","¿La actuación corresponde al PRTR / MRR?","select",["Sí","No"]],
+ ["prtrMeasures","Componente, inversión, hitos y objetivos, DNSH, antifraude y controles aplicables (según expediente)","textarea"],
+ ["arbitration","¿Se prevé arbitraje en los supuestos legalmente admisibles del modelo?","select",["Sí","No"]],
+ ["arbitrationDetails","Fundamento, ámbito y condiciones del arbitraje","textarea"]
+];
 var groups=[
  ["cost","Presupuesto y anualidades",[
  ["budget.directCents","Costes directos (€)","money"],["budget.indirectCents","Costes indirectos (€)","money"],["budget.otherCents","Otros costes y margen (€)","money"],
@@ -47,7 +58,7 @@ function field(parent,entry,value){
    entry[3].forEach(function(v,i){var option=element("option",entry[4]?entry[4][i]:v);option.value=v;el.append(option);});
  }
  if(tag==="integer") {el.type="number";el.min="0";el.step="1";}
- if(tag==="money")el.inputMode="decimal";
+ if(tag==="money"||tag==="percent")el.inputMode="decimal";
  if(value!==undefined&&value!==null) el.value=Array.isArray(value)?value.join("\n"):typeof value==="boolean"?(value?"Sí":"No"):tag==="money"?(value/100).toFixed(2):String(value);
  var label=element("label",entry[1]);label.htmlFor=el.id;wrapper.append(label,el);parent.append(wrapper);return el;
 }
@@ -106,6 +117,10 @@ function table(container,key,values){
 function input(el,optional){
  var v=el.value.trim(), label=el.previousElementSibling.textContent;
  if(!v){if(optional)return undefined;throw new Error("Complete: "+label+".");}
+ if(el.dataset.kind==="percent"){
+  if(!/^\d{1,3}(?:[.,]\d{1,4})?$/.test(v)||Number(v.replace(",","."))<=0||Number(v.replace(",","."))>100)throw new Error("Indique un porcentaje superior a 0 y no mayor de 100.");
+  return Number(v.replace(",","."));
+ }
  if(el.dataset.kind==="money"){
   if(!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(v))throw new Error("Importe no válido en "+label+". No use separadores de miles.");
   var p=v.replace(",",".").split(".");return Number(p[0])*100+Number((p[1]||"").padEnd(2,"0"));
@@ -128,7 +143,17 @@ function rowValues(key){
 }
 function collect(){
  var optional=["service.documentTitle","technical.executionLocality","service.paymentType","administrative.promotingUnit","service.competenceBasis","service.technicalAnnexes"];
- var x=fields(form,common,optional); optional.forEach(function(k){if(k==="administrative.promotingUnit"&&!x[k])delete x[k];else x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
+ var x=fields(form,common,optional);
+ var funding=input(form.querySelector('[data-field="economic.fundingSource"]'));x["economic.fundingSource"]=funding;
+ if(funding==="EU_FUNDS"){
+   var eu=fields(form,euFields,["prtrMeasures","arbitrationDetails"]);
+   eu.prtr=eu.prtr==="Sí";eu.arbitration=eu.arbitration==="Sí";
+   if(eu.prtr&&!eu.prtrMeasures)throw Error("Concreta las medidas PRTR acreditadas en el expediente.");
+   if(eu.arbitration&&!eu.arbitrationDetails)throw Error("Concreta el fundamento y las condiciones del arbitraje.");
+   eu.prtrMeasures=eu.prtr?eu.prtrMeasures:"";eu.arbitrationDetails=eu.arbitration?eu.arbitrationDetails:"";
+   x["service.asaEuFunding"]=eu;
+ }
+  optional.forEach(function(k){if(k==="administrative.promotingUnit"&&!x[k])delete x[k];else x[k]=x[k]||"";}); x["technical.executionLocations"]=x["technical.executionLocations"].split(/\n+/).map(function(a){return a.trim();}).filter(Boolean);
  var rows=rowValues("components"), annualities=rowValues("annualities"), quality=rowValues("quality"), tasks=rowValues("tasks");
  var review={}, choices=fields(form,[groups[3][2].find(function(f){return f[0]==="increase";}),groups[4][2][0]]);
  groups.forEach(function(g){g[2].forEach(function(f){
@@ -159,13 +184,14 @@ function status(message,kind){
  detail.replaceChildren(element("span",message));detail.className=kind||"muted";
  if(kind!=="warning")return;
  var links=[
+  [/financiaci[oó]n|cofinanciaci[oó]n|PRTR|arbitraje|fondo europeo/i,'[data-field="economic.fundingSource"]','Revisar financiación'],
   [/título breve/i,'[data-field="service.documentTitle"]','Completar título breve'],
   [/anualidades/i,'#serv-d20-table-annualities','Revisar anualidades'],
   [/costes directos/i,'[data-field="budget.directCents"]','Revisar desglose de costes'],
   [/100 puntos|anormal/i,'[data-field="award.pricePoints"]','Revisar criterios'],
   [/DA 33/i,'[data-field="needsBased"]','Revisar contratación por necesidades'],
   [/valor estimado|modificación|prestación estimada/i,'[data-field="increase"]','Revisar modificación'],
-  [/subrogación|Anexo XIV/i,'[data-field="subrogation.required"]','Revisar subrogación'],
+  [/subrogación|Anexo (?:XIV|XVI)/i,'[data-field="subrogation.required"]','Revisar subrogación'],
   [/inventario|sede|lugar de ejecución/i,'[data-field="technical.executionLocations"]','Revisar sedes y alcance']
  ];
  var hit=links.find(function(x){return x[0].test(message);});
@@ -187,6 +213,15 @@ async function request(action,body,key){
  return action==="download"?response:response.json();
 }
 function syncFields(){
+ var funding=form.querySelector('[data-field="economic.fundingSource"]'),euArea=form.querySelector("#serv-d20-eu-funding");
+ if(funding&&euArea){
+   euArea.hidden=funding.value!=="EU_FUNDS";
+   euArea.querySelector('[data-field="prtrMeasures"]').parentNode.hidden=euArea.querySelector('[data-field="prtr"]').value!=="Sí";
+   euArea.querySelector('[data-field="arbitrationDetails"]').parentNode.hidden=euArea.querySelector('[data-field="arbitration"]').value!=="Sí";
+   var staffLegend=form.querySelector("#serv-d20-table-staff legend");
+   if(staffLegend)staffLegend.textContent="Filas del Anexo "+(funding.value==="EU_FUNDS"?"XVI":"XIV")+" (sin nombres, DNI ni otros datos identificativos directos)";
+ }
+
  var change=form.querySelector('[data-field="increase"]'),sub=form.querySelector('[data-field="subrogation.required"]');
  if(!change||!sub)return;
  form.querySelectorAll('[data-field^="modification.increase."]').forEach(function(e){e.parentNode.hidden=change.value!=="Sí";});
@@ -232,6 +267,11 @@ function appendSourceNotice(container,item){
 function editView(){
  form.replaceChildren();var values=state.values||{}, data=values["service.asaReviewDecisions"]||{};
  var section=element("fieldset");section.append(element("legend","Datos del expediente"));common.forEach(function(f){field(section,f,values[f[0]]);});form.append(section);
+ var funds=element("fieldset");funds.append(element("legend","Financiación y selección del modelo oficial"));
+ var fundingSelect=field(funds,fundingChoice,values["economic.fundingSource"]||state.funding);
+ if(state.fundingValidated===true){fundingSelect.disabled=true;funds.append(element("p","Fuente recuperada de Procedimiento. Para modificarla, revise la decisión en ese paso.","info"));}
+ var euArea=element("fieldset");euArea.id="serv-d20-eu-funding";euArea.append(element("legend","Datos de la financiación europea"),element("p","Compruebe estos datos en el acuerdo o resolución de financiación. No se asigna automáticamente un fondo, porcentaje ni obligaciones. Para MRR/PRTR deben revisarse las obligaciones específicas de los hitos, objetivos y controles; para otros fondos, las condiciones que correspondan a su programa.","info"));
+ var eu=values["service.asaEuFunding"]||{};euFields.forEach(function(f){field(euArea,f,eu[f[0]]);});funds.append(euArea);form.append(funds);
  var paymentType=section.querySelector('[data-field="service.paymentType"]');
  if(state.guidedPayment){
    paymentType.disabled=true;
@@ -328,7 +368,7 @@ function bootstrap(){
  var open=button("D20 · Revisar borrador de servicios","serv-d20-open");open.className="secondary";marker.parentNode.append(open);
  root=element("section",null,"card");root.id="lb120ServiceReviewBlock";root.hidden=true;
  var d20=document.getElementById("lb120Block")||document.getElementById("work");d20.parentNode.insertBefore(root,d20);
- root.append(element("h2","D20 · Revisión documental de servicios"),element("p","Servicios por abierto simplificado abreviado, con fondos propios y sin lotes. La revisión de este borrador no sustituye el cierre final de los pasos guiados ni permite publicar.","info"));
+ root.append(element("h2","D20 · Revisión documental de servicios"),element("p","Servicios por abierto simplificado abreviado, con financiación propia o europea y sin lotes. La revisión de este borrador no sustituye el cierre final de los pasos guiados ni permite publicar.","info"));
  note=element("p");note.id="serv-d20-status";note.setAttribute("role","status");root.append(note);
  form=element("div");form.id="serv-d20-form";root.append(form);
  var dataCheck=element("input");dataCheck.id="serv-d20-data-check";dataCheck.type="checkbox";
@@ -366,7 +406,7 @@ function bootstrap(){
   }catch(e){status(e.message,"warning");}finally{prepare.disabled=false;}
  };
  document.addEventListener("contrata-ia:service-annex-saved",function(){if(id&&now()===id&&!root.hidden){loaded=false;preview=null;downloaded=false;result.replaceChildren();status("Se ha actualizado el Anexo I. Vuelva a abrir D20 para recuperar las decisiones y preparar una nueva vista previa.","warning");}});
- document.addEventListener("contrata-ia:adaptive-saved",function(){if(id&&now()!==id){++opening;id="";root.hidden=true;state=null;loaded=false;preview=null;form.replaceChildren();result.replaceChildren();}});
+ document.addEventListener("contrata-ia:adaptive-saved",function(e){if(id&&now()===id&&!root.hidden&&e.detail?.kind==="lb119-human-validation"){loaded=false;preview=null;downloaded=false;result.replaceChildren();status("Se ha actualizado Datos y seguridad (D19). Vuelva a abrir D20 antes de guardar o preparar la vista previa; no se han descartado los datos que estuviera editando.","warning");}if(id&&now()!==id){++opening;id="";root.hidden=true;state=null;loaded=false;preview=null;form.replaceChildren();result.replaceChildren();}});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bootstrap);else bootstrap();
 })();`;

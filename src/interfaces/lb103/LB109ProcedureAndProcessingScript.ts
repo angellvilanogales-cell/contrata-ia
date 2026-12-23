@@ -53,7 +53,7 @@ function coverageLabel(entry){
 }
 function coverageHtml(contractType,procedure){
  var byType=documentaryCoverage[String(contractType||"")],rows=byType&&byType[procedure]||{};
- if(contractType==="SERVICE"&&procedure==="ABIERTO_SIMPLIFICADO_ABREVIADO"&&document.getElementById("serv-d20-open"))rows=Object.assign({},rows,{AUTOFINANCED:{status:"SERVICE_DRAFT_REVIEW"}});
+ if(contractType==="SERVICE"&&procedure==="ABIERTO_SIMPLIFICADO_ABREVIADO"&&document.getElementById("serv-d20-open"))rows=Object.assign({},rows,{AUTOFINANCED:{status:"SERVICE_DRAFT_REVIEW"},EU_FUNDS:{status:"SERVICE_DRAFT_REVIEW"}});
  if(procedure==="CONTRATO_MENOR")return '<div class="info"><strong>Documentación del contrato menor</strong><p>El recorrido de pliegos ordinarios no está habilitado para esta opción. Prepare la documentación que proceda según el objeto y las circunstancias.</p></div>';
  return '<div class="info"><strong>Cobertura documental del aplicativo</strong><ul>'+[["AUTOFINANCED","Autofinanciado"],["EU_FUNDS","Fondos europeos"],["OTHER","Otra financiación"]].map(function(item){return '<li><strong>'+esc(item[1])+':</strong> '+esc(coverageLabel(rows[item[0]]))+'</li>';}).join("")+'</ul><p>Este aviso no modifica el procedimiento que resulte aplicable ni sustituye la comprobación del modelo vigente.</p></div>';
 }
