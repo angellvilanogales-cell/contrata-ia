@@ -1,3 +1,4 @@
+import { SUPPLY_DATA_OPERATIONS, parseSupplyDataOperations } from "../lb95/SupplyAsaDataProcessing";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import type { AnnexFieldDescriptor, AnnexValidatedAnswer, AnnexRenderChange } from "./ServiceAsaAnnexShared";
 
@@ -39,7 +40,7 @@ export const SERVICE_ASA_ANNEX_DATA_FIELDS: readonly AnnexFieldDescriptor[]=[
     {value:"CRIMINAL",label:"Datos de naturaleza penal",detailRequired:true},
     {value:"BOTH",label:"Ambos supuestos",detailRequired:true},
   ],"RGPD, arts. 9, 10, 28 y 35; LOPDGDD, arts. 9 y 10"),
-  textField("annex15Operations","15.C · Operaciones autorizadas","¿Qué operaciones realizará la empresa por instrucciones documentadas?","Enumere únicamente las previstas: p. ej., recogida, registro, consulta, conservación, comunicación, supresión. Una transmisión no queda autorizada por una mención genérica.","Operaciones, límite de acceso y, si procede, destinatarios autorizados.","RGPD, arts. 4.2 y 28.3.a"),
+  textField("annex15Operations","15.C · Operaciones autorizadas","¿Qué operaciones realizará la empresa por instrucciones documentadas?","Seleccione los mismos códigos o rótulos oficiales de D19 separados por comas. Si elige Otros, indique 38: descripción. Una transmisión no queda autorizada por una mención genérica.","Operaciones, límite de acceso y, si procede, destinatarios autorizados.","RGPD, arts. 4.2 y 28.3.a"),
   choiceField("annex15Servers","15.C · Servidores y servicios asociados","¿Se necesitan servidores o servicios asociados para el encargo?","Precise condicionantes y requisitos de ubicación. No invente una ubicación del adjudicatario: su declaración se exige antes de formalizar cuando proceda y cualquier cambio debe comunicarse. Distinga ubicación de servidores y lugar desde donde se presta el servicio.","Requisitos de ubicación y alcance de la declaración; no anticipar datos reservados al adjudicatario.",yesNo,"LCSP, art. 122.2.c–e; DA 25.ª; RGPD, art. 28"),
   choiceField("annex15Subprocessing","15.C · Subencargo","¿Está previsto el uso de subencargados?","Identifique las operaciones que podrían subencargarse, autorización previa escrita y condiciones de identificación o sustitución. No complete las declaraciones que corresponden al licitador o adjudicatario.","Operaciones que requieren subencargo, modalidad de autorización e identificación.",yesNo,"RGPD, arts. 28.2 y 28.4; LCSP, art. 122.2.e"),
   choiceField("annex15Transfers","15.C · Transferencias internacionales","¿Se prevé acceso o transferencia fuera del EEE?","Incluya el acceso remoto y los subencargados. Un Sí exige identificar país, destinatario, operación y fundamento concreto del capítulo V del RGPD. Una posibilidad todavía no analizada no es una autorización.","País, destinatario, operación, fundamento de transferencia y salvaguardas verificadas.",yesNo,"RGPD, arts. 28.3.a y 44–49"),
@@ -65,6 +66,28 @@ const done=(s:string)=>/[.?!…]$/u.test(s)?s:s+".";
 const pending=(field:string)=>"Pendiente de confirmar en Datos y seguridad: "+field+".";
 const field=(answers:Answers,key:string)=>answers[key]?.detail?.trim()||"";
 
+/** Same operation catalogue as supply, with a different physical ID offset in
+ * the accredited service template. A code is not an authorization by itself. */
+export function serviceAsaDataOperations(answers:Answers) {
+  const value=field(answers,"annex15Operations");
+  if(!value)return {ids:[] as number[],other:"",labels:[] as string[]};
+  // D19 serializes Otro at the end; its validated description can itself
+  // contain punctuation, so do not treat commas inside it as operation IDs.
+  const other=/(?:^|[,;\n])\s*(?:38|otros(?: \(especificar\))?)\s*:\s*([\s\S]+)$/iu.exec(value);
+  const items=(other?value.slice(0,other.index):value).split(/[,;\n]+/u).map(x=>x.trim()).filter(Boolean);
+  const otherDetail=other?.[1]?.trim()??"";
+  if(other)items.push("38");
+  const ids=parseSupplyDataOperations({dataOperations:items.join(","),dataOtherOperations:otherDetail});
+  return {ids,other:otherDetail,labels:ids.map(x=>SUPPLY_DATA_OPERATIONS[x]!+(x===38?": "+otherDetail:""))};
+}
+export function serviceAsaDataRows(answers:Answers):readonly (readonly string[])[] {
+  const columns=["annex15Activities","annex15Subjects","annex15Categories"].map(key=>split(field(answers,key)));
+  const count=columns[0]!.length;
+  return count&&count<=30&&columns.every(rows=>rows.length===count)
+    ?columns[0]!.map((_,i)=>columns.map(rows=>rows[i]!))
+    :[];
+}
+
 /** Preserve old drafts without silently generating facts. Fail only when two
  * positively supplied structured values cannot describe the same treatment. */
 export function validateServiceAsaAnnexData(answers:Answers,fields:Fields):void{
@@ -72,7 +95,8 @@ export function validateServiceAsaAnnexData(answers:Answers,fields:Fields):void{
   const controller=field(answers,"annex15Controller");
   if(controller&&!/https:\/\/[^\s]+/iu.test(controller))throw new Error("Anexo I §15.A: incluya el enlace HTTPS a la actividad publicada del responsable.");
   const parts=["annex15Activities","annex15Subjects","annex15Categories"].map(key=>field(answers,key)).filter(Boolean).map(split);
-  if(parts.length===3&&new Set(parts.map(rows=>rows.length)).size!==1)throw new Error("Anexo I §15.B: rellene actividades, interesados y categorías en el mismo orden, una línea por actividad en los tres campos.");
+  if(parts.some(rows=>rows.length>30)||parts.length===3&&new Set(parts.map(rows=>rows.length)).size!==1)throw new Error("Anexo I §15.B: rellene actividades, interesados y categorías en el mismo orden, una línea por actividad en los tres campos (máximo 30).");
+  serviceAsaDataOperations(answers);
 }
 
 export function renderServiceAsaAnnexData(answers:Answers,fields:Fields):AnnexRenderChange[]{
@@ -106,7 +130,7 @@ export function renderServiceAsaAnnexData(answers:Answers,fields:Fields):AnnexRe
     // Replace both table controls and the template's instruction to mark them
     // with an explicit text list, within the original §15.C heading.
     {index:1035,through:1057,paragraphs:[
-      labelled("Operaciones previstas conforme a instrucciones documentadas","annex15Operations"),
+      serviceAsaDataOperations(answers).ids.length?"Operaciones previstas conforme a instrucciones documentadas: "+done(serviceAsaDataOperations(answers).labels.join(", ")):pending("las operaciones autorizadas"),
       yn("Servidores y servicios asociados","annex15Servers","No se prevén servidores ni servicios asociados para este encargo."),
       ...(a("annex15Servers")?.choice==="YES"?["Antes de formalizar se aportará, cuando proceda, la declaración sobre ubicación de los servidores y lugar de prestación de los servicios asociados (Anexo XII). Los cambios se comunicarán al órgano de contratación."]:[]),
       yn("Subencargo","annex15Subprocessing","No se prevé. Solo podrá incorporarse con la autorización previa escrita que resulte exigible y con las obligaciones del artículo 28 del RGPD."),

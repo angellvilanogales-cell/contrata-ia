@@ -1,3 +1,4 @@
+import { evaluateSpecialCategoryDataRegime } from "../lb119/SpecialCategoryDataRegime";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { evaluateDataProtectionSecurity, type DataProtectionSecurityInput } from "../lb119/DataProtectionSecurityEngine";
 import { assertSupplyGuidedDataFacts } from "../lb119/SupplyGuidedDataFacts";
@@ -68,6 +69,9 @@ function sameCategories(rows:readonly Triple[],col:1|2,prior:string){
  const tokens=(s:string)=>[...new Set(s.split(/[,;\n]+/u).map(norm).filter(Boolean))].sort().join("|");
  return exact(aggregate(rows,col),prior)||tokens(aggregate(rows,col))===tokens(prior);
 }
+export function supplySpecialRiskValues(f: NonNullable<DataProtectionSecurityInput["specialDataFacts"]>){
+ return {dataRisk:(f.highRisk||f.residualHighRisk?"Riesgo alto. ":"No se declara alto riesgo. ")+f.riskEvidence,dataEipd:({REQUIRED_COMPLETED:"EIPD realizada según declaración del responsable. ",REQUIRED_BEFORE_PROCESSING:"EIPD obligatoria antes del tratamiento. ",NOT_REQUIRED:"No requerida según análisis documentado. "} as const)[f.eipdStatus]+f.eipdEvidence,dataDpo:f.dpoEvidence};
+}
 export function supplyDataProcessingIssues(record:UniversalEvidenceRecord,row:Row):string|undefined{
  try{
   if(!isYes(row.personalDataTreatment)){
@@ -97,6 +101,9 @@ export function supplyDataProcessingIssues(record:UniversalEvidenceRecord,row:Ro
   if(row.dataAutomation!=="AUTOMATIZADO"&&!["BAJO","MEDIO","ALTO"].includes(str(row.dataNonAutomatedRisk)))throw Error("Anexo I §15.E: declare el nivel de riesgo no automatizado.");
   if(row.dataAutomation==="AUTOMATIZADO"&&str(row.dataNonAutomatedRisk)&&!isNotApplicable(row.dataNonAutomatedRisk))throw Error("Anexo I §15.E: no procede el riesgo no automatizado para un tratamiento exclusivamente automatizado.");
   if(/\briesgo (?:residual )?alto\b/iu.test(str(row.dataRisk))&&/^(?:no|no procede|no aplica)\b/iu.test(str(row.dataEipd)))throw Error("Anexo I §15.E: el alto riesgo declarado exige una evaluación de impacto antes del tratamiento (art. 35 RGPD).");
+  if(i.specialCategoryOrCriminalData&&i.specialDataFacts){const expected=supplySpecialRiskValues(i.specialDataFacts);for(const [k,v] of Object.entries(expected))if(!exact(str(row[k]),v))throw Error("Anexo I §15.E: el análisis de riesgos, EIPD y DPD deben trasladarse desde D19 sin modificaciones ("+k+").");}
+  if(i.specialCategoryOrCriminalData&&i.specialDataFacts?.eipdStatus!=="NOT_REQUIRED"&&/^(?:no|no procede|no aplica)\b/iu.test(str(row.dataEipd)))throw Error("Anexo I §15.E: la exclusión de EIPD contradice D19.");
+  if(i.specialCategoryOrCriminalData&&i.specialDataFacts?.eipdStatus==="NOT_REQUIRED"&&/^(?:sí|si|procede|obligatoria)\b/iu.test(str(row.dataEipd)))throw Error("Anexo I §15.E: la exigencia de EIPD contradice D19; revalide D19.");
   if(i.specialCategoryOrCriminalData&&/^(?:no|no procede|no aplica)\.?$/iu.test(str(row.dataEipd)))throw Error("Anexo I §15.E: motive expresamente la procedencia de la EIPD al tratar categorías especiales o datos penales.");
   if(i.internationalTransfers&&/^(?:sí|si|permitidas)\.?$/iu.test(i.internationalTransferRegime))throw Error("Anexo I §15.A: identifique base y garantías del capítulo V RGPD.");
   if(!i.ensApplicable&&str(row.ensCategory)!=="NO_PROCEDE"||i.ensApplicable&&str(row.ensCategory)!==i.ensCategory)throw Error("Anexo I §15.E: la categoría ENS contradice D19.");
@@ -106,16 +113,17 @@ export function supplyDataProcessingClauses(record:UniversalEvidenceRecord,row:R
  if(!isYes(row.personalDataTreatment))return [];
  const issue=supplyDataProcessingIssues(record,row);if(issue)throw Error(issue);
  const i=dataFacts(record);
+ const special=i.specialCategoryOrCriminalData?evaluateSpecialCategoryDataRegime(i.specialDataFacts,i.internationalTransfers):undefined;
  return [
  "Finalidad: "+i.processingPurpose+". Naturaleza y objeto: "+str(row.dataNature)+". Duración: "+str(row.dataDuration)+".",
  "Responsable: "+str(row.dataController)+". "+(row.dataChain==="SUBENCARGO"?"Encargo previo y autorización: "+str(row.dataChainDetail):"Contratación directa por el responsable")+".",
  "Operaciones: "+parseSupplyDataOperations(row).map(o=>SUPPLY_DATA_OPERATIONS[o]).join(", ")+(str(row.dataOtherOperations)&&parseSupplyDataOperations(row).includes(38)?": "+str(row.dataOtherOperations):"")+".",
- "Personas interesadas: "+i.dataSubjectCategories+". Datos: "+i.personalDataCategories+". "+(i.specialCategoryOrCriminalData?"Se declaran categorías especiales o datos penales; se aplicarán las garantías reforzadas justificadas en el análisis de riesgos.":"No se declaran categorías especiales ni datos penales."),
- "Servidores: "+(i.serversOrAssociatedServices?i.serverLocationRegime:"No se prevén servidores ni servicios asociados sujetos a declaración de ubicación")+". Subencargados: "+(i.subprocessorsForeseen?i.subprocessorRegime:"No se prevén; cualquier incorporación requiere autorización y actualización")+". Transferencias internacionales: "+(i.internationalTransfers?i.internationalTransferRegime:"No previstas; no podrán efectuarse sin instrucciones y garantías legales")+".",
+ "Personas interesadas: "+i.dataSubjectCategories+". Datos: "+i.personalDataCategories+". "+(special?special.legalText:"No se declaran categorías especiales ni datos penales."),
+ "Servidores: "+(i.serversOrAssociatedServices?i.serverLocationRegime:"No se prevén servidores ni servicios asociados sujetos a declaración de ubicación")+". Subencargados: "+(i.subprocessorsForeseen?i.subprocessorRegime:"No se prevén; cualquier incorporación requiere autorización y actualización")+". Transferencias internacionales: "+(i.internationalTransfers?i.internationalTransferRegime+(special?". "+special.transferText:""):"No previstas; no podrán efectuarse sin instrucciones y garantías legales")+".",
  "Fin del encargo: "+i.returnOrDeletionRegime+".",
- "Seguridad: "+i.securityMeasuresRegime+". Confidencialidad: "+i.confidentialityRegime+". Incidentes y continuidad: "+i.incidentAndContinuityRegime+". Interlocución de seguridad: "+i.securityContactRegime+". DPD: "+str(row.dataDpo)+".",
- "Riesgos: "+str(row.dataRisk)+". EIPD: "+str(row.dataEipd)+". "+(i.ensApplicable?"ENS "+i.ensCategory+". Evidencia: "+i.ensConformityEvidence+".":"No se activa la conformidad ENS conforme al análisis validado en D19.")
- ];
+ "Seguridad: "+i.securityMeasuresRegime+". Confidencialidad: "+i.confidentialityRegime+". Incidentes y continuidad: "+i.incidentAndContinuityRegime+". Interlocución de seguridad: "+i.securityContactRegime+". DPD: "+str(row.dataDpo)+"."+(special?" "+special.securityText:""),
+ "Riesgos: "+str(row.dataRisk)+". EIPD: "+str(row.dataEipd)+". "+(special?special.riskText+" ":"")+(i.ensApplicable?"ENS "+i.ensCategory+". Evidencia: "+i.ensConformityEvidence+".":"No se activa la conformidad ENS conforme al análisis validado en D19.")
+ ].map(text=>text.replace(/\.{2,}(?=\s|$)/gu,"."));
 }
 const escape=(s:string)=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const body=(s:string)=>odtContentXmlToText(s).replace(/\s+/gu," ").trim();

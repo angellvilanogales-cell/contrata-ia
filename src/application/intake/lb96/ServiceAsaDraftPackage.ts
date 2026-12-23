@@ -1,7 +1,8 @@
 import { applyDocumentTypographyEntries, auditDocumentHyphenation, DOCUMENT_BODY_FONT_SIZE_PT } from "../lb105/DocumentTypography";
 import { canonicalMemoryPptStructure, type CanonicalNonPcapDocument } from "../../../domain/documentModel/CanonicalMemoryPptStructure";
+import { serviceAsaDataOperations, serviceAsaDataRows } from "./ServiceAsaAnnexData";
 import { annexConfirmed } from "./ServiceAsaAnnexShared";
-import { SERVICE_ANNEX_I_DESCRIPTORS, renderServiceAnnexI } from "./ServiceAsaAnnexI";
+import { SERVICE_ANNEX_I_DESCRIPTORS, renderServiceAnnexI, readServiceDataFacts } from "./ServiceAsaAnnexI";
 import { loadProjectCpvCatalog } from "../lb107/InitialProposalEngine";
 import { hasGuidedNoPlannedModification, readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { serviceDa48Accreditation, serviceDa48Declaration, serviceTenderNoticeDraft } from "./ServiceAsaTenderPublicationDraft";
@@ -154,6 +155,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   if (confirmed(record,"contractType")!=="SERVICE" || confirmed(record,"procedure")!=="ABIERTO_SIMPLIFICADO_ABREVIADO" || confirmed(record,"economic.fundingSource")!=="AUTOFINANCED" || confirmed(record,"lots.divisionIntoLots")!==false) {
     throw new Error("Este borrador se limita a servicios por abierto simplificado abreviado, autofinanciados y sin división en lotes.");
   }
+  const dataFacts=readServiceDataFacts(record.fields);if(dataFacts.error)throw Error(dataFacts.error);
   const caseId=record.caseId, object=text(record,"object"), cpv=text(record,"cpvMain");
   const baseTitle=editorial(record,"service.documentTitle")||
     (object.length<=160&&!/[\r\n\t]/u.test(object)?object:"");
@@ -221,6 +223,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const sourcePcap=readServiceGuidedPcap(record.fields), sub=sourcePcap.subcontracting;
   const completion=readServicePcapCompletion(record.fields);
   const annex=renderServiceAnnexI(record.fields);
+  const processorCondition=completion.scenario==="PROCESSOR"?
+    "Condición especial de ejecución (art. 202.1 LCSP), con carácter de obligación contractual esencial a efectos del art. 211.1.f: someterse a la normativa nacional y de la Unión Europea de protección de datos, tratar únicamente para la finalidad e instrucciones documentadas del responsable, observar las salvaguardas del encargo y comunicar los cambios de servidores, servicios asociados o subencargados conforme al PCAP. Verificación mediante las declaraciones exigibles, evidencias de cumplimiento y controles de la persona responsable del contrato.":"";
+
   const processingText=sourcePcap.mode==="ORDINARIA"?"Ordinaria.":
     sourcePcap.mode==="URGENTE"?`Urgente. Fecha de la resolución: ${sourcePcap.urgencyDate||"pendiente de consignar en el paso de Procedimiento"}.`:
     "Pendiente de confirmar en Procedimiento.";
@@ -339,6 +344,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       tender.tie.mode==="STATUTORY_ART147_2"?"Si persiste el empate tras las preferencias anteriores, se aplicará el orden supletorio del artículo 147.2 LCSP.":tender.tie.text,"P126")},
     ...(completion.ens==="NOT_APPLICABLE"?[{index:828,apply:()=>p("Punto de contacto de seguridad para sistemas de información: no procede la exigencia específica del ENS en el escenario validado.","P126")}]:[]),
     ...(completion.scenario==="NO_ACCESS"||completion.scenario==="INCIDENTAL_ACCESS"?[{index:831,through:837,apply:()=>p("Condiciones específicas por tratamiento de datos por cuenta de la Administración: no proceden en este escenario. Se mantiene la confidencialidad y el cumplimiento de la normativa aplicable.","P126")}]:[]),
+    ...(processorCondition?[
+      {index:835,apply:(original:string)=>scoped(original,"Anexo XIII","Anexo XII",835)},
+      {index:842,apply:()=>p(processorCondition,"P126")},
+    ]:[]),
     {index:838,apply:()=>p(consequences?"Otras condiciones especiales: no se establecen otras distintas de las expresamente enumeradas y validadas en este apartado.":"Otras condiciones especiales: pendiente de confirmar en Condiciones especiales.","P126")},
     ...(consequences?[
       {index:843,through:844,apply:()=>essential.length?essential.map(x=>p(x,"P126")).join(""):p("No se establecen otras condiciones especiales de ejecución de carácter esencial.","P126")},
@@ -417,7 +426,23 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   // All modifications refer to the unchanged, fingerprinted official ODT.
   for(const c of annex.changes){
     if(changes.some(x=>x.index<=(c.through??c.index)&&c.index<=(x.through??x.index)))throw Error("Destino del Anexo I duplicado: "+c.index);
-    changes.push({index:c.index,through:c.through,apply:original=>(c.append?original:"")+c.paragraphs.map(line=>p(line,"P126")).join("")});
+    changes.push({index:c.index,through:c.through,apply:original=>{
+      const text=c.paragraphs.map(line=>p(line,"P126")).join("");
+      if(completion.scenario==="PROCESSOR"&&c.index===1014){
+        const rows=serviceAsaDataRows(annex.answers);
+        if(!rows.length)return text;
+        return replaceTableRows(original,"Tabla2.A1",rows,"Table_20_Contents")+text;
+      }
+      if(completion.scenario==="PROCESSOR"&&c.index===1035){
+        const operations=serviceAsaDataOperations(annex.answers);
+        if(!operations.ids.length)return text;
+        const table=/<table:table table:name="Tabla4"[^>]*>[\s\S]*?<\/table:table>/u.exec(original)?.[0];
+        if(!table)throw Error("Anexo I §15.C: tabla de operaciones oficial ausente.");
+        for(let id=22;id<=41;id++)if(!table.includes('draw:control="control'+id+'"'))throw Error("Anexo I §15.C: falta la casilla "+id);
+        return p("Operaciones de tratamiento seleccionadas:", "P126")+table+text;
+      }
+      return (c.append?original:"")+text;
+    }});
   }
   if(subrogation.required){
     const headers=[[1484,"Ref."],[1485,""],[1486,"Convenio"],[1487,"Categoría"],[1488,"Tipo"],
@@ -430,6 +455,22 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     const end=change.through===undefined?row?.end:paragraphs[change.through]?.end;
     if(!row||end===undefined||end<row.start)throw new Error(`Ancla física ausente: ${change.index}.`);
     output=output.slice(0,row.start)+change.apply(xml.slice(row.start,end))+output.slice(end);
+  }
+  if(completion.scenario==="PROCESSOR"){
+    const operations=serviceAsaDataOperations(annex.answers);
+    if(operations.ids.length){
+      const ids=new Set(operations.ids.map(id=>id+2));
+      for(let id=22;id<=41;id++){
+        let count=0;
+        output=output.replace(/<form:checkbox\b[^>]*>/gu,token=>{
+          if(!token.includes('form:id="control'+id+'"'))return token;
+          count++;
+          const state=ids.has(id)?"checked":"unchecked";
+          return token.replace(/\sform:(?:current-state|state)="[^"]*"/gu,"").replace(/\s*(\/?>)$/u,' form:state="'+state+'" form:current-state="'+state+'"$1');
+        });
+        if(count!==1)throw Error("Anexo I §15.C: definición de casilla ausente o duplicada: "+id);
+      }
+    }
   }
   output=replaceTableRows(output,">Año</text:p>",budget.annualities.map(a=>[String(a.year),cash(a.gross),a.budgetCode]));
   const labourHeader=subrogation.required?'>Ref.</text:p>':"Identificador del trabajador/a";
@@ -579,6 +620,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     DATA_SECURITY:[
       ...([completion.data,completion.agreement,completion.ensText,completion.servers,completion.transfers].filter(Boolean)),
       ...optional("security.informationSecurityRegime","security.incidentContinuityRegime"),
+      ...(processorCondition?[processorCondition]:[]),
       ...aRows("confidentialInformation","confidentialTerm","ensAdditional",...SERVICE_ANNEX_I_DESCRIPTORS.filter(d=>d.processorOnly).map(d=>d.key)),
       ...(!completion.scenario?["Pendiente: definir el escenario de protección de datos."]:[]),
     ],
@@ -639,6 +681,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       ...([completion.data,completion.agreement,completion.ensText,completion.servers,completion.transfers].filter(Boolean)),
       ...optional("security.informationSecurityRegime","security.incidentContinuityRegime"),
       ...(aDetail("confidentialInformation")?["Información sujeta a confidencialidad: "+sentence(aDetail("confidentialInformation"))]:[]),
+      ...(processorCondition?[
+        ...["annex15Purpose","annex15Activities","annex15Subjects","annex15Categories","annex15Sensitive","annex15Operations","annex15Servers","annex15Subprocessing","annex15Transfers","annex15End","annex15Security","annex15Risk"].flatMap(key=>aRows(key)),
+        "Comprobación de las salvaguardas del encargo: se exigirá evidencia del cumplimiento de las medidas de seguridad, la finalidad y operaciones autorizadas, el régimen de acceso, incidentes, devolución o supresión y la asistencia al responsable del tratamiento. No se ampliará el alcance por el PPT."
+      ]:[]),
       ...(!completion.scenario?["Pendiente: definir el escenario de datos y seguridad."]:[]),
     ],
     ENVIRONMENT_WASTE:[

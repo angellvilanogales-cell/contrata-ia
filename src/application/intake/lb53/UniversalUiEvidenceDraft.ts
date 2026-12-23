@@ -1,6 +1,5 @@
 import { assertSupplyGuidedDataFacts, SUPPLY_GUIDED_DATA_FACTS } from "../lb119/SupplyGuidedDataFacts";
 import { evaluatePriceRevisionDecision } from "../lb116/PriceRevisionDecisionEngine";
-import { evaluateDataProtectionSecurity } from "../lb119/DataProtectionSecurityEngine";
 import { parseServiceTenderOptions, parseServiceConsequences } from "../lb96/ServiceAsaTenderDecisions";
 import { parseServiceInvoiceDir3 } from "../lb96/ServiceAsaPcapCompletion";
 import { isServiceAsaEditorialField, parseServiceAsaEditorialField } from "../lb96/ServiceAsaEditorialFields";
@@ -66,7 +65,7 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
   } else if (mutation.fieldPath === SUPPLY_GUIDED_DATA_FACTS) {
     assertSupplyGuidedDataFacts(mutation.value);
   } else if (mutation.fieldPath === "service.guidedDataFacts") {
-    evaluateDataProtectionSecurity(mutation.value as Parameters<typeof evaluateDataProtectionSecurity>[0]);
+    assertSupplyGuidedDataFacts(mutation.value);
   } else if (mutation.fieldPath === "service.invoiceDir3") {
     parseServiceInvoiceDir3(mutation.value);
   } else if (mutation.fieldPath === "service.priceComponents") {

@@ -23,7 +23,7 @@ const example={
   annex15Subjects:text("Personas inscritas\nParticipantes"),
   annex15Categories:text("Identificación y contacto\nRegistro de asistencia"),
   annex15Sensitive:decision("NO"),
-  annex15Operations:text("Recepción, registro de asistencia y supresión según instrucciones"),
+  annex15Operations:text("39,20,25,31"),
   annex15Servers:decision("YES","Ubicación según el régimen del PCAP y declaración previa a formalizar"),
   annex15Subprocessing:decision("NO"),
   annex15Transfers:decision("NO"),

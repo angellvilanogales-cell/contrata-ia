@@ -16,6 +16,7 @@ function style(){if(document.getElementById("service-annex-style"))return;var e=
 function button(txt){var b=el("button",txt);b.type="button";return b;}
 function question(q,panel){
  var box=el("fieldset"),legend=el("legend",q.title),text=el("p",q.prompt),help=el("p",q.help),legal=el("p");
+ if(q.fromD19){box.dataset.annexKey=q.key;var title=q.options.find(function(o){return o.value===q.answer.choice;})?.label||q.answer.choice;var review=button("Revisar el dato en D19");review.onclick=function(){document.dispatchEvent(new CustomEvent("contrata-ia:review-service-data",{detail:{caseId:cid()}}));};box.append(legend,el("p","Dato ya validado en Datos y seguridad: "+title),el("p",q.answer.detail||""),review);return box;}
  box.dataset.annexKey=q.key;help.className="muted";legal.className="annex-legal";
  legal.append(el("span","Fundamento: "+q.legal+" · "));
  var linked=q.legal.match(/https:\/\/[^\s]+/);var link=el("a","Consultar fuente oficial");link.href=linked?linked[0]:/RGPD/.test(q.legal)?"https://eur-lex.europa.eu/legal-content/ES/TXT/?uri=CELEX:32016R0679":/311\/2022/.test(q.legal)?"https://www.boe.es/buscar/act.php?id=BOE-A-2022-7191":"https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902";link.target="_blank";link.rel="noopener noreferrer";legal.append(link);
@@ -42,13 +43,14 @@ function question(q,panel){
  box.append(legend,text,help,legal,label,select,detailArea,status);sync();return box;
 }
 function renderPanel(block,qs){
- var anchor=document.getElementById(anchors[block]);if(!anchor||!valid(block))return;
+ var anchor=document.getElementById(anchors[block]);if(!anchor||(!valid(block)&&!(block==="lb119"&&state.dataError)))return;
  var id="service-annex-"+block,panel=document.getElementById(id);
  var sig=JSON.stringify(qs);
  if(panel?.dataset.signature===sig||panel?.dataset.dirty==="true")return;
  if(!panel){panel=el("section");panel.id=id;panel.className="card service-annex-panel";anchor.after(panel);}
  panel.dataset.signature=sig;panel.dataset.dirty="false";panel.replaceChildren();
  panel.append(el("h3","Anexo I · "+captions[block]),el("p","Elija las opciones que correspondan a este contrato. Las propuestas son orientativas y solo se trasladan al PCAP si las confirma. Si falta un hecho, déjelo pendiente; el borrador no habilita publicación."));
+ if(block==="lb119"&&state.dataError){var warning=el("p",state.dataError),reopen=button("Revisar los hechos del tratamiento (D19)");warning.className="warning";reopen.onclick=function(){document.dispatchEvent(new CustomEvent("contrata-ia:review-service-data",{detail:{caseId:cid()}}));};panel.append(warning,reopen);return;}
  qs.forEach(function(q){panel.append(question(q,panel));});
  var check=el("input");check.type="checkbox";check.className="annex-confirm-check";check.id=id+"-confirm";
  var label=el("label"," Confirmo las decisiones de este apartado del Anexo I.");label.prepend(check);label.htmlFor=check.id;
@@ -57,7 +59,7 @@ function renderPanel(block,qs){
   try{
    if(!check.checked)throw Error("Confirme expresamente las decisiones.");
    var data={};
-   qs.forEach(function(q){var box=panel.querySelector('[data-annex-key="'+q.key+'"]'),value=box.querySelector("select").value,option=q.options.find(function(o){return o.value===value;});
+   qs.forEach(function(q){if(q.fromD19)return;var box=panel.querySelector('[data-annex-key="'+q.key+'"]'),value=box.querySelector("select").value,option=q.options.find(function(o){return o.value===value;});
     if(!option)return;
     var detail=box.querySelector("textarea").value.trim();
     if(option.detailRequired&&!detail)throw Error("Falta concreción: "+q.title);
@@ -73,11 +75,11 @@ function renderPanel(block,qs){
 function summary(){
  var target=document.getElementById("lb120ServiceReviewBlock")||document.getElementById("lb120Block");if(!target)return;
  var s=document.getElementById("service-annex-summary");if(!s){s=el("section");s.id="service-annex-summary";s.className="card";target.before(s);}
- if(!valid("lb119")){s.hidden=true;return;}s.hidden=false;
+ if(!valid("lb119")&&!state.dataError){s.hidden=true;return;}s.hidden=false;
  var sig=JSON.stringify(state.pending);if(s.dataset.signature===sig)return;s.dataset.signature=sig;
  s.replaceChildren(el("h3","Anexo I · Comprobación de decisiones particulares"),el("p",state.pending.length?state.pending.length+" decisiones pendientes. Complete cada una en su paso de origen.":"Todas las decisiones particulares guiadas de este bloque están validadas. La aprobación administrativa y la revisión jurídica siguen siendo independientes."));
  var groups={};state.pending.forEach(function(q){(groups[q.block]||(groups[q.block]=[])).push(q.title);});
- Object.keys(groups).forEach(function(block){var b=button("Revisar "+captions[block]+" ("+groups[block].length+")");b.onclick=function(){document.getElementById("service-annex-"+block)?.scrollIntoView({behavior:"smooth",block:"start"});};s.append(el("p",groups[block].join("; ")),b);});
+ Object.keys(groups).forEach(function(block){var b=button("Revisar "+captions[block]+" ("+groups[block].length+")");b.onclick=function(){if(block==="lb119"&&state.dataError){document.dispatchEvent(new CustomEvent("contrata-ia:review-service-data",{detail:{caseId:cid()}}));return;}document.getElementById("service-annex-"+block)?.scrollIntoView({behavior:"smooth",block:"start"});};s.append(el("p",groups[block].join("; ")),b);});
 }
 function render(){
  if(!state?.active){clear();return;}

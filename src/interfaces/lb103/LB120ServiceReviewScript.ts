@@ -215,6 +215,7 @@ var pcapRoutes={
  conditions:["Ir a Condiciones especiales","lb113Block","lb113Review"]
 };
 function appendSourceNotice(container,item){
+ if(item.block==="data"){var dataNotice=element("p",item.detail,"warning"),dataReview=button("Revisar Datos y seguridad (D19)");dataReview.onclick=function(){document.dispatchEvent(new CustomEvent("contrata-ia:review-service-data",{detail:{caseId:now()}}));};dataNotice.append(" ",dataReview);container.append(dataNotice);return;}
  var ref=pcapRoutes[item.block], p=element("p",item.detail,"warning");
  var origin=ref&&document.getElementById(ref[1]);if(origin&&origin.textContent.trim()){
    var link=button(ref[0],"serv-d20-origin-"+item.block);

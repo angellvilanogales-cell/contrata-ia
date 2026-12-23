@@ -1,3 +1,4 @@
+import { readServiceDataFacts } from "./ServiceAsaAnnexI";
 import { evaluatePriceRevisionDecision, type PriceRevisionDecisionInput } from "../lb116/PriceRevisionDecisionEngine";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 
@@ -62,6 +63,7 @@ export function readServicePcapCompletion(fields:Fields){
   const ensText=text(fields,"security.ensRegime");
   if(!ens||!ensText)issue("data","Anexo I §6: confirme si aplica el ENS y, en su caso, la categoría en Datos y seguridad.");
   if(!scenario||!data)issue("data","Anexo I §15: confirme el escenario de protección de datos en Datos y seguridad.");
+  const dataError=readServiceDataFacts(fields).error;if(dataError)issue("data",dataError);
 
   return {noRevision,priceRevisionText,affirmativeRevision,warrantyMonths,warrantyText,acceptance,invoicing,dir3,
     scenario:scenario&&data?scenario:undefined,data,agreement,servers,transfers,ens:ens&&ensText?ens:undefined,ensText,issues};

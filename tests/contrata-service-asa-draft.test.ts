@@ -9,6 +9,8 @@ import { readOdtZip } from "../src/application/intake/lb23/OdtPackageCodec";
 import { canonicalMemoryPptStructure, auditCanonicalMemoryPptHeadings } from "../src/domain/documentModel/CanonicalMemoryPptStructure";
 import { generateServiceAsaDraft } from "../src/application/intake/lb96/ServiceAsaDraftPackage";
 import { parseServicePriceComponents } from "../src/application/intake/lb96/ServiceAsaDraftEconomics";
+import {evaluateDataProtectionSecurity,type DataProtectionSecurityInput} from "../src/application/intake/lb119/DataProtectionSecurityEngine";
+import type {SpecialDataFacts} from "../src/application/intake/lb119/SpecialCategoryDataRegime";
 import type { UniversalEvidenceRecord } from "../src/application/intake/lb52/UniversalEvidenceWorkspace";
 
 const asset=process.env.CONTRATA_SERVICE_ASA_ODT;
@@ -69,6 +71,9 @@ const CLEAN={
   "service.priceComponents":[{label:"Limpieza programada",mode:"FIXED",amountCents:1_800_000,paymentCondition:"Abono mensual previa revisión de las frecuencias y conformidad de la factura."}],
 };
 
+const d19:DataProtectionSecurityInput={dataScenario:"PROCESSOR",scenarioJustification:"Ensayo: gestión de los partes de incidencia nominales por instrucciones de la entidad responsable",processingPurpose:"Gestión de incidencias técnicas",personalDataCategories:"Identificación y contacto; Referencia del parte",dataSubjectCategories:"Personal de la sede; Personal técnico",processingOperations:"Recogida (captura de datos); Registro (grabación); Consulta; Supresión; Otros: notificación de incidencias a responsable",specialCategoryOrCriminalData:false,processorAgreementIncluded:true,confidentialityRegime:"Deber de secreto y acceso limitado a personal autorizado",returnOrDeletionRegime:"Devolución al responsable y borrado certificado",serversOrAssociatedServices:true,serverLocationRegime:"Requisitos de ubicación declarados antes de formalizar; acceso desde el EEE",subprocessorsForeseen:false,subprocessorRegime:"",internationalTransfers:false,internationalTransferRegime:"",systemsSupportPublicService:true,ensApplicable:true,ensCategory:"MEDIUM",ensConformityEvidence:"Certificación categoría media a acreditar, supuesto de ensayo",securityMeasuresRegime:"Control de accesos nominativos y cifrado de canales",incidentAndContinuityRegime:"Aviso inmediato y cooperación con el responsable",securityContactRegime:"Canal institucional ficticio de seguridad"};
+function evidenceD19(f:DataProtectionSecurityInput){const r=evaluateDataProtectionSecurity(f);return {"service.guidedDataScenario":f.dataScenario,"service.guidedDataFacts":f,"service.guidedEnsCategory":f.ensApplicable?f.ensCategory:"NOT_APPLICABLE","dataProtection.processingScenario":r.processingScenario,"dataProtection.personalDataRegime":r.personalDataRegime,"dataProtection.processorAgreementRegime":r.processorAgreementRegime,"dataProtection.serverLocationAndSubprocessingRegime":r.serverLocationAndSubprocessingRegime,"dataProtection.internationalTransferRegime":r.internationalTransferRegime,"security.informationSecurityRegime":r.informationSecurityRegime,"security.ensRegime":r.ensRegime,"security.incidentContinuityRegime":r.incidentContinuityRegime};}
+const protectedFacts:SpecialDataFacts={art9Categories:["HEALTH"],art10:false,necessity:"Simulación: tratar solo informes imprescindibles para verificar solicitudes de adaptación",art6Basis:"E",art6Justification:"Misión pública de atención y adaptación en el ensayo",art6LegalReference:"Título habilitante ficticio SIM-6 (no representa norma real)",art9Exception:"G",art9Justification:"Interés público esencial hipotético en la simulación",art9LegalReference:"Título habilitante ficticio SIM-9 (no representa norma real)",article9IdentificationPurpose:false,art10LegalReference:"",art10PublicControl:"",safeguards:"Separación de expedientes, cifrado, acceso nominativo mínimo, trazabilidad y borrado certificado",largeScale:false,highRisk:true,riskEvidence:"Análisis ficticio de alto riesgo SIM-R",eipdStatus:"REQUIRED_BEFORE_PROCESSING",eipdEvidence:"EIPD de ensayo SIM-E a completar antes de cualquier tratamiento",dpoEvidence:"Revisión hipotética del DPD SIM-D",residualHighRisk:false,priorConsultationEvidence:"",internationalTransferSafeguards:""};
 function record(values:Record<string,unknown>):UniversalEvidenceRecord {
   const at="2026-12-17T08:00:00.000Z";
   return {caseId:"EXP-SERV-DRAFT-001",updatedAt:at,fields:Object.fromEntries(Object.entries(values).map(([key,value])=>[
@@ -375,11 +380,7 @@ it.skipIf(!asset)("rellena datos del órgano y conserva formularios del licitado
   const dru=doc.slice(doc.lastIndexOf("\nANEXO II\n"),doc.lastIndexOf("\nANEXO III\n"));
   expect(dru).toContain("EXP-SERV-DRAFT-001");
   expect(dru).toMatch(/con DNI\s+_{3,}/);
-  const yes=generateServiceAsaDraft(record({...c,"service.guidedDataScenario":"PROCESSOR","dataProtection.personalDataRegime":"Tratamiento simulado por cuenta de la Administración.",
-    "service.guidedEnsCategory":"MEDIUM","security.ensRegime":"ENS aplicable: categoría MEDIA, acreditación declarada para la simulación."}),base);
-  expect(inspect(yes.bytes).pcap).toContain("por cuenta de la persona responsable del tratamiento: Sí");
-  expect(inspect(yes.bytes).pcap).toContain("categoría MEDIA, acreditación declarada");
-  expect(yes.manifest.pending.join(" ")).toContain("15.A · Objeto, naturaleza y finalidad");
+  expect(()=>generateServiceAsaDraft(record({...c,"service.guidedDataScenario":"PROCESSOR","dataProtection.personalDataRegime":"Tratamiento simulado por cuenta de la Administración."}),base)).toThrow(/revise D19/);
   const unknown=generateServiceAsaDraft(record(CLEAN),base);
   expect(unknown.manifest.pending.join(" ")).toContain("confirme el escenario de protección de datos");
   expect(inspect(unknown.bytes).pcap).not.toContain("A01004456");
@@ -642,3 +643,71 @@ it.skipIf(!asset)("aplica físicamente todos los epígrafes del Manual V03 y no 
   expect(missing.manifest.pending.join(" ")).toContain("anexos técnicos adicionales");
   expect(missing.manifest.pending.join(" ")).toContain("prueba de operatividad");
 });
+
+it.skipIf(!asset)("conserva las tablas oficiales y materializa las veinte casillas del encargo de servicios",async()=>{
+  const base=readFileSync(asset!);
+  const {buildServiceAnnexEvidence}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
+  const fields={...HVAC,...evidenceD19(d19)};
+  const r=record(fields);
+  const choices={
+    annex15Activities:{choice:"CONFIRMED",detail:"Gestión de incidencias\nComprobación de parte"},
+    annex15Subjects:{choice:"CONFIRMED",detail:"Personal de la sede\nPersonal técnico"},
+    annex15Categories:{choice:"CONFIRMED",detail:"Identificación y contacto\nReferencia del parte"},
+    annex15Purpose:{choice:"CONFIRMED",detail:d19.processingPurpose+" mediante consulta y registro autorizado"},
+    annex15Controller:{choice:"CONFIRMED",detail:"Entidad simulada (RAT https://example.invalid/rat)"},
+    annex15Chain:{choice:"CONTROLLER"},annex15Duration:{choice:"CONTRACT"},
+    annex15End:{choice:"RETURN",detail:d19.returnOrDeletionRegime},
+    annex15Risk:{choice:"NOT_REQUIRED",detail:"Análisis simulado de escala reducida, sin alto riesgo, con revisión del DPD"},
+
+  };
+  const ev=buildServiceAnnexEvidence(r.fields,"lb119",choices,"revisor-ensayo");
+  r.fields[ev.key]=ev;
+  const result=generateServiceAsaDraft(r,base);
+  const zip=readOdtZip(result.bytes);
+  const pcap=zip.find(e=>e.name==="PCAP_BORRADOR.odt")!.bytes;
+  const xml=Buffer.from(readOdtZip(pcap).find(e=>e.name==="content.xml")!.bytes).toString();
+  const data=/<table:table table:name="Tabla2"[^>]*>[\s\S]*?<\/table:table>/u.exec(xml)![0];
+  expect(data).toContain("Gestión de incidencias");
+  expect(data).toContain("Referencia del parte");
+  expect(data).not.toContain("Nombre de categoría de actividad");
+  expect(data.match(/<table:table-row(?=[ >])/gu)).toHaveLength(3);
+  const ops=/<table:table table:name="Tabla4"[^>]*>[\s\S]*?<\/table:table>/u.exec(xml)![0];
+  for(let id=22;id<=41;id++){
+    expect(ops).toContain('draw:control="control'+id+'"');
+    const token=[...xml.matchAll(/<form:checkbox\b[^>]*>/gu)].find(m=>m[0].includes('form:id="control'+id+'"'))![0];
+    const state=[41,22,27,33,40].includes(id)?"checked":"unchecked";
+    expect(token).toContain('form:state="'+state+'"');
+    expect(token).toContain('form:current-state="'+state+'"');
+  }
+  expect(content(pcap)).toContain("notificación de incidencias a responsable");
+  expect(result.manifest.productionReady).toBe(false);
+  expect(()=>buildServiceAnnexEvidence(r.fields,"lb119",{...choices,annex15Operations:{choice:"CONFIRMED",detail:"99"}},"revisor")).toThrow(/ya está validada en D19/);
+  const ne=generateServiceAsaDraft(record({...HVAC,"service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No existe acceso a datos personales en el ensayo.","dataProtection.processorAgreementRegime":"No procede un encargo.","service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No procede ENS en el escenario validado."}),base);
+  const noPcap=readOdtZip(ne.bytes).find(e=>e.name==="PCAP_BORRADOR.odt")!.bytes;
+  const noXml=Buffer.from(readOdtZip(noPcap).find(e=>e.name==="content.xml")!.bytes).toString();
+  expect(noXml).not.toContain('table:name="Tabla2"');
+  expect(noXml).not.toContain('draw:control="control41"');
+  expect(content(noPcap)).toMatch(/con DNI\s+_{3,}/);
+  if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"PCAP_SERVICIO_ENCARGO_NO_PUBLICABLE.odt"),pcap);writeFileSync(join(out,"SERVICIO_ENCARGO_ORDINARIO_NO_PUBLICABLE.zip"),result.bytes);}
+});
+
+
+it.skipIf(!asset)("genera un servicio de gestión de solicitudes con datos de salud y detiene escenarios sin habilitación o EIPD",async()=>{
+ const source=readFileSync(asset!);
+ const {buildServiceAnnexEvidence,serviceAnnexState}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
+ const input:DataProtectionSecurityInput={...d19,scenarioJustification:"Ensayo ficticio: apoyo documental de solicitudes de adaptación con datos sanitarios",processingPurpose:"Gestión documental de solicitudes de adaptación",personalDataCategories:"Identificación; informes de salud",dataSubjectCategories:"Personas solicitantes",processingOperations:"Recogida (captura de datos); Registro (grabación); Consulta; Supresión",specialCategoryOrCriminalData:true,specialDataFacts:protectedFacts};
+ const review={...CLEAN_REVIEW,budget:{...CLEAN_REVIEW.budget,labour:"Simulación: 600 horas de personal cualificado a 27 euros; costes directos de 16.200 euros, sin diferencias retributivas por sexo.",pricingEvidence:"Simulación: doce mensualidades de 1.500 euros; contrastar con estudio de mercado acreditado."},award:{...CLEAN_REVIEW.award,quality:[{name:"Reducción del plazo de revisión documental",points:10,method:"Diez puntos por compromiso de 12 horas; cero puntos para el máximo de 24 horas.",proof:"Compromiso y registro de tiempos.",link:"Reduce el plazo de revisión de solicitudes."}]},condition:{text:"Emplear soportes reutilizables y evitar impresiones innecesarias.",verification:"Informe mensual de consumo de papel."},technical:{inventory:"Simulación: aplicación de registro de solicitudes, acceso autorizado y un procedimiento de devolución de los soportes.",tasks:[{scope:"Revisión documental de solicitudes",frequency:"Diaria",deadline:"En 24 horas",proof:"Registro de actividad autorizado",method:"Consultas de expedientes por instrucción documentada y registro de incidencias, sin decidir sobre la solicitud.",means:"Entorno autorizado de acceso restringido y cifrado",acceptance:"Comprobación de parte de actividad y cumplimiento de la seguridad."}]},subrogation:HVAC_REVIEW.subrogation};
+ const service={...common,object:"Servicio de apoyo documental para solicitudes de adaptación en la sede administrativa Mimbre",cpvMain:"72310000-1",need:"Revisar documentación recibida y registrar su tramitación, sin sustituir el criterio de la Administración.","lots.noDivisionJustification":"La misma actividad presenta una única secuencia de gestión documental y control de seguridad.","technical.executionLocations":["Sede administrativa Mimbre"],"technical.technicalRequirements":"Apoyo documental mediante entorno autorizado, revisión de completitud y registro de incidencias en sede administrativa Mimbre.","service.performanceControlRegime":"Registro de actividad en sede administrativa Mimbre, comprobación mensual y revisión de incidencias.",baseTenderBudgetCents:1_800_000,"economic.initialVatAmountCents":378_000,"economic.initialPblVatIncludedCents":2_178_000,"economic.legalEstimatedValueCents":1_800_000,"economic.estimatedValueCalculationMethod":"Importe inicial sin IVA, sin prórroga ni modificación prevista.","service.priceComponents":[{label:"Apoyo documental programado",mode:"FIXED",amountCents:1_800_000,paymentCondition:"Abono mensual tras conformidad de la factura."}],"service.asaReviewDecisions":review,...evidenceD19(input)};
+ const rec=record(service);const state=serviceAnnexState(rec.fields);expect(state.dataError).toBeUndefined();
+ expect(state.questions.find(q=>q.key==="annex15Sensitive")?.answer?.choice).toBe("SPECIAL");expect(state.questions.find(q=>q.key==="annex15Risk")?.fromD19).toBe(true);
+ const ev=buildServiceAnnexEvidence(rec.fields,"lb119",{annex15Purpose:{choice:"CONFIRMED",detail:input.processingPurpose+" mediante revisión de completitud"},annex15Controller:{choice:"CONFIRMED",detail:"Organismo de ensayo (RAT https://example.invalid/rat)"},annex15Chain:{choice:"CONTROLLER"},annex15Duration:{choice:"CONTRACT"},annex15Activities:{choice:"CONFIRMED",detail:input.processingPurpose},annex15Subjects:{choice:"CONFIRMED",detail:input.dataSubjectCategories},annex15Categories:{choice:"CONFIRMED",detail:input.personalDataCategories},annex15End:{choice:"RETURN",detail:input.returnOrDeletionRegime},ensAdditional:{choice:"NO"}},"Simulación");rec.fields[ev.key]=ev;
+ const pack=generateServiceAsaDraft(rec,source);const docs=inspect(pack.bytes);
+ for(const doc of Object.values(docs)){expect(doc).toContain("SIM-6");expect(doc).toContain("SIM-9");expect(doc).toContain("SIM-E");expect(doc).toContain("SIM-D");expect(doc).toContain("Separación de expedientes");}
+ expect(pack.manifest.pending.join(" ")).toContain("evaluación de impacto");expect(pack.manifest.productionReady).toBe(false);
+ expect(()=>buildServiceAnnexEvidence(rec.fields,"lb119",{annex15Sensitive:{choice:"NO"}},"Simulación")).toThrow(/ya está validada/);
+ expect(()=>buildServiceAnnexEvidence(rec.fields,"lb119",{annex15Categories:{choice:"CONFIRMED",detail:"Datos biométricos"}},"Simulación")).toThrow(/categorías validadas/);
+ for(const invalid of [{...input,specialDataFacts:undefined},{...input,specialDataFacts:{...protectedFacts,eipdStatus:"NOT_REQUIRED"}},{...input,specialDataFacts:{...protectedFacts,art9LegalReference:""}}]){
+  const bad=record({...service,"service.guidedDataFacts":invalid});expect(()=>generateServiceAsaDraft(bad,source)).toThrow(/revise D19/);
+ }
+ if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"SERVICIO_DATOS_SALUD_NO_PUBLICABLE.zip"),pack.bytes);}
+},30000);
