@@ -1,3 +1,4 @@
+import { remainingAnnexIssues, supplyCostBreakdownIssue, supplyAbnormality } from "../intake/lb95/SupplyAsaAnnexRemaining";
 import { supplyAsaConditionalIssues } from "../intake/lb95/SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime, supplyVariantIssue } from "../intake/lb95/SupplyAsaDocumentConsistency";
 import { supplyNeedsModificationProposal } from "../intake/lb115/SupplyNeedsModificationRecovery";
@@ -54,12 +55,14 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
   const needsBasedSupply = record.fields["economic.needsBasedContractDa33"]?.value === true;
   const paths = [...new Set([
     ...journey.stages.filter(stage => stage.id !== "DOCUMENTS" && stage.id !== "FINAL_REVIEW").flatMap(stage => stage.applicablePaths),
-    ...supplyAsaPcapRequiredFieldPaths(),
-    "administrative.pcapAnnexIResidualDecisions",
+    ...supplyAsaPcapRequiredFieldPaths().filter(path=>path!=="administrative.pcapAnnexIResidualDecisions"),
     "execution.performanceMonitoringRegime",
     "execution.paymentRegime",
     "economic.unitPrices",
+    "economic.pblCostBreakdown",
+    ...(!supplyAbnormality(record) ? ["criteria.abnormallyLowTenderParameters"] : []),
     ...(needsBasedSupply ? ["criteria.abnormallyLowTenderParameters"] : []),
+    "administrative.pcapAnnexIResidualDecisions",
   ])].filter(path => path !== "lots.noDivisionJustification" || !divided);
   const fields = paths.map(fieldPath => {
     const definition = LB103_DOCUMENT_FIELDS.find(item => item.fieldPath === fieldPath);
@@ -90,8 +93,9 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
-      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
+      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value) ?? remainingAnnexIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
     }
+    if (fieldPath === "economic.pblCostBreakdown") { contentHelp=supplyCostBreakdownIssue(record);semanticReady=!contentHelp; }
     if (fieldPath === "execution.paymentRegime" && !parseSupplyPaymentRegime(field?.value)) {
       semanticReady = false;
       contentHelp = "Confirme la modalidad (pago único o abonos parciales) y describa cuándo se paga cada entrega.";

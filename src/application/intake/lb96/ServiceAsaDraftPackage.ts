@@ -1,3 +1,4 @@
+import { applyDocumentTypographyEntries, auditDocumentHyphenation, DOCUMENT_BODY_FONT_SIZE_PT } from "../lb105/DocumentTypography";
 import { canonicalMemoryPptStructure, type CanonicalNonPcapDocument } from "../../../domain/documentModel/CanonicalMemoryPptStructure";
 import { annexConfirmed } from "./ServiceAsaAnnexShared";
 import { SERVICE_ANNEX_I_DESCRIPTORS, renderServiceAnnexI } from "./ServiceAsaAnnexI";
@@ -127,15 +128,15 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
 <style:style style:name="Title" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.21cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="17pt" fo:font-weight="bold" fo:color="#154638"/></style:style>
 <style:style style:name="Subject" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.18cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold"/></style:style>
 <style:style style:name="Section" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.33cm" fo:margin-bottom="0.13cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold" fo:color="#164f3f"/></style:style>
-<style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:line-height="112%" fo:margin-bottom="0.14cm" fo:widows="2" fo:orphans="2"/></style:style>
+<style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:line-height="112%" fo:margin-bottom="0.14cm" fo:widows="2" fo:orphans="2"/><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false"/></style:style>
 <style:style style:name="Task" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.22cm" fo:margin-bottom="0.10cm" fo:keep-with-next="always" fo:margin-left="0.32cm"/><style:text-properties fo:font-weight="bold"/></style:style>
 <style:style style:name="Detail" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:margin-left="0.32cm" fo:margin-bottom="0.08cm"/></style:style>
 <style:style style:name="Label" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
 </office:automatic-styles><office:body><office:text>${p(DRAFT,"Status")}${p(title,"Title")}${p(subject,"Subject")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
-  const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt" fo:font-family="Liberation Sans" fo:language="es" fo:country="ES"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
+  const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false" fo:font-family="Liberation Sans" fo:language="es" fo:country="ES"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
   const manifest=`<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${rootText}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MEDIA}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
   const entry=(name:string,value:string,method:0|8):OdtZipEntry=>({name,bytes:Buffer.from(value),method,modTime:0,modDate:33,externalAttributes:0});
-  return writeOdtZip([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)]);
+  return writeOdtZip(applyDocumentTypographyEntries([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)],["Body","Detail"]));
 }
 
 /** Use the same canon as the supply templates. No ad-hoc numbering or omitted common sections. */
@@ -651,10 +652,11 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ],
   };
   const docs=[
-    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(rendered)},
+    {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(applyDocumentTypographyEntries(rendered,["Text_20_body"]))},
     {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections))},
     {kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",pptSections))},
   ];
+  for(const doc of docs){const typographyBlockers=auditDocumentHyphenation(doc.bytes);if(typographyBlockers.length)throw new Error(doc.kind+": "+typographyBlockers.join(" "));}
   const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];
   const manifest={caseId,profile:"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
     pending,source:{url:SERVICE_ASA_BASE_URL,sha256:SERVICE_ASA_BASE_SHA},documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),

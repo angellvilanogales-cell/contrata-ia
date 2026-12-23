@@ -1,3 +1,5 @@
+import {applyDocumentTypography,auditDocumentHyphenation} from "../src/application/intake/lb105/DocumentTypography";
+import {auditCanonicalOdtVisualProfile} from "../src/application/intake/lb105/CanonicalOdtVisualAudit";
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
@@ -27,12 +29,13 @@ const physicalPaths={MEMORIA:process.env.CONTRATA_SUPPLY_MEMORY_ODT,PPT:process.
 const physicalStore={async get(id:string){const d=LB103_SUPPLY_CURRENT_RUNTIME_ASSETS.find(x=>x.templateId===id);if(!d||d.kind==="VIABILITY")return null;const p=physicalPaths[d.kind];if(!p)return null;const bytes=readFileSync(p);if(createHash("sha256").update(bytes).digest("hex")!==d.sha256)throw Error("Activo físico incorrecto");return {templateId:id,sourceId:d.sourceId,bytes};}};
 
 describe("Redacción material de suministros",()=>{
- it("incorpora subepígrafes DA 33.ª sin cambiar estilos ni el canon común",()=>{
+ it("incorpora subepígrafes DA 33.ª con la sola superposición tipográfica autorizada, sin alterar el canon ni el activo original",()=>{
   const overlays=["SUCCESSIVE_NEEDS_CATALOGUE"] as const;
   for(const kind of ["MEMORY","PPT"] as const){
    const src=normalizeSupplyGeneralOdtLb105(fixture(),kind);const before=computeOdtStyleFingerprint(readOdtZip(src));
    const rich=prepareSupplyEditorialLayout(src,kind,overlays);
-   expect(computeOdtStyleFingerprint(readOdtZip(rich))).toBe(before);
+   expect(computeOdtStyleFingerprint(readOdtZip(rich))).toBe(computeOdtStyleFingerprint(readOdtZip(applyDocumentTypography(src,["CI_LB105_Body"]))));
+   expect(computeOdtStyleFingerprint(readOdtZip(src))).toBe(before);
    expect(auditCanonicalOdtStructure({bytes:rich,document:kind,family:"SUPPLY",overlays}).ready).toBe(true);
    expect(auditCanonicalOdtStructure({bytes:src,document:kind,family:"SUPPLY"}).ready).toBe(true);
    expect(xml(src)).not.toContain("{{needsMemory}}");expect(xml(rich)).toContain(kind==="MEMORY"?"{{needsMemory}}":"{{needsCatalogue}}");
@@ -54,6 +57,9 @@ describe("Redacción material de suministros",()=>{
   expect(visibleOdtParagraphs(ppt.bytes).join(" ").split(/\s+/).length).toBeGreaterThan(750);
   expect(xml(mem.bytes)).not.toContain("{{");expect(xml(ppt.bytes)).not.toContain("{{");
   expect(auditCanonicalOdtStructure({bytes:mem.bytes,document:"MEMORY",family:"SUPPLY"}).ready).toBe(true);
+  for(const doc of [mem,ppt])expect(auditCanonicalOdtVisualProfile(doc.bytes,"DELIVERY").blockers).toEqual([]);
+  const pcap=files.find(e=>e.name.startsWith("PCAP_"))!;
+  expect(auditDocumentHyphenation(pcap.bytes)).toEqual([]);
  });
  it.skipIf(!physicalPaths.MEMORIA||!physicalPaths.PPT)("redacta el suministro por necesidades con sus subepígrafes y sin consumo mínimo",async()=>{
   const vals={...NEW_SUPPLY_VALUES,"economic.needsBasedContractDa33":true,"technical.supplyVariant":"CATALOGUE_NEEDS","technical.hasSuccessiveOrders":true,"economic.priceDeterminationRegime":"Precios unitarios de los pedidos efectivamente recibidos", "execution.paymentRegime":"Pago sucesivo: Abono de unidades efectivamente recibidas de conformidad.","execution.plannedModificationRegime":{budgetStability:{applicable:false,maximumPercent:0},needsDa33:{applicable:true,maximumPercent:10,limits:["Incremento acreditado antes del agotamiento del presupuesto."]},other:{applicable:false,maximumPercent:0,limits:[]}}};

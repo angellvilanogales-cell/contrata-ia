@@ -1,3 +1,4 @@
+import { supplyAbnormality, supplyTieBreak } from "../lb95/SupplyAsaAnnexRemaining";
 import { isYes, isNotApplicable, supplyVariantLines } from "../lb95/SupplyAsaConditionalFields";
 import { documentLabel, normalizeSupplyDocumentaryText } from "./SupplyDocumentaryText";
 export { normalizeSupplyDocumentaryText } from "./SupplyDocumentaryText";
@@ -281,7 +282,7 @@ function awardCriteriaSummary(record: UniversalEvidenceRecord): string {
     const reason = typeof row.objectLinkReason === "string" && row.objectLinkReason.trim() ? ` Vinculación con el objeto: ${sentence(row.objectLinkReason)}` : "";
     return `${index + 1}. ${name}: ${Number.isFinite(weight) ? `${weight} puntos` : "ponderación definida"}; ${automatic ? "valoración automática mediante fórmula" : "valoración técnica conforme al método definido"}.${method}${reason}`;
   }).join("\n\n");
-  return paragraphs("La selección de la oferta se ajustará a los criterios y ponderaciones definidos en este expediente, conforme a los artículos 145 y 146 LCSP. La comparación debe ser objetiva, reproducible y vinculada al objeto, sin que la exigencia de requisitos mínimos técnicos se convierta por sí sola en una mejora puntuable.",formatted,...(isYes(residualDecisions(record).allowVariants)?["Variantes admitidas conforme al artículo 142 LCSP. Las alternativas autorizadas deben constar expresamente en el anuncio de licitación.",...supplyVariantLines(residualDecisions(record))]:["No se admiten variantes a la prestación definida."]),motivation?sentence(motivation.trim()):"",labelled(record,"criteria.abnormallyLowTenderParameters","Ofertas anormalmente bajas (artículo 149 LCSP)"),labelled(record,"criteria.tieBreakCriteria","Desempate (artículo 147 LCSP)"),"Las fórmulas, el método de acreditación y las reglas complementarias se materializan en el PCAP. Para validar su funcionamiento debe comprobarse que las puntuaciones suman cien, que las ofertas comparables producen resultados reproducibles y que se tratan los casos límite.");
+  return paragraphs("La selección de la oferta se ajustará a los criterios y ponderaciones definidos en este expediente, conforme a los artículos 145 y 146 LCSP. La comparación debe ser objetiva, reproducible y vinculada al objeto, sin que la exigencia de requisitos mínimos técnicos se convierta por sí sola en una mejora puntuable.",formatted,...(isYes(residualDecisions(record).allowVariants)?["Variantes admitidas conforme al artículo 142 LCSP. Las alternativas autorizadas deben constar expresamente en el anuncio de licitación.",...supplyVariantLines(residualDecisions(record))]:["No se admiten variantes a la prestación definida."]),motivation?sentence(motivation.trim()):"",supplyAbnormality(record)?("Ofertas anormalmente bajas: "+supplyAbnormality(record)):"", "Desempate: "+supplyTieBreak(record),"Las fórmulas, el método de acreditación y las reglas complementarias se materializan en el PCAP. Para validar su funcionamiento debe comprobarse que las puntuaciones suman cien, que las ofertas comparables producen resultados reproducibles y que se tratan los casos límite.");
 }
 
 function backgroundAndCompetence(record: UniversalEvidenceRecord): string {
@@ -365,7 +366,7 @@ function managementExecutionPaymentSummary(record: UniversalEvidenceRecord): str
   const payment=text(record,"execution.paymentRegime");
   return paragraphs(`De acuerdo con el artículo 62 LCSP, la supervisión de la prestación corresponde a la persona o unidad responsable del contrato. Responsable identificado: ${manager}. ${functions}`,
     `Seguimiento: ${text(record,"execution.performanceMonitoringRegime")}`,
-    `Recepción y conformidad: ${receipt}`,residualDecisions(record).conformityDays?`La aprobación de los documentos de conformidad deberá realizarse dentro de los ${residualDecisions(record).conformityDays} días naturales siguientes a la entrega efectiva (artículo 198.4 LCSP).`:"",invoice?`Facturación: ${invoice}`:"La facturación se vinculará a las prestaciones cuya conformidad se haya documentado. La Administración deberá facilitar los códigos de facturación que procedan.",
+    `Recepción y conformidad: ${receipt}`,isYes(residualDecisions(record).preparatoryAdvance)?sentence("Abonos a cuenta preparatorios: "+["advanceOperations","advanceProgramme","advanceValuation","advanceAmortization"].map(key=>String(residualDecisions(record)[key])).join("; ")):"No se prevén abonos a cuenta por operaciones preparatorias.",residualDecisions(record).conformityDays?`La aprobación de los documentos de conformidad deberá realizarse dentro de los ${residualDecisions(record).conformityDays} días naturales siguientes a la entrega efectiva (artículo 198.4 LCSP).`:"",invoice?`Facturación: ${invoice}`:"La facturación se vinculará a las prestaciones cuya conformidad se haya documentado. La Administración deberá facilitar los códigos de facturación que procedan.",
     `Régimen de pago: ${payment}`,"El artículo 198 LCSP vincula el abono al cumplimiento de la prestación y a la aprobación del documento de conformidad. La recepción, la conformidad, la factura y la orden de pago son actuaciones diferentes y han de conservar su trazabilidad para el control del gasto.");
 }
 
@@ -517,7 +518,7 @@ function technicalDocumentationSummary(record: UniversalEvidenceRecord): string 
 
 function executionSummary(record: UniversalEvidenceRecord): string {
   const special = value(record, "execution.specialExecutionConditions");
-  return paragraphs("Conforme al artículo 202 LCSP, las condiciones especiales de ejecución deben estar vinculadas con el objeto, ser verificables y diferenciarse de las condiciones de aptitud y de los criterios de adjudicación.",sentence(stringifyControlled(special)),labelled(record,"execution.specialExecutionConditionsJustification","Vinculación y justificación"),labelled(record,"execution.specialExecutionConditionsVerification","Comprobación"),labelled(record,"execution.specialExecutionConditionsConsequences","Consecuencias del incumplimiento"),observed(record,"execution.specialExecutionConditionsApplyToSubcontractors")===true?"Las condiciones especiales son también exigibles a los subcontratistas que participen en la ejecución.":"", "La obligación, su verificación y las consecuencias establecidas en el PCAP deberán corresponder a la misma conducta, evitando duplicidades sancionadoras.");
+  return paragraphs("Conforme al artículo 202 LCSP, las condiciones especiales de ejecución deben estar vinculadas con el objeto, ser verificables y diferenciarse de las condiciones de aptitud y de los criterios de adjudicación.",sentence(stringifyControlled(special)),labelled(record,"execution.specialExecutionConditionsJustification","Vinculación y justificación"),labelled(record,"execution.specialExecutionConditionsVerification","Comprobación"),labelled(record,"execution.specialExecutionConditionsConsequences","Consecuencias del incumplimiento"),...(["otherExecutionConditions","essentialConditions","seriousConditions"] as const).map((key,i)=>{const v=residualDecisions(record)[key];return typeof v==="string"&&!/^No procede/i.test(v)?["Otras condiciones","Obligaciones esenciales","Infracciones graves"][i]+": "+v:"";}),observed(record,"execution.specialExecutionConditionsApplyToSubcontractors")===true?"Las condiciones especiales son también exigibles a los subcontratistas que participen en la ejecución.":"", "La obligación, su verificación y las consecuencias establecidas en el PCAP deberán corresponder a la misma conducta, evitando duplicidades sancionadoras.");
 }
 
 function modificationSummary(record: UniversalEvidenceRecord): string {
@@ -625,7 +626,7 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
       ],
     });
     assertCanonicalOdtStructure({ bytes: document.bytes, document: "MEMORY", family: "SUPPLY",overlays });
-    assertCanonicalOdtVisualProfile(document.bytes);
+    assertCanonicalOdtVisualProfile(document.bytes,"DELIVERY");
     documents.push(document);
   } catch (error) {
     blockers.push(`MEMORIA: ${error instanceof Error ? error.message : String(error)}`);
@@ -660,7 +661,7 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
       ],
     });
     assertCanonicalOdtStructure({ bytes: document.bytes, document: "PPT", family: "SUPPLY",overlays });
-    assertCanonicalOdtVisualProfile(document.bytes);
+    assertCanonicalOdtVisualProfile(document.bytes,"DELIVERY");
     documents.push(document);
   } catch (error) {
     blockers.push(`PPT: ${error instanceof Error ? error.message : String(error)}`);

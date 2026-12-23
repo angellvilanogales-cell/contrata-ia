@@ -173,7 +173,7 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
       baseTenderBudgetCents:840000,"economic.initialVatAmountCents":176400,"economic.initialPblVatIncludedCents":1016400,
       "economic.legalEstimatedValueCents":840000,"economic.unitPrices":rows,
       "economic.annualityBudgetRows":[{year:2027,amountCents:1016400,vatIncluded:true,budgetApplication:"APLICACIÓN SIMULADA"}],
-      "economic.pblCostBreakdown":[{concept:"Bienes y entrega de los lotes",amountExVatCents:840000}],
+      "economic.pblCostBreakdown":[{concept:"Costes directos de bienes y entrega de los lotes",amountExVatCents:790000},{concept:"Costes indirectos de gestión",amountExVatCents:50000}],
       "technical.technicalPurpose":"Reponer sobres C5 y carpetas A4.", "technical.technicalRequirements":"Se comprobarán formatos, impresión y contenido por envase.",
       "technical.verificationMethods":"Se cotejará albarán y pedido y se comprobará una muestra por referencia.",
       "execution.performanceMonitoringRegime":"Cada lote se recibe por separado; se deja constancia de las incidencias.",

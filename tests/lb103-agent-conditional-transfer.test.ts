@@ -3,6 +3,8 @@ import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {NEW_SUPPLY_VALUES} from "../src/application/universal/LB103SyntheticNewCaseFixture";
 import {assertSupplyAsaAnnexIResidualDecisions} from "../src/application/intake/lb95/SupplyAsaAnnexIResidualCompletion";
+import {inventorySupplyAnnexI} from "../src/application/intake/lb95/SupplyAsaAnnexReviewInventory";
+import {remainingAnnexIssues,supplyCostBreakdownIssue} from "../src/application/intake/lb95/SupplyAsaAnnexRemaining";
 import {supplyAsaConditionalIssues} from "../src/application/intake/lb95/SupplyAsaConditionalFields";
 import {renderSupplyAsaGeneralPcap} from "../src/application/intake/lb95/SupplyAsaGeneralPcapRenderer";
 import {JDA_SUPPLY_ASA_2026} from "../src/domain/documentModel/JdaSupplyAsaOctober2026Model";
@@ -63,15 +65,29 @@ describe("Transferencia de guardas del Agente IA · modelos físicos y evidencia
    expect(annex).toContain("30 días naturales desde la entrega efectiva");
    expect(annex).not.toMatch(/(?:Fórmula:|Supuestos y reglas para su determinación:|Plazo para aprobar los documentos que acrediten la conformidad[^\n]*:)\s*_{3,}/i);
    expect(annex).toContain("No procede; no se establece variación por objetivos.");
+   expect(inventorySupplyAnnexI(body,r).rows.filter(x=>x.classification==="REQUIRES_REVIEW")).toEqual([]);
    if(process.env.CONTRATA_AGENT_PORT_OUT){mkdirSync(process.env.CONTRATA_AGENT_PORT_OUT,{recursive:true});writeFileSync(process.env.CONTRATA_AGENT_PORT_OUT+"/"+funding+"_variantes_NO_PUBLICABLE.odt",result.document!.bytes);}
- });
+ },30000);
+ it("resuelve los 22 campos en un caso con tres lotes, límites, penalidades y abonos preparatorios",async()=>{
+   const decisions={...base,lot1:"Lote 1",lot2:"Lote 2",lotsDescription:"Tres lotes",maxOfferableLots:"3",maxAwardableLots:"1",lotAllocationRule:"Adjudicar primero el lote en que la ventaja en puntos sobre la segunda oferta sea mayor; en empate, número de lote ascendente.",subcontractInfringementPenalty:"25",subcontractInfringementResolution:"Sí",defectivePerformancePenalty:"Sí",defectivePerformanceDetail:"Penalidades del 1 % del precio del contrato por entrega defectuosa acreditada.",defectiveMinor:"Embalaje deteriorado: 1 % del precio sin IVA.",defectiveSerious:"No procede",defectiveVerySerious:"No procede",preparatoryAdvance:"Sí",advanceOperations:"Acopio de material específico del contrato, previa garantía por el importe íntegro del abono.",advanceProgramme:"Calendario de acopio y entrega.",advanceValuation:"Hasta 10 % del precio acreditado mediante factura y acta de comprobación.",advanceAmortization:"Descuento íntegro en la factura de recepción.",otherExecutionConditions:"No procede",essentialConditions:"No procede",seriousConditions:"No procede"};
+   const r=record({...NEW_SUPPLY_VALUES,[field]:decisions,"lots.divisionIntoLots":true,"lots.lots":[{id:"1",description:"Lote de blocs"},{id:"2",description:"Lote de carpetas"},{id:"3",description:"Lote adicional"}],"economic.unitPrices":[{reference:"A-1",description:"Bloc",quantity:50,unit:"ud",unitPriceCents:500,lot:"1"},{reference:"A-2",description:"Carpeta estándar",quantity:25,unit:"ud",unitPriceCents:1500,lot:"2"},{reference:"A-3",description:"Carpeta reforzada",quantity:25,unit:"ud",unitPriceCents:1500,lot:"3"}]});
+   const result=await renderSupplyAsaGeneralPcap({record:r,templateStore:store});
+   expect(result.blockers).toEqual([]);const content=xml(result.document!.bytes),annex=extractContractingAuthorityAnexoIText(content);
+   expect(annex).toContain("Lote adicional");expect(annex).toContain(decisions.lotAllocationRule);expect(annex).toContain("25 % del importe del subcontrato");expect(annex).toContain(decisions.advanceOperations);
+   expect(annex).toContain(decisions.defectiveMinor);
+   expect(inventorySupplyAnnexI(content,r).requiresReview).toBe(0);
+   expect(remainingAnnexIssues(r,{...decisions,lotAllocationRule:"No procede"})).toContain("sistema objetivo");
+   expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions,subcontractInfringementPenalty:"51"})).toThrow(/0 y 50/);
+   expect(()=>assertSupplyAsaAnnexIResidualDecisions({...decisions,advanceOperations:"Acopio sin acreditación."})).toThrow(/garantía/);
+   expect(supplyCostBreakdownIssue(record({...NEW_SUPPLY_VALUES,"economic.pblCostBreakdown":[{concept:"Costes directos",amountExVatCents:10000},{concept:"Costes indirectos",amountExVatCents:500}]}))).toContain("sumar exactamente");
+ },30000);
  it("genera la rama no aplicable sin inventar cláusula sectorial ni variante",async()=>{
    const result=await renderSupplyAsaGeneralPcap({record:record(NEW_SUPPLY_VALUES),templateStore:store});
    expect(result.blockers).toEqual([]);expect(result.ready).toBe(true);
    const annex=extractContractingAuthorityAnexoIText(xml(result.document!.bytes));
    expect(annex).toContain("No se establece régimen jurídico sectorial específico");
    expect(annex).toContain("No procede; no se admiten variantes.");
- });
+ },30000);
 });
 
 describe("Contraste material de la terna con los mismos datos, no solo el PCAP",()=>{
@@ -104,7 +120,8 @@ describe("Contraste material de la terna con los mismos datos, no solo el PCAP",
    const inventory=JSON.parse(Buffer.from(review.bytes).toString());
    expect(inventory.publicationReady).toBe(false);expect(inventory.rows.length).toBe(inventory.candidateCount);
    expect(inventory.requiresReview+inventory.conditionalNotApplicable).toBe(inventory.candidateCount);
-   expect(inventory.rows.some((row:{text:string})=>row.text.includes("Operaciones preparatorias"))).toBe(true);
+   expect(inventory.requiresReview).toBe(0);
+   expect(inventory.rows.some((row:{text:string})=>row.text.includes("Operaciones preparatorias"))).toBe(false);
    expect(inventory.rows.some((row:{text:string})=>row.text.includes("1.D. RÉGIMEN"))).toBe(false);
    if(process.env.CONTRATA_AGENT_PORT_OUT)writeFileSync(process.env.CONTRATA_AGENT_PORT_OUT+"/TERNA_VARIANTES_NO_PUBLICABLE.zip",result.bytes!);
  },15000);

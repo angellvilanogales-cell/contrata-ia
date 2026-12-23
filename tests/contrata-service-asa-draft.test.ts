@@ -1,3 +1,4 @@
+import { auditDocumentHyphenation } from "../src/application/intake/lb105/DocumentTypography";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -102,6 +103,16 @@ it.skipIf(!asset)("genera dos ternas físicas y separa pago, oferta, sede y pres
     const r=record(fixture), pack=generateServiceAsaDraft(r,base);
     expect(generateServiceAsaDraft(r,base).sha256).toBe(pack.sha256);
     const docs=inspect(pack.bytes);
+    for(const doc of readOdtZip(pack.bytes).filter(e=>e.name.endsWith(".odt"))){
+      expect(auditDocumentHyphenation(doc.bytes)).toEqual([]);
+      const entries=readOdtZip(doc.bytes);
+      const xml=entries.filter(e=>e.name==="styles.xml"||e.name==="content.xml").map(e=>Buffer.from(e.bytes).toString("utf8")).join("\n");
+      const styleName=doc.name==="PCAP_BORRADOR.odt"?"Text_20_body":"Body";
+      const body=xml.match(new RegExp(`<style:style\\b(?=[^>]*style:name="${styleName}")[^>]*>[\\s\\S]*?<\\/style:style>`))?.[0]??"";
+      expect(body).toContain('fo:font-size="10.5pt"');
+      expect(body).toContain('fo:text-align="justify"');
+      expect(body).toContain('fo:hyphenate="false"');
+    }
     const site=fixture["technical.executionLocations"][0]!;
     expect(Object.values(docs).every(text=>text.includes(site))).toBe(true);
     expect(Object.values(docs).some(t=>/CIO Mijas|Ayamonte|Rocío|Cádiz|Sede formativa Mirador/.test(t))).toBe(false);

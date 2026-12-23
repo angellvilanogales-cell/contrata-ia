@@ -1,10 +1,11 @@
+import { applyDocumentTypographyEntries } from "../lb105/DocumentTypography";
 import { readOdtZip, writeOdtZip } from "../lb23/OdtPackageCodec";
 import { CANONICAL_MEMORY_PPT_VISUAL_PROFILE as profile } from "../../../domain/documentModel/CanonicalDocumentVisualProfile";
 import { canonicalMemoryPptStructure, type CanonicalNonPcapDocument, type CanonicalOverlay } from "../../../domain/documentModel/CanonicalMemoryPptStructure";
 
 /** Adapts the body of the verified canonical template only after its identity
- * has been checked. The registered input binary and the style parts are never
- * modified, and no content from a real donor case is introduced. */
+ * has been checked. The registered input binary stays unchanged; only the
+ * generated copy receives the editorial typography profile and content. */
 export function prepareSupplyEditorialLayout(bytes: Uint8Array, document: CanonicalNonPcapDocument, overlays: readonly CanonicalOverlay[]): Uint8Array {
   const entries = readOdtZip(bytes);
   const entry = entries.find(item=>item.name==="content.xml");
@@ -40,5 +41,5 @@ export function prepareSupplyEditorialLayout(bytes: Uint8Array, document: Canoni
     if(start<0)throw new Error("No se localiza el inicio del epígrafe.");
     content=content.slice(0,start)+heading+content.slice(start);
   }
-  return writeOdtZip(entries.map(item=>item.name==="content.xml"?{...item,bytes:Buffer.from(content,"utf8")}:item));
+  return writeOdtZip(applyDocumentTypographyEntries(entries.map(item=>item.name==="content.xml"?{...item,bytes:Buffer.from(content,"utf8")}:item),[profile.styles.body.styleName]));
 }

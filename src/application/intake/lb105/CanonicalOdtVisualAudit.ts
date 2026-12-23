@@ -1,3 +1,4 @@
+import { auditDocumentHyphenationEntries, DOCUMENT_BODY_FONT_SIZE_PT } from "./DocumentTypography";
 import { readOdtZip } from "../lb23/OdtPackageCodec";
 import {
   CANONICAL_DOCUMENT_VISUAL_PROFILE_VERSION,
@@ -31,11 +32,15 @@ function auditTextStyle(allXml:string, role:string, expected:CanonicalTextStyle)
   return blockers;
 }
 
-export function auditCanonicalOdtVisualProfile(bytes:Uint8Array){
+export function auditCanonicalOdtVisualProfile(bytes:Uint8Array, mode:"SOURCE"|"DELIVERY"="SOURCE"){
   const entries=readOdtZip(bytes),content=xml(entries,"content.xml"),styles=xml(entries,"styles.xml"),allXml=`${styles}\n${content}`;
   const blockers:string[]=[];
-  for(const [role,expected] of Object.entries(CANONICAL_MEMORY_PPT_VISUAL_PROFILE.styles))blockers.push(...auditTextStyle(allXml,role,expected));
+  for(const [role,expected] of Object.entries(CANONICAL_MEMORY_PPT_VISUAL_PROFILE.styles))blockers.push(...auditTextStyle(allXml,role,role==="body"&&mode==="DELIVERY"?{...expected,fontSizePt:DOCUMENT_BODY_FONT_SIZE_PT}:expected));
   const bodyStyle = styleBlock(allXml, CANONICAL_MEMORY_PPT_VISUAL_PROFILE.styles.body.styleName);
+  if(mode==="DELIVERY"){
+    if(!has(bodyStyle,"fo:hyphenate","false"))blockers.push("Cuerpo: no se deshabilitó expresamente la división silábica automática.");
+    blockers.push(...auditDocumentHyphenationEntries(entries));
+  }
   const paragraph = CANONICAL_MEMORY_PPT_VISUAL_PROFILE.paragraph;
   if (!has(bodyStyle, "fo:line-height", `${paragraph.lineHeightPercent}%`)) blockers.push("Cuerpo: interlineado distinto de 115%.");
   if (!has(bodyStyle, "fo:margin-bottom", `${paragraph.spaceAfterCm}cm`)) blockers.push("Cuerpo: separación posterior distinta de 0.18cm.");
@@ -52,6 +57,6 @@ export function auditCanonicalOdtVisualProfile(bytes:Uint8Array){
   return{ready:blockers.length===0,scope:"DECLARED_STYLES_AND_PACKAGE_REFERENCES" as const,requiresVisualReview:true as const,version:CANONICAL_DOCUMENT_VISUAL_PROFILE_VERSION,blockers,imageHrefs,embeddedImages:imageEntries.map(item=>item.name)} as const;
 }
 
-export function assertCanonicalOdtVisualProfile(bytes:Uint8Array):void{
-  const audit=auditCanonicalOdtVisualProfile(bytes);if(!audit.ready)throw new Error(`Perfil visual ${audit.version} no conforme: ${audit.blockers.join(" ")}`);
+export function assertCanonicalOdtVisualProfile(bytes:Uint8Array, mode:"SOURCE"|"DELIVERY"="SOURCE"):void{
+  const audit=auditCanonicalOdtVisualProfile(bytes,mode);if(!audit.ready)throw new Error(`Perfil visual ${audit.version} no conforme: ${audit.blockers.join(" ")}`);
 }
