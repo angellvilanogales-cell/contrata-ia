@@ -1,3 +1,4 @@
+import { SUPPLY_ASA_DATA_FIELDS, supplyDataProcessingIssues, completeSupplyDataProcessing } from "./SupplyAsaDataProcessing";
 import { SUPPLY_ASA_TABLE_FIELDS, supplyAnnexTableIssues, completeSupplyAnnexTables } from "./SupplyAsaAnnexTables";
 import { SUPPLY_CHECKBOX_FIELDS, assertSupplyCheckboxChoices, supplyCheckboxIssues, completeSupplyCheckboxes } from "./SupplyAsaAnnexCheckboxes";
 import { REMAINING_ANNEX_FIELDS, assertRemainingAnnexChoices, remainingAnnexIssues, supplyAbnormality, supplyTieBreak } from "./SupplyAsaAnnexRemaining";
@@ -80,7 +81,7 @@ const newFields: readonly SupplyAsaResidualDecisionDefinition[] = [
   {id:"conformityDays",label:"Plazo de aprobación de la conformidad (días naturales desde la entrega efectiva)",control:"TEXT",pattern:/^Plazo para aprobar los documentos que acrediten la conformidad/i},
   ...Object.entries(SUPPLY_VARIANT_PARTS).map(([id,label])=>({id,label,control:"TEXT" as const,pattern:/^En caso afirmativo, indicar/i})),
 ];
-export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices,...newFields,...[...REMAINING_ANNEX_FIELDS,...SUPPLY_ASA_TABLE_FIELDS,...SUPPLY_CHECKBOX_FIELDS].map(([id,label,control])=>({id,label,control,pattern:/^$/}))];
+export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices,...newFields,...[...REMAINING_ANNEX_FIELDS,...SUPPLY_ASA_TABLE_FIELDS,...SUPPLY_CHECKBOX_FIELDS,...SUPPLY_ASA_DATA_FIELDS].map(([id,label,control])=>({id,label,control,pattern:/^$/}))];
 
 export const supplyAsaFundingFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
   { id: "euFundName", label: "Fondo y programa de financiación europea", control: "TEXT", pattern:/^Tipo de Fondo:/i },
@@ -113,7 +114,7 @@ export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts v
   const row=value as Record<string,unknown>;const expected=new Set([...SUPPLY_ASA_ANNEX_I_FORM_DECISIONS,...supplyAsaFundingFormDecisions,...supplyAsaPaymentFormDecisions].map(item=>item.id));
   const unexpected=Object.keys(row).filter(key=>!expected.has(key));if(unexpected.length)throw new Error(`Decisiones residuales no reconocidas: ${unexpected.join(", ")}.`);
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
-  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(Object.hasOwn(SUPPLY_VARIANT_PARTS,definition.id)&&!isYes(row.allowVariants)&&current===undefined)continue;if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
+  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(SUPPLY_ASA_DATA_FIELDS.some(f=>f[0]===definition.id)){if(!isYes(row.personalDataTreatment)){if(current!==undefined&&!isNotApplicable(current))throw new Error(definition.label+": no procede sin encargo.");continue;}if(["dataChainDetail","dataOtherOperations","dataNonAutomatedRisk"].includes(definition.id)&&current===undefined)continue;}if(Object.hasOwn(SUPPLY_VARIANT_PARTS,definition.id)&&!isYes(row.allowVariants)&&current===undefined)continue;if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
   assertRemainingAnnexChoices(row);
   assertSupplyCheckboxChoices(row);
   const dependencies: Record<string,string>={professionalAuthorizationDetail:"professionalAuthorization",specialConditionPenaltiesDetail:"specialConditionPenalties",delayPenaltyDetail:"delayPenalty",defectivePerformanceDetail:"defectivePerformancePenalty",partialPerformanceDetail:"partialPerformancePenalty",environmentalSocialDetail:"environmentalSocialPenalty",insuranceTerms:"insuranceRequired",suspensionSpecialRulesDetail:"suspensionSpecialRules",criticalPartsDetail:"criticalParts",organizationRequirementsDetail:"organizationRequirements"};
@@ -211,7 +212,7 @@ function completeConditionalParagraph(section:string,parent:RegExp,child:RegExp,
   return section.slice(0,found.start)+next+section.slice(found.end);
 }
 function transferAgentConditionalFields(content:string,value:SupplyAsaAnnexIResidualDecisionValues,record?:UniversalEvidenceRecord):string {
-  const issue=record&&(supplyAsaConditionalIssues(record,value)??remainingAnnexIssues(record,value)??supplyAnnexTableIssues(record,value)??supplyCheckboxIssues(record,value));
+  const issue=record&&(supplyAsaConditionalIssues(record,value)??remainingAnnexIssues(record,value)??supplyAnnexTableIssues(record,value)??supplyDataProcessingIssues(record,value)??supplyCheckboxIssues(record,value));
   if(issue)throw new Error(issue);
   const a=annexStart(content,"I"),b=annexStart(content,"II");
   let annex=content.slice(a,b);
@@ -627,5 +628,5 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
     const start = annexStart(content, "I"), end = annexStart(content, "II");
     content = content.slice(0, start) + completePayment(content.slice(start, end), paymentRegime) + content.slice(end);
   }
-  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record){content=completeDocumentDetails(content,record,identity);const a=annexStart(content,"I"),b=annexStart(content,"II");content=content.slice(0,a)+completeSupplyAnnexTables(content.slice(a,b),record,value)+content.slice(b);content=completeSupplyCheckboxes(content,record,value);}entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveAnnualityWidth(content));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
+  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record){content=completeDocumentDetails(content,record,identity);const a=annexStart(content,"I"),b=annexStart(content,"II");content=content.slice(0,a)+completeSupplyAnnexTables(completeSupplyDataProcessing(content.slice(a,b),record,value),record,value)+content.slice(b);content=completeSupplyCheckboxes(content,record,value);}entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveAnnualityWidth(content));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
 }

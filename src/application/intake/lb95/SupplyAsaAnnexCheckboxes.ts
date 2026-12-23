@@ -1,5 +1,6 @@
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { isNotApplicable, isYes } from "./SupplyAsaConditionalFields";
+import { parseSupplyDataOperations,supplyDataProcessingIssues } from "./SupplyAsaDataProcessing";
 import { validatedAnnexValue } from "./SupplyAsaAnnexRemaining";
 
 /** Actual controls in Anexo I of both hash-pinned Junta ASA suministro models
@@ -124,7 +125,11 @@ function decisions(record:UniversalEvidenceRecord,row:Value):{expected:ExpectedM
   if(/^(?:sí|si|no)$/iu.test(str(row.subcontractInfringementResolution)))expected.set(19,choice(isYes(row.subcontractInfringementResolution),"La resolución por la obligación principal requiere elección expresa; no se activa por defecto."));
   else unknown([19],"9: confirme si se establece resolución por infracción de la obligación principal de subcontratación.");
   const data=Array.from({length:20},(_,i)=>20+i);
-  if(/^no$/iu.test(str(row.personalDataTreatment)))set(data,choice(false,"15.C inactivo: decisión validada de inexistencia de encargo por cuenta del responsable.",true));
+  if(/^no$/iu.test(str(row.personalDataTreatment))){const issue=supplyDataProcessingIssues(record,row);if(issue)unknown(data,"15.C: "+issue);else set(data,choice(false,"15.C inactivo: decisión validada de inexistencia de encargo por cuenta del responsable.",true));}
+  else if(isYes(row.personalDataTreatment)){
+    try{const issue=supplyDataProcessingIssues(record,row);if(issue)throw Error(issue);const selected=parseSupplyDataOperations(row);for(const id of data)expected.set(id,choice(selected.includes(id),"15.C: selección expresa y conciliada con D19."));}
+    catch(e){unknown(data,"15.C: "+(e as Error).message);}
+  }
   else unknown(data,"15.C: si hay encargo, deben completarse las operaciones de tratamiento junto a 15.A–E; no se deducen ni marcan por defecto.");
   return {expected,issues,reservedLots};
 }

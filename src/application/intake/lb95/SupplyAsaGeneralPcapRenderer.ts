@@ -1,3 +1,4 @@
+import { applySupplyAsaAnnexEditorialEntries } from "./SupplyAsaAnnexEditorial";
 import { applyDocumentTypographyEntries, auditDocumentHyphenationEntries } from "../lb105/DocumentTypography";
 import { JDA_SUPPLY_ASA_2026 } from "../../../domain/documentModel/JdaSupplyAsaOctober2026Model";
 import { readOdtZip, writeOdtZip } from "../lb23/OdtPackageCodec";
@@ -237,7 +238,7 @@ export async function renderSupplyAsaGeneralPcap(input: { record: UniversalEvide
     if (!residual.ready) throw new Error(`Auditoría residual PCAP: ${residual.blockers.join(" ")}`);
     // Source and legal materialization have already passed the official-model
     // guards. Disable hyphenation only on the final editable copy.
-    const finalEntries = applyDocumentTypographyEntries(readOdtZip(completed.bytes), ["Text_20_body","Normal"]);
+    const finalEntries = applyDocumentTypographyEntries(applySupplyAsaAnnexEditorialEntries(readOdtZip(completed.bytes)), ["Text_20_body","Normal"]);
     const typographyBlockers=auditDocumentHyphenationEntries(finalEntries);
     if(typographyBlockers.length)throw new Error(typographyBlockers.join(" "));
     const bytes=writeOdtZip(finalEntries);

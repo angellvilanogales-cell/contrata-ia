@@ -1,3 +1,4 @@
+import { assertSupplyGuidedDataFacts, SUPPLY_GUIDED_DATA_FACTS } from "../lb119/SupplyGuidedDataFacts";
 import { evaluatePriceRevisionDecision } from "../lb116/PriceRevisionDecisionEngine";
 import { evaluateDataProtectionSecurity } from "../lb119/DataProtectionSecurityEngine";
 import { parseServiceTenderOptions, parseServiceConsequences } from "../lb96/ServiceAsaTenderDecisions";
@@ -62,6 +63,8 @@ export function declareUniversalUiEvidence(mutation: UniversalUiDraftMutation, a
     parseServiceConsequences(mutation.value);
   } else if (mutation.fieldPath === "service.priceRevisionFacts") {
     const value=mutation.value as Parameters<typeof evaluatePriceRevisionDecision>[0];if(value.contractType!=="SERVICE")throw Error("La decisión de revisión no es de servicios.");evaluatePriceRevisionDecision(value);
+  } else if (mutation.fieldPath === SUPPLY_GUIDED_DATA_FACTS) {
+    assertSupplyGuidedDataFacts(mutation.value);
   } else if (mutation.fieldPath === "service.guidedDataFacts") {
     evaluateDataProtectionSecurity(mutation.value as Parameters<typeof evaluateDataProtectionSecurity>[0]);
   } else if (mutation.fieldPath === "service.invoiceDir3") {
@@ -90,6 +93,7 @@ export function validateUniversalUiEvidence(field: EvidenceField<unknown>, revie
   if (field.value === null || field.value === undefined) throw new Error(`No se puede validar ${field.key} sin valor.`);
   if (!reviewerId.trim()) throw new Error("La identidad de la persona revisora es obligatoria.");
   if (field.key === LB120_CONSENT_FIELD) assertLB120ConsentRecord(field.value, reviewerId);
+  if(field.key===SUPPLY_GUIDED_DATA_FACTS)assertSupplyGuidedDataFacts(field.value);
   return {
     ...field,
     status: "HUMAN_VALIDATED",

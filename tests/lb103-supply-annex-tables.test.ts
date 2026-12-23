@@ -66,8 +66,7 @@ describe("Anexo I suministro ASA: celdas, formas y límites de aplicación",()=>
   expect(odtContentXmlToText(table(generated,"Tabla22"))).toContain("2 % del precio sin IVA");
   expect(inventorySupplyAnnexTables(generated,record(positive)).rows.some(x=>x.table==="Tabla22"&&x.classification==="REQUIRES_REVIEW")).toBe(false);
   const data={...choices,personalDataTreatment:"Sí"};
-  const active=replaceAnnex(original,data);
-  expect(inventorySupplyAnnexTables(active,record(data)).rows.filter(x=>x.table==="Tabla2"&&x.classification==="REQUIRES_REVIEW")).toHaveLength(9);
+  expect(()=>replaceAnnex(original,data)).toThrow("D19");
  });
  const actual=process.env.CONTRATA_ANNEX_BASELINE_ZIP;
  it.skipIf(!actual||!existsSync(actual))("reclasifica el ZIP realmente descargado en Render sin perder sus anexos",()=>{

@@ -1,6 +1,7 @@
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { odtContentXmlToText } from "../lb35/JuntaSupplyAsaAnexoIResidualAudit";
 import { isNotApplicable, isYes } from "./SupplyAsaConditionalFields";
+import { parseSupplyDataCategories, supplyDataProcessingIssues } from "./SupplyAsaDataProcessing";
 import { validatedAnnexValue } from "./SupplyAsaAnnexRemaining";
 
 /** These data are not derivable from a DIR3 code or generic graded penalty.
@@ -56,6 +57,7 @@ function expectedDir3(_record:UniversalEvidenceRecord,residual:Decisions):readon
 }
 export function supplyAnnexTableIssues(record:UniversalEvidenceRecord,residual:Decisions):string|undefined {
   const [manager,processor,accountant]=expectedDir3(record,residual);
+  const dataIssue=supplyDataProcessingIssues(record,residual);if(dataIssue)return dataIssue;
   if(!realText(manager![1]))return "Anexo I §11: falta la denominación validada del órgano gestor/órgano de contratación.";
   if(!realText(processor![1]))return "Anexo I §11: confirme la denominación oficial de la unidad tramitadora asociada al DIR3.";
   if(!realText(accountant![1]))return "Anexo I §11: confirme la denominación oficial de la oficina contable asociada al DIR3. No se presupone la oficina impresa en el modelo.";
@@ -150,6 +152,7 @@ export function completeSupplyAnnexTables(annexXml:string,record:UniversalEviden
     }
     if(t.role==="PENALTIES")return replaceBody(t,explicitNo(residual.defectivePerformancePenalty)?[inactivePenalty]:parseSupplyDefectivePenaltyTable(residual.penaltyTableRows));
     if(t.role==="DATA_CATEGORIES"&&explicitNo(residual.personalDataTreatment))return replaceBody(t,[inactiveCategories]);
+    if(t.role==="DATA_CATEGORIES"&&isYes(residual.personalDataTreatment)){const issue=supplyDataProcessingIssues(record,residual);if(issue)throw Error(issue);return replaceBody(t,parseSupplyDataCategories(residual));}
     if(t.role==="DATA_OPERATIONS"&&explicitNo(residual.personalDataTreatment)){
       const preceding=annexXml.slice(Math.max(0,t.start-1500),t.start);
       return visible(preceding).includes(inactiveOperations)?t.xml:'<text:p text:style-name="Text_20_body">'+escape(inactiveOperations)+'</text:p>'+t.xml;
@@ -190,6 +193,9 @@ export function inventorySupplyAnnexTables(contentXml:string,record:UniversalEvi
       try{rows=parseSupplyDefectivePenaltyTable(residual.penaltyTableRows);}catch{/* row-level audit below also captures invalid data */}
       if(rows.length!==tbl.rows.length-1||!rows.length)result.push({section:sectionLabel,table:tbl.name,row:0,column:0,kind:"TABLE_CELL",text:"Número de filas de penalidades no conciliado",classification:"REQUIRES_REVIEW",reason:"La tabla debe contener exactamente las penalidades previamente validadas."});
     }
+    if(tbl.role==="DATA_CATEGORIES"&&isYes(residual.personalDataTreatment)){
+      try{const expected=parseSupplyDataCategories(residual);if(expected.length!==tbl.rows.length-1)throw Error("Número de filas de categorías no conciliado");}catch(e){result.push({section:sectionLabel,table:tbl.name,row:0,column:0,kind:"TABLE_CELL",text:"Tabla de categorías",classification:"REQUIRES_REVIEW",reason:(e as Error).message});}
+    }
     for(const [r,row] of tbl.rows.entries())for(const [c,cell] of row.cells.entries()){
       const text=cell.content;
       if(cell.covered){add(cell,r,c,"STRUCTURAL","Celda cubierta por una combinación de columnas/filas: no es un campo de datos.");continue;}
@@ -207,6 +213,12 @@ export function inventorySupplyAnnexTables(contentXml:string,record:UniversalEvi
         const value=wanted[r-1]?.[c];
         if(!value||normalized(value)!==text)add(cell,r,c,"REQUIRES_REVIEW","La celda no coincide con la fila de penalidades expresamente validada.");
         else add(cell,r,c,"RESOLVED","Dato de la tabla de penalidades trasladado de la decisión validada.");
+        continue;
+      }
+      if(tbl.role==="DATA_CATEGORIES"&&r>0&&isYes(residual.personalDataTreatment)){
+        let expected:readonly Triple[]=[];try{expected=parseSupplyDataCategories(residual);}catch{/* invalid data */}
+        if(!expected[r-1]?.[c]||normalized(expected[r-1]![c]!)!==text)add(cell,r,c,"REQUIRES_REVIEW","La celda no coincide con las categorías previamente validadas.");
+        else add(cell,r,c,"RESOLVED","Categorías trasladadas de la decisión validada.");
         continue;
       }
       const conditional=(tbl.role==="PENALTIES"&&r>0&&explicitNo(residual.defectivePerformancePenalty))||(tbl.role==="DATA_CATEGORIES"&&r>0&&explicitNo(residual.personalDataTreatment));

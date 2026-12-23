@@ -58,7 +58,7 @@ export function remainingAnnexIssues(record:UniversalEvidenceRecord,value:Readon
       if(!chosen.length&&!isNotApplicable(value[key]))return "Condiciones especiales: la calificación debe validarse primero en D13.";
     }
   }
-  if(isYes(value.personalDataTreatment))return "Datos personales: la generación con encargo de tratamiento requiere completar y verificar los apartados 15.A–E (operaciones, colectivos, categorías, disposición y riesgos). No se presume el nivel de riesgo.";
+
 }
 export function assertRemainingAnnexChoices(row:Readonly<Record<string,unknown>>) {
   const n=String(row.subcontractInfringementPenalty??"").trim().replace(",",".");

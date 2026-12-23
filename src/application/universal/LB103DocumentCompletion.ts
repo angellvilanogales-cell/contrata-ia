@@ -1,3 +1,5 @@
+import { supplyDataProcessingIssues } from "../intake/lb95/SupplyAsaDataProcessing";
+import { assertSupplyGuidedDataFacts, SUPPLY_GUIDED_DATA_FACTS } from "../intake/lb119/SupplyGuidedDataFacts";
 import { supplyAnnexTableIssues } from "../intake/lb95/SupplyAsaAnnexTables";
 import { supplyCheckboxIssues } from "../intake/lb95/SupplyAsaAnnexCheckboxes";
 import { remainingAnnexIssues, supplyCostBreakdownIssue, supplyAbnormality } from "../intake/lb95/SupplyAsaAnnexRemaining";
@@ -55,6 +57,9 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
   const journey = evaluateSupplyUserJourney(record);
   const divided = record.fields["lots.divisionIntoLots"]?.value === true;
   const needsBasedSupply = record.fields["economic.needsBasedContractDa33"]?.value === true;
+  const residual=record.fields["administrative.pcapAnnexIResidualDecisions"]?.value as Record<string,unknown>|undefined;
+  const guidedData=record.fields[SUPPLY_GUIDED_DATA_FACTS];
+  const positive=/^Tratamiento por cuenta de la Administración/i.test(String(record.fields["dataProtection.processingScenario"]?.value??""))||/^s[ií]$/iu.test(String(residual?.personalDataTreatment??""));
   const paths = [...new Set([
     ...journey.stages.filter(stage => stage.id !== "DOCUMENTS" && stage.id !== "FINAL_REVIEW").flatMap(stage => stage.applicablePaths),
     ...supplyAsaPcapRequiredFieldPaths().filter(path=>path!=="administrative.pcapAnnexIResidualDecisions"),
@@ -64,6 +69,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     "economic.pblCostBreakdown",
     ...(!supplyAbnormality(record) ? ["criteria.abnormallyLowTenderParameters"] : []),
     ...(needsBasedSupply ? ["criteria.abnormallyLowTenderParameters"] : []),
+    ...(positive||guidedData?.value!==undefined?[SUPPLY_GUIDED_DATA_FACTS]:[]),
     "administrative.pcapAnnexIResidualDecisions",
   ])].filter(path => path !== "lots.noDivisionJustification" || !divided);
   const fields = paths.map(fieldPath => {
@@ -73,6 +79,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
     let contentHelp: string | undefined;
     let proposedText: string | undefined;
     let awardCriteriaReviewRequired = false;
+    let dataReviewRequired = false;
     const fundingEu = record.fields["economic.fundingSource"]?.value === "EU_FUNDS";
     const additionalAnnexRows = fieldPath === "administrative.pcapAnnexIResidualDecisions" ? [...supplyAsaPaymentFormDecisions, ...(fundingEu ? supplyAsaFundingFormDecisions : [])] : [];
     let marketCatalogue: Parameters<typeof draftSupplyMarketNarrative>[0] | undefined;
@@ -95,7 +102,12 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       }
     }
     if (fieldPath === "administrative.pcapAnnexIResidualDecisions" && field?.value !== undefined) {
-      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value) ?? remainingAnnexIssues(record,field.value) ?? supplyAnnexTableIssues(record,field.value) ?? supplyCheckboxIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
+      try { assertSupplyAsaAnnexIResidualDecisions(field.value); contentHelp = supplyAsaAnnexIAdditionalIssues(field.value,fundingEu) ?? supplyAsaConditionalIssues(record,field.value) ?? remainingAnnexIssues(record,field.value) ?? supplyAnnexTableIssues(record,field.value) ?? supplyDataProcessingIssues(record,field.value) ?? supplyCheckboxIssues(record,field.value); semanticReady = !contentHelp; } catch (error) { semanticReady = false; contentHelp = error instanceof Error ? error.message : String(error); }
+    }
+    if(fieldPath===SUPPLY_GUIDED_DATA_FACTS){
+      try{assertSupplyGuidedDataFacts(field?.value);if(field?.status!=="HUMAN_VALIDATED"||!field.humanValidated)throw Error("Falta confirmación humana.");}
+      catch{semanticReady=false;dataReviewRequired=true;contentHelp="Recupere y confirme los hechos del paso 7, Datos y seguridad (D19), antes de generar el Anexo I. No se presume el encargo ni la categoría ENS.";}
+      if(semanticReady&&/^Tratamiento por cuenta de la Administración/i.test(String(record.fields["dataProtection.processingScenario"]?.value??""))&&(field?.value as {dataScenario:string}).dataScenario!=="PROCESSOR"){semanticReady=false;dataReviewRequired=true;contentHelp="El escenario de tratamiento previo y los hechos de D19 no coinciden. Revise Datos y seguridad."; }
     }
     if (fieldPath === "economic.pblCostBreakdown") { contentHelp=supplyCostBreakdownIssue(record);semanticReady=!contentHelp; }
     if (fieldPath === "execution.paymentRegime" && !parseSupplyPaymentRegime(field?.value)) {
@@ -183,7 +195,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       (typeof field.value !== "string" || Boolean(field.value.trim())) && (!Array.isArray(field.value) || field.value.length > 0);
     return { fieldPath, label: marketCatalogue ? "Justificación del precio a partir de las referencias de mercado" : definition?.label ?? fieldPath, control: definition?.control ?? "TEXTAREA",
       options: definition && "options" in definition ? definition.options : undefined,
-      contentIssue: contentHelp, awardCriteriaReviewRequired, modificationProposal,
+      contentIssue: contentHelp, awardCriteriaReviewRequired, dataReviewRequired, modificationProposal,
       proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
       rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows] : undefined,
