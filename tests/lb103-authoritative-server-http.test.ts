@@ -97,6 +97,22 @@ describe("LB103 · runtime HTTP autoritativo", () => {
       expect(awardScript.status).toBe(200);
       expect(await awardScript.text()).toContain("Criterios de adjudicación");
 
+      // Same persisted case; the read-only projection must not repeat its data,
+      // grant final approval, or change its evidence.
+      const priorToMatrix = JSON.stringify(store.get("EXP-HTTP12345678"));
+      const matrixUrl = `${base}/api/adaptive/cases/EXP-HTTP12345678/document-question-matrix`;
+      const questionMatrixResponse = await fetch(matrixUrl);
+      expect(questionMatrixResponse.status).toBe(200);
+      expect(questionMatrixResponse.headers.get("cache-control")).toBe("no-store");
+      const questionMatrix = await questionMatrixResponse.json() as any;
+      expect(questionMatrix.rows.length).toBeGreaterThan(0);
+      expect(questionMatrix.summary.total).toBe(questionMatrix.rows.length);
+      expect(JSON.stringify(questionMatrix)).not.toContain("Suministro de consumibles y materiales");
+      expect(JSON.stringify(questionMatrix)).not.toContain("reviewer-http");
+      expect(JSON.stringify(store.get("EXP-HTTP12345678"))).toEqual(priorToMatrix);
+      expect((await fetch(matrixUrl, {headers:{authorization:"Bearer invalid-integration-test"}})).status).toBe(401);
+      expect((await fetch(`${base}/api/adaptive/cases/EXP-INEXISTENTE/document-question-matrix`)).status).toBe(404);
+
       const response = await fetch(`${base}/api/adaptive/cases/EXP-HTTP12345678/lb103-preflight`);
       expect(response.status).toBe(200);
       const preflight = await response.json() as any;

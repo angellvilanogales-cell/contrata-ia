@@ -95,6 +95,7 @@ describe("LB103 nuevo expediente y selección física", () => {
         "technical.supplyVariant": {...completionRecord.fields["technical.supplyVariant"]!, value:"CATALOGUE_NEEDS"},
         "technical.hasSuccessiveOrders": {...completionRecord.fields["technical.supplyVariant"]!, key:"technical.hasSuccessiveOrders", value:true},
         "economic.priceDeterminationRegime": {...completionRecord.fields["economic.priceDeterminationRegime"]!, value:"Precios unitarios por referencia."},
+        "administrative.pcapAnnexIResidualDecisions": {...completionRecord.fields["administrative.pcapAnnexIResidualDecisions"]!,value:{...NEW_SUPPLY_VALUES["administrative.pcapAnnexIResidualDecisions"] as object,unitRateCapBinding:"Sí"}},
       }});
       expect(reviewedAward.blockers).toEqual([]);
       expect(reviewedAward.ready).toBe(true);

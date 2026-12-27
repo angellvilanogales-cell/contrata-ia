@@ -14,7 +14,8 @@ var common=[
 ];
 var fundingChoice=["economic.fundingSource","Fuente de financiación","select",["AUTOFINANCED","EU_FUNDS"],["Fondos propios","Fondos europeos"]];
 var euFields=[
- ["fund","Fondo y programa (FEDER, FSE+, MRR u otro, nombre acreditado)","text"],
+ ["fund","Fondo y programa EXACTO según acto de financiación (p. ej., Programa FSE+ de Andalucía 2021-2027; FSE+ EaSI es distinto)","text"],
+ ["managementMode","Modalidad de gestión acreditada en la resolución o acuerdo","select",["SHARED_ANDALUCIA","DIRECT_EU","PRTR_MRR","OTHER","UNKNOWN"],["Gestión compartida · programa de Andalucía","Gestión directa de la Unión Europea (p. ej., EaSI)","MRR / PRTR","Otro modo de gestión","Pendiente de acreditar (sin emblemas por analogía)"]],
  ["percent","Porcentaje de cofinanciación acreditado (%)","percent"],
  ["operationReference","Referencia de la resolución de financiación y de la operación","textarea"],
  ["obligations","Obligaciones específicas de financiación: publicidad, trazabilidad, comprobación y conservación documental","textarea"],
@@ -146,7 +147,8 @@ function collect(){
  var x=fields(form,common,optional);
  var funding=input(form.querySelector('[data-field="economic.fundingSource"]'));x["economic.fundingSource"]=funding;
  if(funding==="EU_FUNDS"){
-   var eu=fields(form,euFields,["prtrMeasures","arbitrationDetails"]);
+   var eu=fields(form,euFields,["managementMode","prtrMeasures","arbitrationDetails"]);
+   if(!eu.managementMode)eu.managementMode="UNKNOWN";
    eu.prtr=eu.prtr==="Sí";eu.arbitration=eu.arbitration==="Sí";
    if(eu.prtr&&!eu.prtrMeasures)throw Error("Concreta las medidas PRTR acreditadas en el expediente.");
    if(eu.arbitration&&!eu.arbitrationDetails)throw Error("Concreta el fundamento y las condiciones del arbitraje.");
@@ -338,6 +340,8 @@ function prepResults(p){
    extra.forEach(function(d){attachments.append(element("li",d.name+" · "+d.sha256));});
    result.append(element("p","Complemento: texto para trasladar al anuncio oficial tras revisión. No es el anuncio completo.","info"),attachments);
  }
+ if(p.legalOverlay){var legal=p.legalOverlay,overlay=element("fieldset"),confirmed=legal.status==="APPLIED_VALIDATED_PENALTIES",source=element("a","RDL 39/2026, disposición final segunda · BOE");source.href="https://www.boe.es/buscar/doc.php?id=BOE-A-2026-24121";source.target="_blank";source.rel="noopener noreferrer";
+  overlay.append(element("legend","Actualización jurídica del modelo oficial"),element("p",(confirmed?"Actualización aplicada y penalidad específica validada.":"Actualización aplicada; queda pendiente la penalidad específica.")+" El modelo original se conserva y la actualización se aplica a la copia generada. No equivale a aprobación jurídica institucional.",confirmed?"info":"warning"),element("p","Versión: "+legal.id+" · Vigencia: "+legal.effective+" · LCSP, artículos "+(legal.articles||[]).join(", ")+"."),source);result.append(overlay);}
  if(p.branding){var b=p.branding,brand=element("fieldset");brand.append(element("legend","Emblemas oficiales del fondo"),element("p",b.assets?.length?"Recursos gráficos acreditados: "+b.profile+". Confirme su correspondencia con la operación.":"No se han incorporado emblemas específicos sin acreditar.",b.assets?.length?"info":"warning"));(b.assets||[]).forEach(function(x){brand.append(element("p",x.label+" · "+x.derivation));});result.append(brand);}
  if(p.operativity){var o=p.operativity,operativity=element("fieldset");operativity.append(element("legend","Simulación técnica de operatividad"),element("p","Pruebas reproducibles sobre los datos y documentos de esta versión. No son adjudicación, fiscalización ni aprobación de los pliegos.","info"));
    (o.checks||[]).forEach(function(c){var labels={COMPROBADO_TECNICAMENTE:"Comprobado técnicamente",REQUIERE_REVISION:"Requiere revisión",DISCREPANCIA:"Discrepancia",NO_APLICABLE:"No aplica"};operativity.append(element("p",(labels[c.status]||c.status)+": "+c.detail,c.status==="COMPROBADO_TECNICAMENTE"?"ok":c.status==="NO_APLICABLE"?"muted":"warning"));});
@@ -348,6 +352,7 @@ function prepResults(p){
  var check=element("input");check.type="checkbox";check.id="serv-d20-confirm-check";
  var label=element("label",extra.length?" He revisado los tres ODT y el texto para el anuncio de esta versión. No estoy aprobando su publicación.":" He revisado los tres ODT de esta versión. No estoy aprobando su publicación.");label.prepend(check);check.onchange=function(){confirm.disabled=!(downloaded&&check.checked);};
  result.append(download,label,confirm);
+ document.dispatchEvent(new CustomEvent("contrata-ia:actual-document-preview",{detail:{caseId:id,mode:"service",packageSha256:p.packageSha256,documents:p.documents,pendingCount:(p.pending||[]).length}}));
  download.onclick=async function(){
   try{
    var r=await request("download",{revision:p.revision,packageSha256:p.packageSha256});var blob=await r.blob();
@@ -392,7 +397,14 @@ function bootstrap(){
      status((state.compatibilityReason||"El expediente seleccionado no corresponde a este perfil.")+" Sus datos no se han modificado.","warning");
      if(state.lotReadiness?.active){
        var lotInfo=element("fieldset");lotInfo.append(element("legend","Comprobación de datos de los lotes"),element("p",state.lotReadiness.setupReady?"Objeto, CPV y reparto del PBL coherentes. Esto no habilita la generación física por lotes.":"Quedan datos de los lotes por comprobar en los pasos de origen.","info"));
-       state.lotReadiness.lots.forEach(function(l){lotInfo.append(element("p",l.name+" · "+l.cpvs.join(", ")+(l.pblVatIncludedCents===undefined?"":" · "+new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(l.pblVatIncludedCents/100))));});
+       var euro=function(c){return new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(c/100);};
+       state.lotReadiness.lots.forEach(function(l){
+         lotInfo.append(element("p",l.name+" · "+(l.cpvDetails||l.cpvs.map(function(code){return {code:code,officialDescription:""};})).map(function(c){return c.code+(c.officialDescription?" · "+c.officialDescription:"");}).join("; ")+(l.pblVatIncludedCents===undefined?"":" · PBL con IVA: "+euro(l.pblVatIncludedCents))));
+         if(l.economics){var e=l.economics;lotInfo.append(element("p","Base sin IVA "+euro(e.initialNetCents)+" · IVA "+euro(e.vatCents)+" · prórrogas "+euro(e.extensionsCents)+" · modificaciones "+euro(e.modificationsCents)+" · opciones "+euro(e.optionsCents)+" · otros "+euro(e.otherCents)+" · VE "+euro(e.estimatedValueCents),"muted"));}
+       });
+       if(state.lotReadiness.aggregateEstimatedValueCents!==undefined)lotInfo.append(element("p","Valor estimado agregado sin IVA: "+euro(state.lotReadiness.aggregateEstimatedValueCents)+(state.lotReadiness.asaEligibleByAmount===true?" · inferior al umbral cuantitativo de ASA (restan requisitos legales).":state.lotReadiness.asaEligibleByAmount===false?" · alcanza o supera el umbral cuantitativo de ASA.":" · componentes sin conciliar; no decide procedimiento."),"info"));
+       if(state.lotReadiness.economicReady)lotInfo.append(element("p","Desglose económico por lote reconciliado con las magnitudes globales. La generación física continúa sin habilitarse.","info"));
+       (state.lotReadiness.economicPending||[]).forEach(function(t){lotInfo.append(element("p",t+" Revise Presupuesto si ya dispone de los datos.","warning"));});
        state.lotReadiness.issues.forEach(function(t){lotInfo.append(element("p",t,"warning"));});
        state.lotReadiness.remainingPhysicalCoverage.forEach(function(t){lotInfo.append(element("p",t,"muted"));});form.append(lotInfo);
      }
@@ -408,6 +420,7 @@ function bootstrap(){
    save.disabled=true;prepare.disabled=true;
    var editVersion=edits,response=await request("save",{revision:state.revision,confirmData:true,values:collect()});
    state=response;loaded=editVersion===edits;preview=null;downloaded=false;result.replaceChildren();
+   document.dispatchEvent(new CustomEvent("contrata-ia:document-evidence-updated",{detail:{caseId:id}}));
    status(loaded?"Datos guardados. Ya puede comprobar el borrador.":"Se guardó la versión anterior; todavía hay cambios sin guardar.",loaded?"ok":"warning");
   }catch(e){status(e.message,"warning");}finally{save.disabled=false;prepare.disabled=false;}
  };

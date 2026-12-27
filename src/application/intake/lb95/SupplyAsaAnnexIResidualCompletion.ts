@@ -1,8 +1,11 @@
+import { parseEqualPayPenalty } from "../lb105/EqualPayLegalOverlay";
+import { EU_MANAGEMENT_LABELS, isEuManagementMode } from "../lb96/ServiceAsaEuFunding";
+import { hasSpecificFundingReference } from "../lb96/ServiceAsaEuBranding";
 import { SUPPLY_ASA_DATA_FIELDS, supplyDataProcessingIssues, completeSupplyDataProcessing } from "./SupplyAsaDataProcessing";
 import { SUPPLY_ASA_TABLE_FIELDS, supplyAnnexTableIssues, completeSupplyAnnexTables } from "./SupplyAsaAnnexTables";
 import { SUPPLY_CHECKBOX_FIELDS, assertSupplyCheckboxChoices, supplyCheckboxIssues, completeSupplyCheckboxes } from "./SupplyAsaAnnexCheckboxes";
 import { REMAINING_ANNEX_FIELDS, assertRemainingAnnexChoices, remainingAnnexIssues, supplyAbnormality, supplyTieBreak } from "./SupplyAsaAnnexRemaining";
-import { assertConditionalDetail, isYes, isNotApplicable, SUPPLY_VARIANT_PARTS, supplyVariantLines, supplyAsaConditionalIssues } from "./SupplyAsaConditionalFields";
+import { assertConditionalDetail, isYes, isNotApplicable, SUPPLY_VARIANT_PARTS, supplyVariantLines, supplyAsaConditionalIssues, hasSupplyUnitPriceRegime } from "./SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime } from "./SupplyAsaDocumentConsistency";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { normalizeSupplyDocumentaryText } from "../lb94/SupplyDocumentaryText";
@@ -12,7 +15,7 @@ import { computeOdtStyleFingerprint } from "../lb23/UniversalOdtProductionRender
 import { auditJdaSupplyAsaRenderedOdt } from "../lb35/JuntaSupplyAsaAnexoIResidualAudit";
 
 export type SupplyAsaResidualControl = "TEXT" | "YES_NO";
-export interface SupplyAsaResidualDecisionDefinition { id:string; label:string; control:SupplyAsaResidualControl; pattern:RegExp; }
+export interface SupplyAsaResidualDecisionDefinition { id:string; label:string; control:SupplyAsaResidualControl; pattern:RegExp; evidenceOnly?:boolean; }
 
 /** Ordered exactly as the authority-owned residual fields occur in the official Annex I. */
 export const SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS: readonly SupplyAsaResidualDecisionDefinition[] = [
@@ -79,13 +82,16 @@ const additionalChoices: readonly SupplyAsaResidualDecisionDefinition[] = [
 const newFields: readonly SupplyAsaResidualDecisionDefinition[] = [
   {id:"sectoralRegime",label:"Régimen jurídico específico por razón del objeto (norma, precepto y alcance, o No procede)",control:"TEXT",pattern:/^1\.D\.\s*RÉGIMEN JURÍDICO ESPECÍFICO/i},
   {id:"conformityDays",label:"Plazo de aprobación de la conformidad (días naturales desde la entrega efectiva)",control:"TEXT",pattern:/^Plazo para aprobar los documentos que acrediten la conformidad/i},
+  {id:"unitRateCapBinding",label:"¿Los precios unitarios del catálogo son topes vinculantes para cada oferta?",control:"YES_NO",pattern:/^$/},
   ...Object.entries(SUPPLY_VARIANT_PARTS).map(([id,label])=>({id,label,control:"TEXT" as const,pattern:/^En caso afirmativo, indicar/i})),
 ];
-export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,...additionalChoices,...newFields,...[...REMAINING_ANNEX_FIELDS,...SUPPLY_ASA_TABLE_FIELDS,...SUPPLY_CHECKBOX_FIELDS,...SUPPLY_ASA_DATA_FIELDS].map(([id,label,control])=>({id,label,control,pattern:/^$/}))];
+export const SUPPLY_ASA_ANNEX_I_FORM_DECISIONS = [...SUPPLY_ASA_ANNEX_I_RESIDUAL_DECISIONS,{id:"equalPayPenalties",label:"Penalidad específica por igualdad y transparencia retributiva (art. 201 LCSP)",control:"TEXT" as const,pattern:/^$/,evidenceOnly:true},...additionalChoices,...newFields,...[...REMAINING_ANNEX_FIELDS,...SUPPLY_ASA_TABLE_FIELDS,...SUPPLY_CHECKBOX_FIELDS,...SUPPLY_ASA_DATA_FIELDS].map(([id,label,control])=>({id,label,control,pattern:/^$/}))];
 
 export const supplyAsaFundingFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
-  { id: "euFundName", label: "Fondo y programa de financiación europea", control: "TEXT", pattern:/^Tipo de Fondo:/i },
+  { id: "euFundName", label: "Fondo y programa exacto según resolución (p. ej., Programa FEDER de Andalucía 2021-2027; FSE+ EaSI es distinto)", control: "TEXT", pattern:/^Tipo de Fondo:/i },
   { id: "euCofinancingPercent", label: "Porcentaje de cofinanciación acreditado", control: "TEXT", pattern:/^Porcentaje de Cofinanciación:/i },
+  { id: "euManagementMode", label: "Modalidad de gestión acreditada en la resolución o acuerdo", control: "TEXT", pattern:/^$/, evidenceOnly:true },
+  { id: "euOperationReference", label: "Referencia del acto de financiación, acuerdo u operación; o pendiente de acreditar", control: "TEXT", pattern:/^$/, evidenceOnly:true },
 ];
 export const supplyAsaPaymentFormDecisions: readonly SupplyAsaResidualDecisionDefinition[] = [
   { id: "dir3Manager", label: "Código DIR3 del órgano gestor", control: "TEXT", pattern:/^De contratación \(Órgano Gestor\)/i },
@@ -96,6 +102,8 @@ export const supplyAsaPaymentFormDecisions: readonly SupplyAsaResidualDecisionDe
 export function supplyAsaAnnexIAdditionalIssues(value:unknown, europeanFunding:boolean):string|undefined {
   const row=(value??{}) as Record<string,unknown>;
   if(europeanFunding) {
+    if(row.euManagementMode!==undefined&&!isEuManagementMode(row.euManagementMode))return "Seleccione el modo de gestión de los fondos o déjelo expresamente pendiente de acreditar.";
+    if(row.euOperationReference!==undefined&&(typeof row.euOperationReference!=="string"||!row.euOperationReference.trim()||row.euOperationReference.length>8000))return "Indique la referencia del acto de financiación o que está pendiente de acreditar.";
     if(typeof row.euFundName!=="string"||!row.euFundName.trim()||/^(?:No procede|fondos europeos)$/i.test(row.euFundName.trim()))return "Identifique el fondo y el programa acreditados en la resolución de financiación.";
     if(!/^\d{1,3}(?:[.,]\d+)?$/.test(String(row.euCofinancingPercent??""))||
        Number(String(row.euCofinancingPercent).replace(",", "."))>100||Number(String(row.euCofinancingPercent).replace(",", "."))<=0)return "Indique el porcentaje acreditado de cofinanciación europea, sin el signo %.";
@@ -114,7 +122,7 @@ export function assertSupplyAsaAnnexIResidualDecisions(value:unknown): asserts v
   const row=value as Record<string,unknown>;const expected=new Set([...SUPPLY_ASA_ANNEX_I_FORM_DECISIONS,...supplyAsaFundingFormDecisions,...supplyAsaPaymentFormDecisions].map(item=>item.id));
   const unexpected=Object.keys(row).filter(key=>!expected.has(key));if(unexpected.length)throw new Error(`Decisiones residuales no reconocidas: ${unexpected.join(", ")}.`);
   const generic=/(?:según la relación de unidades|documentación técnica|órgano de contratación competente|plazo validado en el expediente|los indicados por el órgano de contratación|las previstas en el PCAP|penalidades proporcionales por incumplimiento)/i;
-  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(SUPPLY_ASA_DATA_FIELDS.some(f=>f[0]===definition.id)){if(!isYes(row.personalDataTreatment)){if(current!==undefined&&!isNotApplicable(current))throw new Error(definition.label+": no procede sin encargo.");continue;}if(["dataChainDetail","dataOtherOperations","dataNonAutomatedRisk"].includes(definition.id)&&current===undefined)continue;}if(Object.hasOwn(SUPPLY_VARIANT_PARTS,definition.id)&&!isYes(row.allowVariants)&&current===undefined)continue;if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
+  for(const definition of SUPPLY_ASA_ANNEX_I_FORM_DECISIONS){const current=row[definition.id];if(definition.id==="equalPayPenalties"){if(current!==undefined&&current!=="")parseEqualPayPenalty(current);continue;}if(SUPPLY_ASA_DATA_FIELDS.some(f=>f[0]===definition.id)){if(!isYes(row.personalDataTreatment)){if(current!==undefined&&!isNotApplicable(current))throw new Error(definition.label+": no procede sin encargo.");continue;}if(["dataChainDetail","dataOtherOperations","dataNonAutomatedRisk"].includes(definition.id)&&current===undefined)continue;}if(Object.hasOwn(SUPPLY_VARIANT_PARTS,definition.id)&&!isYes(row.allowVariants)&&current===undefined)continue;if(definition.id==="unitRateCapBinding"&&current===undefined)continue;if(typeof current!=="string"||!current.trim())throw new Error(`${definition.label}: falta decisión.`);if(/_{3,}|Sí\s*\/\s*No/i.test(current))throw new Error(`${definition.label}: contiene un valor sin resolver.`);if(generic.test(current))throw new Error(`${definition.label}: la propuesta es genérica y debe concretarse para este expediente.`);if(definition.control==="YES_NO"&&!/^(?:Sí|Si|No)$/i.test(current.trim()))throw new Error(`${definition.label}: seleccione Sí o No.`);}
   assertRemainingAnnexChoices(row);
   assertSupplyCheckboxChoices(row);
   const dependencies: Record<string,string>={professionalAuthorizationDetail:"professionalAuthorization",specialConditionPenaltiesDetail:"specialConditionPenalties",delayPenaltyDetail:"delayPenalty",defectivePerformanceDetail:"defectivePerformancePenalty",partialPerformanceDetail:"partialPerformancePenalty",environmentalSocialDetail:"environmentalSocialPenalty",insuranceTerms:"insuranceRequired",suspensionSpecialRulesDetail:"suspensionSpecialRules",criticalPartsDetail:"criticalParts",organizationRequirementsDetail:"organizationRequirements"};
@@ -275,13 +283,13 @@ function rewriteCells(row: string, values: readonly string[]): string {
   let index = 0;
   const changed = row.replace(odtCellPattern, cell => {
     const value = values[index++];
-    if (value === undefined) throw new Error("La tabla del modelo no tiene las cuatro columnas esperadas.");
+    if (value === undefined) throw new Error("La tabla del modelo no tiene el número de columnas esperado.");
     const paragraph = /<text:p\b([^>]*?)(?:\s*\/>|>[\s\S]*?<\/text:p>)/.exec(cell);
     if (!paragraph) throw new Error("La tabla oficial no contiene un párrafo editable en una de sus celdas.");
     const target = paragraph.index;
     return cell.slice(0,target) + `<text:p${paragraph[1]}>${xmlEscape(value)}</text:p>` + cell.slice(target+paragraph[0].length);
   });
-  if (index !== values.length) throw new Error("La tabla del modelo no tiene las cuatro columnas esperadas.");
+  if (index !== values.length) throw new Error("La tabla del modelo no tiene el número de columnas esperado.");
   return changed;
 }
 
@@ -294,14 +302,25 @@ function completeOfficialArticleTable(section: string, title: RegExp, header: re
     hits++;
     const blank = items.find(row => row.index!>heading.index! && !visible(row[0]).trim() && [...row[0].matchAll(odtCellPattern)].length===4);
     if (!blank) throw new Error("La tabla del modelo oficial no tiene una fila de artículos utilizable.");
-    const withRows = table.slice(0,blank.index) + rows.map(row=>rewriteCells(blank[0],row)).join("") + table.slice(blank.index!+blank[0].length);
-    return withRows.slice(0,heading.index) + rewriteCells(heading[0],header) + withRows.slice(heading.index!+heading[0].length);
+    const expanded=(row:string)=>{
+      if(header.length!==5)return row;
+      const cells=[...row.matchAll(odtCellPattern)];
+      if(cells.length!==4)throw new Error("La tabla de oferta unitaria del modelo no tiene cuatro celdas de origen.");
+      // Clone the penultimate, inner-border cell before the last cell.
+      const last=cells[3]!, inner=cells[2]!;
+      return row.slice(0,last.index)+inner[0]+row.slice(last.index);
+    };
+    const withRows = table.slice(0,blank.index) + rows.map(row=>rewriteCells(expanded(blank[0]),row)).join("") + table.slice(blank.index!+blank[0].length);
+    const changed=withRows.slice(0,heading.index) + rewriteCells(expanded(heading[0]),header) + withRows.slice(heading.index!+heading[0].length);
+    // Initial structure only; exact measured widths are applied after the
+    // immutable source style-fingerprint check, just as for annualities.
+    return header.length===5?changed.replace('table:number-columns-repeated="3"','table:number-columns-repeated="4"'):changed;
   });
   if (hits!==1) throw new Error("No se localiza una única tabla de artículos en el anexo del PCAP.");
   return output;
 }
 
-interface SupplyPcapRow { ref: string; label: string; count: number; unit: string; lot: string; net: number; }
+interface SupplyPcapRow { ref: string; label: string; count: number; unit: string; lot: string; net: number; rate: number; }
 function quantityLabel(row:SupplyPcapRow):string {
   const plurals:Readonly<Record<string,string>>={caja:"cajas",bolsa:"bolsas",unidad:"unidades",envase:"envases",rollo:"rollos",paquete:"paquetes",pack:"packs",juego:"juegos",par:"pares",licencia:"licencias",botella:"botellas",sobre:"sobres",kit:"kits",lata:"latas",pieza:"piezas",tubo:"tubos"};
   const unit=row.unit.trim();
@@ -318,7 +337,7 @@ function articleRows(value: unknown): readonly SupplyPcapRow[] {
     if(!ref||!label||!Number.isSafeInteger(quantity)||quantity<=0||!Number.isSafeInteger(price)||price<0||!Number.isSafeInteger(quantity*price)){
       throw new Error("Catálogo del PCAP: revise referencia, descripción, unidades y precio de la fila "+(index+1)+".");
     }
-    return {ref,label,count:quantity,unit:String(r?.unit??r?.unidad??"ud."),lot:String(r?.lot??r?.lote??"").trim(),net:quantity*price};
+    return {ref,label,count:quantity,unit:String(r?.unit??r?.unidad??"ud."),lot:String(r?.lot??r?.lote??"").trim(),net:quantity*price,rate:price};
   });
 }
 
@@ -338,7 +357,13 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
   const european=value("economic.fundingSource")==="EU_FUNDS";
   if(residual) {
     for(const field of supplyAsaFundingFormDecisions) {
-      if(european&&residual[field.id])annex=replaceParagraph(annex,field.pattern,xml=>materialize(xml,visible(xml),residual[field.id]!));
+      if(!european||!residual[field.id]||field.evidenceOnly)continue;
+      const scope=field.id==="euFundName"?[
+        isEuManagementMode(residual.euManagementMode)&&residual.euManagementMode!=="UNKNOWN"?"Gestión: "+EU_MANAGEMENT_LABELS[residual.euManagementMode]:undefined,
+        hasSpecificFundingReference(residual.euOperationReference)?"Referencia de financiación: "+residual.euOperationReference:undefined
+      ].filter(Boolean):[];
+      const val=residual[field.id]!+(scope.length?" · "+scope.join("; "):"");
+      annex=replaceParagraph(annex,field.pattern,xml=>materialize(xml,visible(xml),val));
     }
     const spendingMode=residual.spendingMode;
     if(spendingMode)annex=replaceParagraph(annex,/^Tramitación del gasto:/i,xml=>`${xml.slice(0,xml.indexOf(">")+1)}Tramitación del gasto: ${xmlEscape(spendingMode.toLocaleLowerCase("es-ES"))}.</text:p>`);
@@ -397,8 +422,14 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
   const divided=value("lots.divisionIntoLots")===true;
   const needs=value("economic.needsBasedContractDa33")===true;
   const countingLabel=needs?"Cantidad estimada":"Cantidad firme";
-  const regime=value("economic.priceDeterminationRegime");
-  const unitary=typeof regime==="string"&&/(?:precios?|precio) unitari/i.test(regime);
+  const unitary=hasSupplyUnitPriceRegime(record);
+  const binding=unitary&&isYes(residual?.unitRateCapBinding);
+  const offerQuantityLabel=needs?"Cantidad total estimada (periodo inicial)":"Cantidad total firme (periodo inicial)";
+  const offerRateLabel=binding?"Tope unitario sin IVA (€)":"Precio unitario de referencia sin IVA (€)";
+  const capPolicy=binding
+    ? "Los topes unitarios del Anexo V son límites máximos vinculantes de cada referencia. La superación de cualquiera de ellos se examinará como incumplimiento del pliego, aunque la suma de la oferta sea inferior al presupuesto."
+    : "Los importes unitarios de referencia del Anexo V sirven para estimar el presupuesto; no son topes máximos vinculantes por artículo. Se mantiene el límite presupuestario correspondiente y las demás condiciones de admisibilidad.";
+  const money=(cents:number)=>new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:"always"}).format(cents/100);
   if(rows.length){
     const net = rows.reduce((total,row)=>total+row.net,0);
     const vat = value("economic.initialVatAmountCents");
@@ -418,6 +449,12 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
         allocated=nextAssigned;
         return [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),formatted(rowGross)];
       }));
+  }
+  if(unitary&&rows.length){
+    const moneyParagraph=(xml:string,text:string)=>xml+xml.slice(0,xml.indexOf(">")+1)+xmlEscape(text)+"</text:p>";
+    const anchor=topLevelParagraphs(annex).filter(p=>/^Sistema de determinación del precio/iu.test(visible(p.xml).trim()));
+    if(anchor.length!==1)throw new Error("No se localiza el único sistema de precio del Anexo I para trasladar los topes unitarios.");
+    annex=replaceParagraph(annex,/^Sistema de determinación del precio/iu,xml=>moneyParagraph(xml,"Política de precios unitarios. "+capPolicy+" La comparación económica se efectuará sobre todas las cantidades del periodo inicial indicadas en el Anexo V."));
   }
   if(residual){
     // Materialize only locally scoped authority paragraphs in the two pinned models.
@@ -522,16 +559,23 @@ function completeDocumentDetails(content:string, record:UniversalEvidenceRecord,
       xml=>materialize(xml,visible(xml),"No procede"));
   }
   if(rows.length){
-    const headers=unitary?["Referencia y artículo",countingLabel,"Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"]:
+    const headers=unitary?["Referencia y artículo",offerQuantityLabel,offerRateLabel,"Precio unitario ofertado sin IVA (€)","Importe ofertado sin IVA (€)"]:
       ["Lote","Referencia y artículo",countingLabel,"Importe por artículo (no se solicita)"];
     section=completeOfficialArticleTable(section,/Denominaci[oó]n(?: del)? art[íi]culo/i,headers,
-      rows.map(row=>unitary?[`${divided?row.lot+" · ":""}${row.ref} · ${row.label}`,quantityLabel(row),"________","________"]:
+      rows.map(row=>unitary?[`${divided?row.lot+" · ":""}${row.ref} · ${row.label}`,quantityLabel(row),money(row.rate),"________","________"]:
         [divided?row.lot:"Único",`${row.ref} · ${row.label}`,quantityLabel(row),"No procede"]));
   }
   section=replaceParagraph(section,/^Se compromete,? a ejecutar el contrato/i,xml=>{
     const footnotes=[...xml.matchAll(/<text:note\s[^>]*>[\s\S]*?<\/text:note>/g)].map(note=>note[0]).join("");
-    const description=unitary?" El importe de cada línea resulta de multiplicar la cantidad de licitación por el precio unitario ofertado.":" La oferta se formula por el importe global del suministro o, si hay lotes, del lote al que se presenta.";
-    return `${xml.slice(0,xml.indexOf(">")+1)}La persona licitadora se compromete a realizar el suministro conforme al PCAP y al PPT.${description} Importe total ofertado sin IVA: _______________________ euros (_______ €)${footnotes}.</text:p>`;
+    const description=unitary
+      ?" El importe de cada línea resulta de multiplicar la cantidad de licitación del periodo inicial completo por el precio unitario ofertado. No modifique las cantidades indicadas por la Administración ni las divida por anualidades o remesas. Sume todos los importes de las referencias"+(divided?" del lote al que licita":"")+" para obtener el importe económico de comparación, sin IVA."
+      :" La oferta se formula por el importe global del suministro o, si hay lotes, del lote al que se presenta.";
+    const open=xml.slice(0,xml.indexOf(">")+1);
+    const totals=new Map<string,number>();
+    if(unitary)for(const row of rows){const key=divided?row.lot:"";totals.set(key,(totals.get(key)??0)+row.net);}
+    const budgetLines=unitary?[...totals].map(([lot,amount])=>`Límite presupuestario del periodo inicial sin IVA${lot?" ("+lot+")":""}: ${money(amount)} €.`):[];
+    const lines=unitary?[...budgetLines,capPolicy,...(needs?["Las cantidades indicadas constituyen estimaciones para comparar todas las ofertas. No son un compromiso de consumo; el abono corresponde a las unidades efectivamente solicitadas y recibidas de conformidad, a los precios adjudicados, dentro del presupuesto máximo. El importe de comparación de una oferta no sustituye ese presupuesto máximo."]:[]),"La comprobación de las cantidades, de los límites económicos y, cuando proceda, la presunción de anormalidad del apartado 7.B del Anexo I son controles distintos. Cualquier incidencia se valorará conforme a la LCSP; no se modificará de oficio el contenido de la proposición."]:[];
+    return `${open}La persona licitadora se compromete a realizar el suministro conforme al PCAP y al PPT.${xmlEscape(description)} Importe total ofertado sin IVA: _______________________ euros (_______ €)${footnotes}.</text:p>`+lines.map(line=>open+xmlEscape(line)+"</text:p>").join("");
   });
   if(Array.isArray(criteria)){
     for(const criterion of criteria){
@@ -570,6 +614,48 @@ function improveAnnualityWidth(content:string):string {
     .replace(/\sstyle:rel-column-width="[^"]+"/g,"")).join("")+"</office:automatic-styles>");
 }
 
+/** Widen the reference column and balance the four amount/count columns,
+ * maintaining the original table's total 17 cm width. Clone styles rather
+ * than altering any style shared by another official table. */
+function improveUnitOfferWidth(content:string):string {
+  const start=annexStart(content,"V"),end=annexStart(content,"VI");
+  const section=content.slice(start,end);
+  const hits=[...section.matchAll(odtTablePattern)].filter(table=>visible(table[0]).includes("Precio unitario ofertado sin IVA (€)"));
+  if(!hits.length)return content;
+  if(hits.length!==1)throw new Error("No se localiza una única tabla de oferta unitaria para ajustar la anchura.");
+  const match=hits[0]!, t=match[0];
+  const cols=[...t.matchAll(/<table:table-column\b[^>]*table:style-name="([^"]+)"[^>]*\/>/g)];
+  const source=cols[0]?.[1];
+  if(cols.length!==2||!source||!cols[0]![0].includes('table:number-columns-repeated="4"'))throw new Error("Estructura de columnas de oferta unitaria desconocida.");
+  const style=[...content.matchAll(/<style:style\b[^>]*>[\s\S]*?<\/style:style>/g)].find(m=>m[0].includes(`style:name="${source}"`)&&m[0].includes('style:family="table-column"'));
+  if(!style)throw new Error("No consta el estilo de columnas de la oferta unitaria.");
+  const first=cols[0]!.index!,last=cols[1]!.index!+cols[1]![0].length;
+  const widths=[5,3,3,3,2.998], names=widths.map((_,i)=>"CIOfferUnitCol"+(i+1));
+  if(names.some(name=>content.includes(`style:name="${name}"`)))throw new Error("Estilo de oferta unitaria repetido.");
+  const defined=widths.map((width,i)=>style[0].replace(`style:name="${source}"`,`style:name="${names[i]}"`).replace(/style:column-width="[\d.]+cm"/,`style:column-width="${width.toFixed(3)}cm"`).replace(/\sstyle:rel-column-width="[^"]+"/g,"")).join("");
+  let table=t.slice(0,first)+names.map(name=>`<table:table-column table:style-name="${name}"/>`).join("")+t.slice(last);
+  // The official Annex V sample used inherited Liberation Serif 12pt in
+  // its four cells, unlike the dossier's Source Sans Pro 10.5pt. Use local
+  // styles for our generated table (also keep long multi-page rows together).
+  const pstyle=(name:string,align:string,bold:boolean)=>`<style:style style:name="${name}" style:family="paragraph" style:parent-style-name="Table_20_Contents"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:text-align="${align}"/><style:text-properties style:font-name="Source Sans Pro2" fo:font-size="10.5pt" style:font-size-asian="10.5pt" style:font-size-complex="10.5pt" fo:font-weight="${bold?"bold":"normal"}" style:font-weight-asian="${bold?"bold":"normal"}" style:font-weight-complex="${bold?"bold":"normal"}" fo:color="#000000" fo:hyphenate="false"/></style:style>`;
+  const paragraphStyles=[pstyle("CI_Offer_Header","start",true),pstyle("CI_Offer_Label","start",false),pstyle("CI_Offer_Quantity","center",false),pstyle("CI_Offer_Money","end",false)].join("");
+  const rowStyle='<style:style style:name="CI_Offer_Row" style:family="table-row"><style:table-row-properties fo:keep-together="always"/></style:style>';
+  let rowIndex=0;
+  table=table.replace(odtRowPattern,row=>{
+    const isHeader=rowIndex++===0;
+    let column=0;
+    const updated=row.replace(/<table:table-row\b[^>]*>/,tag=>tag.replace(/\s+table:style-name="[^"]+"/g,"").replace(/>$/,' table:style-name="CI_Offer_Row">'))
+      .replace(odtCellPattern,cell=>{
+        const name=isHeader?"CI_Offer_Header":column===0?"CI_Offer_Label":column===1?"CI_Offer_Quantity":"CI_Offer_Money";
+        column++;
+        return cell.replace(/<text:p\b[^>]*>/,tag=>tag.replace(/\s+text:style-name="[^"]+"/g,"").replace(/>$/,` text:style-name="${name}">`));
+      });
+    return isHeader?`<table:table-header-rows>${updated}</table:table-header-rows>`:updated;
+  });
+  const result=content.slice(0,start+match.index!)+table+content.slice(start+match.index!+t.length);
+  return result.replace("</office:automatic-styles>",defined+paragraphStyles+rowStyle+"</office:automatic-styles>");
+}
+
 /** Audit only authority-controlled catalogue rows and the supply offer, not the bidder blanks. */
 export function auditSupplyAsaMaterializedCatalogue(bytes: Uint8Array, record: UniversalEvidenceRecord): readonly string[] {
   const rows = articleRows(record.fields["economic.unitPrices"]?.value);
@@ -578,8 +664,27 @@ export function auditSupplyAsaMaterializedCatalogue(bytes: Uint8Array, record: U
   if(!file) return ["PCAP: no puede auditarse el catálogo sin content.xml."];
   const xml=Buffer.from(file.bytes).toString("utf8");
   const annex=visible(xml.slice(annexStart(xml,"I"),annexStart(xml,"II")));
-  const offer=visible(xml.slice(annexStart(xml,"V"),annexStart(xml,"VI")));
+  const offerSection=xml.slice(annexStart(xml,"V"),annexStart(xml,"VI"));
+  const offer=visible(offerSection);
   const issues:string[]=[];
+  if(hasSupplyUnitPriceRegime(record)){
+    const expectedBinding=isYes((record.fields["administrative.pcapAnnexIResidualDecisions"]?.value as SupplyAsaAnnexIResidualDecisionValues|undefined)?.unitRateCapBinding);
+    const money=(cents:number)=>new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:"always"}).format(cents/100);
+    const tables=[...offerSection.matchAll(odtTablePattern)].filter(t=>visible(t[0]).includes("Precio unitario ofertado sin IVA (€)"));
+    const heading=expectedBinding?"Tope unitario sin IVA (€)":"Precio unitario de referencia sin IVA (€)";
+    if(tables.length!==1||!visible(tables[0]?.[0]??"").includes(heading)||!offer.includes("periodo inicial completo")||!offer.includes("Límite presupuestario del periodo inicial sin IVA")){
+      issues.push("PCAP: Anexo V debe identificar inequívocamente las unidades completas, los topes o las referencias y el límite presupuestario.");
+    } else {
+      const rowCells=[...tables[0]![0].matchAll(odtRowPattern)].slice(1).map(r=>[...r[0].matchAll(odtCellPattern)].map(c=>visible(c[0]).trim()));
+      const divided=record.fields["lots.divisionIntoLots"]?.value===true;
+      if(rowCells.length!==rows.length)issues.push("PCAP: el Anexo V contiene un número incorrecto o duplicado de líneas de oferta.");
+      rows.forEach((row,i)=>{
+        const exact=[`${divided?row.lot+" · ":""}${row.ref} · ${row.label}`,quantityLabel(row),money(row.rate),"________","________"];
+        if(JSON.stringify(rowCells[i])!==JSON.stringify(exact))issues.push("PCAP: el Anexo V no reproduce los datos de licitación y celdas del licitador de "+row.ref+".");
+      });
+      if(record.fields["economic.needsBasedContractDa33"]?.value===true&&!offer.includes("no sustituye ese presupuesto máximo"))issues.push("PCAP: el Anexo V debe separar importe de comparación y presupuesto máximo del suministro por necesidades.");
+    }
+  }
   for(const row of rows){
     if(!annex.includes(`${row.ref} · ${row.label}`)) issues.push(`PCAP: falta la referencia ${row.ref} en el Anexo I.`);
     if(!offer.includes(`${row.ref} · ${row.label}`)) issues.push(`PCAP: falta la referencia ${row.ref} en el Anexo V.`);
@@ -628,5 +733,5 @@ export function completeSupplyAsaAnnexIResidualFields(bytes:Uint8Array,value:unk
     const start = annexStart(content, "I"), end = annexStart(content, "II");
     content = content.slice(0, start) + completePayment(content.slice(start, end), paymentRegime) + content.slice(end);
   }
-  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record){content=completeDocumentDetails(content,record,identity);const a=annexStart(content,"I"),b=annexStart(content,"II");content=content.slice(0,a)+completeSupplyAnnexTables(completeSupplyDataProcessing(content.slice(a,b),record,value),record,value)+content.slice(b);content=completeSupplyCheckboxes(content,record,value);}entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveAnnualityWidth(content));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
+  content=completeAuthorityHeader(content,identity);content=completeRepeatedAuthorityIdentity(content,identity);if(record){content=completeDocumentDetails(content,record,identity);const a=annexStart(content,"I"),b=annexStart(content,"II");content=content.slice(0,a)+completeSupplyAnnexTables(completeSupplyDataProcessing(content.slice(a,b),record,value),record,value)+content.slice(b);content=completeSupplyCheckboxes(content,record,value);}entries=replaceContent(entries,content);if(computeOdtStyleFingerprint(entries)!==style)throw new Error("La cumplimentación residual alteró la huella de estilos.");if(record)entries=replaceContent(entries,improveUnitOfferWidth(improveAnnualityWidth(content)));const completed=writeOdtZip(entries);const audit=auditJdaSupplyAsaRenderedOdt(completed, true);return{bytes:completed,sha256:createHash("sha256").update(completed).digest("hex"),auditReady:audit.ready,blockers:audit.blockers};
 }

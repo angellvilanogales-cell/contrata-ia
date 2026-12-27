@@ -45,6 +45,7 @@ export const NEW_SUPPLY_VALUES: Record<string, unknown> = {
     partialPerformanceDetail: "No procede",
     environmentalSocialPenalty: "No",
     environmentalSocialDetail: "No procede",
+    equalPayPenalties: "1\n3\nEn la simulación se distingue una omisión documental puntual subsanable de una infracción grave o repetida acreditada; los porcentajes se motivan por su impacto en la ejecución.\nEl responsable comprobará información agregada y declaraciones pertinentes al inicio y tras incidencias, solicitando subsanación documentada si procede.",
     warrantyTerm: "12 meses",
     workProgramme: "No",
     confidentialInformation: "No se declara información confidencial en la prueba técnica.",

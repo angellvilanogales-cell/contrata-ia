@@ -51,7 +51,7 @@ describe("Terna real de suministros con encargo efectivo: D19 + Anexo I",()=>{
    expect(evaluateLB103DocumentCompletion(incomplete).fields.find(f=>f.fieldPath==="supply.guidedDataFacts")?.dataReviewRequired).toBe(true);
  });
  it.skipIf(!folder).each(["AUTOFINANCED","EU_FUNDS"] as const)("genera la terna completa %s y concilia Anexo I, Memoria y PPT",async funding=>{
-   const decisions={...base,...(funding==="EU_FUNDS"?{euFundName:"FEDER 2021-2027",euCofinancingPercent:"60"}:{})};
+   const decisions={...base,...(funding==="EU_FUNDS"?{euFundName:"Programa FEDER de Andalucía 2021-2027",euManagementMode:"SHARED_ANDALUCIA",euOperationReference:"SIM-RES-FEDER-001",euCofinancingPercent:"60"}:{})};
    const input=funding==="EU_FUNDS"?{...d0,serversOrAssociatedServices:true,serverLocationRegime:"Ubicación en España, declaración previa a formalización",subprocessorsForeseen:true,subprocessorRegime:"Proveedor simulado, autorización previa escrita",systemsSupportPublicService:true,ensApplicable:true,ensCategory:"MEDIUM" as const,ensConformityEvidence:"Certificación de conformidad de categoría media a acreditar"}:d0;
    if(funding==="EU_FUNDS"){decisions.ensCategory="MEDIUM";decisions.ensRequirements="Certificación de conformidad de categoría media";}
    const r=record(input,decisions,funding);
@@ -62,6 +62,13 @@ describe("Terna real de suministros con encargo efectivo: D19 + Anexo I",()=>{
    if(funding==="EU_FUNDS"){
      expect(result.manifest?.branding?.profile).toBe("FEDER");expect(result.manifest?.branding?.assets.length).toBeGreaterThan(0);
      for(const e of docs){const odt=readOdtZip(e.bytes);expect(odt.some(x=>x.name.startsWith("Pictures/CI-EU-JDA-FEDER"))).toBe(true);expect(Buffer.from(odt.find(x=>x.name==="styles.xml")!.bytes).toString()).toContain("Pictures/CI-EU-JDA-FEDER");}
+     const pcapText=odtContentXmlToText(xml(docs.find(e=>e.name.startsWith("PCAP"))!.bytes));
+     expect(pcapText).toContain("SIM-RES-FEDER-001");expect(pcapText).toContain("Gestión compartida");
+     const direct=await generateSupplyUserDocumentPackage({record:record(input,{...decisions,euFundName:"FSE+ EaSI",euManagementMode:"DIRECT_EU",euOperationReference:"SIM-GRANT-DIRECT-77"},"EU_FUNDS"),templateStore:store});
+     expect(direct.ready).toBe(true);expect(direct.manifest?.branding).toMatchObject({profile:null,status:"PENDING_OFFICIAL_GRAPHIC_ASSETS",assets:[]});
+     expect(direct.manifest?.editorialReview?.mode).toBe("DRAFT");expect(direct.manifest?.editorialReview?.blockers?.join(" ")).toContain("gestión directa");
+     for(const d of readOdtZip(direct.bytes!).filter(e=>e.name.endsWith(".odt"))){const o=readOdtZip(d.bytes);expect(o.some(x=>x.name.startsWith("Pictures/CI-EU-"))).toBe(false);}
+     const directText=odtContentXmlToText(xml(readOdtZip(direct.bytes!).find(e=>e.name.startsWith("PCAP"))!.bytes));expect(directText).toContain("FSE+ EaSI");expect(directText).toContain("SIM-GRANT-DIRECT-77");
    }else expect(result.manifest?.branding).toBeUndefined();
    for(const e of docs){assertXmlNesting(xml(e.bytes));const text=odtContentXmlToText(xml(e.bytes));expect(text).toContain(decisions.dataController);expect(text).toContain(decisions.dataRisk);expect(text).toContain(input.processingPurpose);}
    const pcap=docs.find(e=>e.name.startsWith("PCAP"))!;const annex=extractContractingAuthorityAnexoIText(xml(pcap.bytes));expect(annex).toContain("Entrega nominal");expect(annex).not.toContain("Nombre de categoría de actividad");

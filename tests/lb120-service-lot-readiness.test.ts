@@ -22,3 +22,17 @@ it("detecta repartos incompatibles, lotes ajenos y CPV no validados",()=>{
  expect(alien.issues.join(" ")).toContain("lote ajeno");expect(alien.issues.join(" ")).toContain("CPV válido");
  expect(assessServiceAsaLotSetup(fields({...base,"lots.divisionIntoLots":false})).active).toBe(false);
 });
+it("rechaza descriptores duplicados aunque la longitud coincida y admite el mismo CPV en lotes distintos",()=>{
+ const a=base["lots.cpvAssignments"][0],b=base["lots.cpvAssignments"][1];
+ const wrong={...base,"lots.cpvAssignments":[{...a,cpvCodes:["90911200-8","50730000-1"],cpvs:[a.cpvs[0],a.cpvs[0]]},b]};
+ expect(assessServiceAsaLotSetup(fields(wrong)).issues.join(" ")).toContain("cada código requiere una sola denominación");
+ const shared={...base,"lots.cpvAssignments":[a,{...b,cpvCodes:[...a.cpvCodes],cpvs:[...a.cpvs]}]};
+ expect(assessServiceAsaLotSetup(fields(shared)).setupReady).toBe(true);
+ const clash={...shared,"lots.cpvAssignments":[a,{...shared["lots.cpvAssignments"][1],cpvs:[{...a.cpvs[0],officialDescription:"Descripción contradictoria"}]}]};
+ expect(assessServiceAsaLotSetup(fields(clash)).issues.join(" ")).toContain("Denominaciones CPV contradictorias");
+});
+it("detecta exactamente un céntimo de desajuste respecto al PBL validado",()=>{
+ const v={...base,"lots.pblAllocations":[{...base["lots.pblAllocations"][0],pblVatIncludedCents:2178001},base["lots.pblAllocations"][1]]};
+ expect(assessServiceAsaLotSetup(fields(v)).setupReady).toBe(false);
+ expect(assessServiceAsaLotSetup(fields(v)).issues).toContain("La suma del PBL con IVA de los lotes debe coincidir con el PBL total del contrato.");
+});

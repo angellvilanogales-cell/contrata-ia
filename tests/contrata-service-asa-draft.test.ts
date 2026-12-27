@@ -558,6 +558,48 @@ it.skipIf(!asset)("desarrolla la redacción sin completar hechos desconocidos ni
   expect(()=>generateServiceAsaDraft(invalid,base)).toThrow(/desarrollo y método/);
 });
 
+it.skipIf(!asset)("materializa matrices editables de costes, anualidades y cumplimiento técnico sin mezclar naturaleza documental",async()=>{
+  const base=readFileSync(asset!);
+  const hvac=generateServiceAsaDraft(record({...HVAC,"technical.technicalPurpose":"Mantener disponibilidad de climatización de la sede mediante inspecciones y registro de incidencias."}),base);
+  const entries=readOdtZip(hvac.bytes);
+  const xml=(name:string)=>Buffer.from(readOdtZip(entries.find(e=>e.name===name)!.bytes).find(e=>e.name==="content.xml")!.bytes).toString("utf8");
+  const docs=inspect(hvac.bytes);
+  const memoryXml=xml("MEMORIA_BORRADOR.odt"),pptXml=xml("PPT_BORRADOR.odt");
+  expect(memoryXml.match(/<table:table table:name="NarrativeMatrix/g)).toHaveLength(5);
+  expect(pptXml.match(/<table:table table:name="NarrativeMatrix/g)).toHaveLength(2);
+  expect(memoryXml.match(/<table:table-header-rows>/g)).toHaveLength(5);
+  expect(pptXml.match(/<table:table-header-rows>/g)).toHaveLength(2);
+  expect(docs.memory).toContain("Desglose de costes e impuestos");
+  expect(docs.memory).toContain("Conciliación del valor estimado, sin IVA");
+  expect(docs.memory).toMatch(/Costes directos\s+16[.]200,00 €/u);
+  expect(docs.memory).toMatch(/Presupuesto base con IVA\s+23[.]232,00 €/u);
+  expect(docs.memory).toContain("100 unidades estimadas (unidad: hora)");
+  expect(docs.memory).toContain("Criterio «Reducción del plazo de intervención urgente»");
+  expect(docs.ppt).toContain("Control operativo y constancia documental");
+  expect(docs.ppt).toContain("Comprobación de las prestaciones y del resultado");
+  expect(docs.ppt).toContain(HVAC_REVIEW.technical.tasks[1]!.proof);
+  expect(docs.ppt).toContain(HVAC_REVIEW.technical.tasks[1]!.acceptance);
+  expect(docs.ppt).not.toContain("23.232,00");
+  expect(docs.ppt).not.toContain("SIM-01");
+  expect(docs.memory).toContain("DF 2.ª del RDL 39/2026");
+  expect(docs.ppt).toContain("no se solicitarán datos retributivos individuales en la licitación");
+  expect(docs.ppt).not.toContain("Pendiente: validar la finalidad técnica de la prestación.");
+  const {buildServiceAnnexEvidence}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
+  const payCase=record(HVAC);
+  const payGraduation="En esta simulación se distinguen omisiones puntuales de infracciones graves o reiteradas acreditadas; se valora su incidencia sobre la ejecución.";
+  const payCheck="El responsable contrastará declaraciones pertinentes e información agregada, dejando constancia de las incidencias y de la subsanación.";
+  const payEvidence=buildServiceAnnexEvidence(payCase.fields,"lb113",{equalPayPenalties:{choice:"DEFINED",detail:`1\n3\n${payGraduation}\n${payCheck}`}},"revisor-ensayo");
+  const payDocs=inspect(generateServiceAsaDraft({...payCase,fields:{...payCase.fields,[payEvidence.key]:payEvidence}},base).bytes);
+  expect(payDocs.memory).toContain(payGraduation);
+  expect(payDocs.ppt).toContain(payCheck);
+  expect(payDocs.ppt).not.toContain("Menor gravedad: 1 % del precio");
+  const clean=generateServiceAsaDraft(record(CLEAN),base);
+  const cleanPpt=Buffer.from(readOdtZip(readOdtZip(clean.bytes).find(e=>e.name==="PPT_BORRADOR.odt")!.bytes).find(e=>e.name==="content.xml")!.bytes).toString("utf8");
+  expect(cleanPpt).toContain('text:style-name="CI_Editorial_Pending">Pendiente: validar la finalidad técnica de la prestación.');
+  expect(inspect(clean.bytes).ppt).not.toContain(HVAC_REVIEW.technical.tasks[1]!.scope);
+  expect(inspect(clean.bytes).memory).not.toContain("100 unidades estimadas");
+});
+
 it.skipIf(!asset)("reutiliza las preguntas del Anexo I, invalida decisiones obsoletas, y completa casos ordinarios sin simular aprobación",async()=>{
   const {serviceAnnexState,buildServiceAnnexEvidence}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
   const source=readFileSync(asset!);
@@ -568,7 +610,7 @@ it.skipIf(!asset)("reutiliza las preguntas del Anexo I, invalida decisiones obso
     nuts:{choice:"ES618"},sectoralRegime:{choice:"YES",detail:"Ensayo RITE (Real Decreto 1027/2007) para las instalaciones térmicas inventariadas."},
     performancePrice:{choice:"NO"},partialDeadlines:{choice:"YES",detail:"3 | Informe verificable de comprobación trimestral"},
     bindingClarifications:{choice:"YES"},nonAwardCompensation:{choice:"LEGAL"},withdrawalCompensation:{choice:"LEGAL"},representationReview:{choice:"GENERAL"},article129:{choice:"NO"},
-    subInfringement:{choice:"NO"},subDirectPay:{choice:"NO"},subPaymentCheck:{choice:"NO"},protectedExecution:{choice:"NO"},delayPenalties:{choice:"NO"},defectPenalties:{choice:"NO"},partialPenalties:{choice:"NO"},socialPenalties:{choice:"NO"},advancePayments:{choice:"NO"},workPlan:{choice:"NO"},confidentialInformation:{choice:"NO"},confidentialTerm:{choice:"STATUTORY"},insurance:{choice:"NO"},ipRights:{choice:"NOT_APPLICABLE"},suspensionDamages:{choice:"NO"},subSecurity:{choice:"NO"}
+    subInfringement:{choice:"NO"},subDirectPay:{choice:"NO"},subPaymentCheck:{choice:"NO"},protectedExecution:{choice:"NO"},delayPenalties:{choice:"NO"},defectPenalties:{choice:"NO"},partialPenalties:{choice:"NO"},socialPenalties:{choice:"NO"},equalPayPenalties:{choice:"DEFINED",detail:"1\n3\nEnsayo: una omisión documental puntual subsanable se distingue de una infracción grave o reiterada acreditada; los importes se gradúan según su impacto en la ejecución.\nEl responsable comprobará información agregada y declaraciones pertinentes al inicio y tras incidencias, solicitando subsanación documentada si procede."},advancePayments:{choice:"NO"},workPlan:{choice:"NO"},confidentialInformation:{choice:"NO"},confidentialTerm:{choice:"STATUTORY"},insurance:{choice:"NO"},ipRights:{choice:"NOT_APPLICABLE"},suspensionDamages:{choice:"NO"},subSecurity:{choice:"NO"}
   };
   const initial=serviceAnnexState(rec.fields);
   expect(initial.questions.length).toBeGreaterThan(20);
@@ -588,6 +630,14 @@ it.skipIf(!asset)("reutiliza las preguntas del Anexo I, invalida decisiones obso
   expect(pcap).toContain("No se programa un control específico");
   expect(result.manifest.pending.join(" ")).not.toContain("complete la decisión en su paso de origen");
   expect(result.manifest.productionReady).toBe(false);
+  expect(result.manifest.legalOverlay.status).toBe("APPLIED_VALIDATED_PENALTIES");
+  expect(pcap).toContain("Menor gravedad: 1 % del precio del contrato, IVA excluido. Mayor gravedad: 3 %");
+  expect(pcap).toContain("representación legal de las personas trabajadoras");
+  const invalid=buildServiceAnnexEvidence(rec.fields,"lb113",{socialPenalties:{choice:"NO"}},"revisor-ensayo");
+  const pending=generateServiceAsaDraft({...rec,fields:{...rec.fields,[invalid.key]:invalid}},source);
+  expect(pending.manifest.legalOverlay.status).toBe("APPLIED_PENDING_PENALTIES");
+  expect(pending.manifest.pending.join(" ")).toContain("Igualdad y transparencia retributiva");
+  expect(inspect(pending.bytes).pcap).toContain("Pendiente: validar las cuantías");
   const revised=record({...HVAC,object:"Mantenimiento de una sede diferente"});
   const revisedFields={...rec.fields,object:revised.fields.object!};
   expect(serviceAnnexState(revisedFields).pending.length).toBe(initial.pending.length);
@@ -713,7 +763,7 @@ it.skipIf(!asset)("genera un servicio de gestión de solicitudes con datos de sa
 },30000);
 
 const euAsset=process.env.CONTRATA_SERVICE_ASA_EU_ODT;
-const euFacts={fund:"FEDER 2021-2027",percent:85,operationReference:"SIM-UE-2026-99",obligations:"Control mensual de evidencias SIM-U, identificación de operación y comunicación conforme al programa declarado.",prtr:false,prtrMeasures:"",arbitration:false,arbitrationDetails:""};
+const euFacts={fund:"Programa FEDER de Andalucía 2021-2027",managementMode:"SHARED_ANDALUCIA",percent:85,operationReference:"SIM-UE-2026-99",obligations:"Control mensual de evidencias SIM-U, identificación de operación y comunicación conforme al programa declarado.",prtr:false,prtrMeasures:"",arbitration:false,arbitrationDetails:""};
 it.skipIf(!euAsset)("genera dos ternas físicas del modelo europeo sin alterar su origen ni sus formularios",()=>{
  const base=readFileSync(euAsset!);
  for(const [key,fixture] of [["climatizacion",HVAC],["limpieza",CLEAN]] as const){
@@ -721,7 +771,7 @@ it.skipIf(!euAsset)("genera dos ternas físicas del modelo europeo sin alterar s
   expect(pack.manifest.source.sha256).toBe(sha(base));expect(pack.manifest.profile).toBe("SERVICE_ASA_EU_OFFICIAL_BASE_DRAFT");
   expect(pack.manifest.branding).toMatchObject({profile:"FEDER",status:"OFFICIAL_GRAPHIC_ASSETS_VERIFIED"});
   for(const doc of readOdtZip(pack.bytes).filter(e=>e.name.endsWith(".odt"))){const image=readOdtZip(doc.bytes).find(x=>x.name===pack.manifest.branding!.assets[0]!.odtPath);expect(image).toBeDefined();expect(sha(image!.bytes)).toBe(pack.manifest.branding!.assets[0]!.sha256);}
-  const docs=inspect(pack.bytes); expect(docs.pcap).toContain("FEDER 2021-2027"); expect(docs.pcap).toContain("SIM-UE-2026-99"); expect(docs.pcap).toContain("conflicto de interés"); expect(docs.pcap).toContain("ANEXO XV-A"); expect(docs.pcap).toContain("ANEXO XV-B"); expect(docs.pcap).toContain("ANEXO XVI"); expect(docs.memory).toContain("SIM-UE-2026-99"); expect(docs.ppt).toContain("SIM-UE-2026-99"); expect(docs.memory).not.toContain("La financiación se efectúa con fondos propios.");
+  const docs=inspect(pack.bytes); expect(docs.pcap).toContain("Programa FEDER de Andalucía 2021-2027"); expect(docs.pcap).toContain("SIM-UE-2026-99"); expect(docs.pcap).toContain("conflicto de interés"); expect(docs.pcap).toContain("ANEXO XV-A"); expect(docs.pcap).toContain("ANEXO XV-B"); expect(docs.pcap).toContain("ANEXO XVI"); expect(docs.memory).toContain("SIM-UE-2026-99"); expect(docs.ppt).toContain("SIM-UE-2026-99"); expect(docs.memory).not.toContain("La financiación se efectúa con fondos propios.");
   const pcapBytes=readOdtZip(pack.bytes).find(x=>x.name==="PCAP_BORRADOR.odt")!.bytes;
   const xml=Buffer.from(readOdtZip(pcapBytes).find(x=>x.name==="content.xml")!.bytes).toString();
   expect(xml).not.toContain('table:name="Tabla2"');expect(xml).not.toContain('draw:control="control41"');
@@ -736,7 +786,7 @@ it.skipIf(!euAsset)("genera dos ternas físicas del modelo europeo sin alterar s
 it.skipIf(!euAsset)("integra encargo de tratamiento especial en servicios PRTR y conserva las casillas oficiales",async()=>{
  const source=readFileSync(euAsset!);const {buildServiceAnnexEvidence}=await import("../src/application/intake/lb96/ServiceAsaAnnexI");
  const input:DataProtectionSecurityInput={...d19,processingPurpose:"Gestión documental de solicitudes de adaptación",personalDataCategories:"Identificación; informes de salud",dataSubjectCategories:"Personas solicitantes",processingOperations:"Recogida (captura de datos); Registro (grabación); Consulta; Supresión",specialCategoryOrCriminalData:true,specialDataFacts:protectedFacts};
- const facts={...euFacts,fund:"PRTR/MRR NextGenerationEU",percent:100,prtr:true,prtrMeasures:"SIM-PRTR: comprobar hito de operación, DNSH, registro y trazabilidad del ensayo."};
+ const facts={...euFacts,fund:"PRTR/MRR NextGenerationEU",managementMode:"PRTR_MRR",percent:100,prtr:true,prtrMeasures:"SIM-PRTR: comprobar hito de operación, DNSH, registro y trazabilidad del ensayo."};
  const review={...CLEAN_REVIEW,budget:{...CLEAN_REVIEW.budget,labour:"Simulación: 600 horas de personal cualificado a 27 euros; costes directos de 16.200 euros, sin diferencias retributivas por sexo.",pricingEvidence:"Simulación: doce mensualidades de 1.500 euros; contrastar con estudio de mercado acreditado."},award:{...CLEAN_REVIEW.award,quality:[{name:"Reducción del plazo de revisión documental",points:10,method:"Diez puntos por compromiso de 12 horas; cero puntos para el máximo de 24 horas.",proof:"Compromiso y registro de tiempos.",link:"Reduce el plazo de revisión de solicitudes."}]},condition:{text:"Emplear soportes reutilizables y evitar impresiones innecesarias.",verification:"Informe mensual de consumo de papel."},technical:{inventory:"Simulación: aplicación de registro de solicitudes, acceso autorizado y un procedimiento de devolución de los soportes.",tasks:[{scope:"Revisión documental de solicitudes",frequency:"Diaria",deadline:"En 24 horas",proof:"Registro de actividad autorizado",method:"Consultas de expedientes por instrucción documentada y registro de incidencias, sin decidir sobre la solicitud.",means:"Entorno autorizado de acceso restringido y cifrado",acceptance:"Comprobación de parte de actividad y cumplimiento de la seguridad."}]},subrogation:HVAC_REVIEW.subrogation};
  const service={...common,object:"Servicio de apoyo documental para solicitudes de adaptación en la sede administrativa Mimbre",cpvMain:"72310000-1",need:"Revisar documentación recibida y registrar su tramitación, sin sustituir el criterio de la Administración.","lots.noDivisionJustification":"La misma actividad presenta una única secuencia de gestión documental y control de seguridad.","technical.executionLocations":["Sede administrativa Mimbre"],"technical.technicalRequirements":"Apoyo documental mediante entorno autorizado, revisión de completitud y registro de incidencias en sede administrativa Mimbre.","service.performanceControlRegime":"Registro de actividad en sede administrativa Mimbre, comprobación mensual y revisión de incidencias.",baseTenderBudgetCents:1_800_000,"economic.initialVatAmountCents":378_000,"economic.initialPblVatIncludedCents":2_178_000,"economic.legalEstimatedValueCents":1_800_000,"economic.estimatedValueCalculationMethod":"Importe inicial sin IVA, sin prórroga ni modificación prevista.","service.priceComponents":[{label:"Apoyo documental programado",mode:"FIXED",amountCents:1_800_000,paymentCondition:"Abono mensual tras conformidad de la factura."}],"service.asaReviewDecisions":review,...evidenceD19(input)};
  const r=record({...service,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":facts});
@@ -772,20 +822,25 @@ it.skipIf(!euAsset)("D20 guarda, selecciona el ODT UE, previsualiza y descarga u
   const information=await preview.json();expect(information.productionReady).toBe(false);expect(information.documents).toHaveLength(3);
   const invalidDownload=await call(prefix+"/download","POST",{revision:state.revision,packageSha256:"hash-de-prueba"});expect(invalidDownload.status).toBe(409);
   const download=await call(prefix+"/download","POST",{revision:state.revision,packageSha256:information.packageSha256});expect(download.ok).toBe(true);
-  const bytes=Buffer.from(await download.arrayBuffer());expect(sha(bytes)).toBe(information.packageSha256);expect(inspect(bytes).pcap).toContain("FEDER 2021-2027");expect(selected.every(f=>f==="EU_FUNDS")).toBe(true);
+  const bytes=Buffer.from(await download.arrayBuffer());expect(sha(bytes)).toBe(information.packageSha256);expect(inspect(bytes).pcap).toContain("Programa FEDER de Andalucía 2021-2027");expect(selected.every(f=>f==="EU_FUNDS")).toBe(true);
   if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"servicio-eu-d20-feder.zip"),bytes);}
  }finally{await new Promise<void>(ok=>server.close(()=>ok()));rmSync(dir,{recursive:true,force:true});vi.unstubAllEnvs();}
 },60000);
 
 it.skipIf(!euAsset)("inserta las insignias oficiales FSE+ en las tres piezas y no adivina otros fondos europeos",()=>{
  const source=readFileSync(euAsset!);
- const fixture={...HVAC,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":{...euFacts,fund:"FSE+ 2021-2027",operationReference:"SIM-FSE-2026-02"},"service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No existe acceso a datos personales en el ensayo.","dataProtection.processorAgreementRegime":"No procede un encargo.","service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No procede ENS en el escenario validado."};
+ const fixture={...HVAC,"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":{...euFacts,fund:"Programa FSE+ de Andalucía 2021-2027",operationReference:"SIM-FSE-2026-02"},"service.guidedDataScenario":"NO_ACCESS","dataProtection.personalDataRegime":"No existe acceso a datos personales en el ensayo.","dataProtection.processorAgreementRegime":"No procede un encargo.","service.guidedEnsCategory":"NOT_APPLICABLE","security.ensRegime":"No procede ENS en el escenario validado."};
  const result=generateServiceAsaDraft(record(fixture),source),docs=inspect(result.bytes),zip=readOdtZip(result.bytes);
  expect(result.manifest.branding).toMatchObject({profile:"FSEPLUS",status:"OFFICIAL_GRAPHIC_ASSETS_VERIFIED"});
  const asset=result.manifest.branding!.assets[0]!;expect(asset.sourceSha256).toMatch(/^[a-f0-9]{64}$/);expect(asset.derivation).toContain("p.17");
  for(const doc of zip.filter(e=>e.name.endsWith(".odt"))){const entries=readOdtZip(doc.bytes),img=entries.find(x=>x.name===asset.odtPath);expect(img).toBeDefined();expect(sha(img!.bytes)).toBe(asset.sha256);const stylesXML=Buffer.from(entries.find(x=>x.name==="styles.xml")!.bytes).toString();expect(stylesXML).toContain(asset.odtPath);expect(stylesXML).not.toContain('xlink:href="Pictures/100000000000032000000135ED779B61.png"');expect(stylesXML).not.toContain('xlink:href="Pictures/100000010000059E000000843BADB040.png"');expect(stylesXML).not.toContain("Pictures/CI-EU-JDA-FEDER");expect(stylesXML).not.toContain("Pictures/CI-EU-JDA-PRTR");expect(Buffer.from(entries.find(x=>x.name==="META-INF/manifest.xml")!.bytes).toString()).toContain(asset.odtPath);}
  expect(docs.pcap).toContain("SIM-FSE-2026-02");expect(docs.pcap).toContain("PRTR/MRR: No");expect(docs.pcap).not.toContain("Operaciones de tratamiento seleccionadas:");
- for(const fund of ["FEADER 2021-2027","FEDER y FSE+","FEDER-FEMPA"]){const other=generateServiceAsaDraft(record({...fixture,"service.asaEuFunding":{...euFacts,fund}}),source);expect(other.manifest.branding).toMatchObject({profile:null,status:"PENDING_OFFICIAL_GRAPHIC_ASSETS",assets:[]});expect(other.manifest.pending.join(" ")).toContain("No se insertan emblemas por analogía");for(const doc of readOdtZip(other.bytes).filter(e=>e.name.endsWith(".odt")))expect(readOdtZip(doc.bytes).some(x=>x.name.startsWith("Pictures/CI-EU-"))).toBe(false);}
+ for(const fund of ["FEADER 2021-2027","FEDER y FSE+","FEDER-FEMPA","FSE+","FSE+ 2021-2027","FEDER","FEDER 2021-2027","FSE+ EaSI"]){const other=generateServiceAsaDraft(record({...fixture,"service.asaEuFunding":{...euFacts,fund}}),source);expect(other.manifest.branding).toMatchObject({profile:null,status:"PENDING_OFFICIAL_GRAPHIC_ASSETS",assets:[]});expect(other.manifest.pending.join(" ")).toContain("No se insertan emblemas por analogía");for(const doc of readOdtZip(other.bytes).filter(e=>e.name.endsWith(".odt")))expect(readOdtZip(doc.bytes).some(x=>x.name.startsWith("Pictures/CI-EU-"))).toBe(false);}
+ const direct=generateServiceAsaDraft(record({...fixture,"service.asaEuFunding":{...euFacts,fund:"FSE+ EaSI",managementMode:"DIRECT_EU",operationReference:"SIM-DIRECT-AGREEMENT-001"}}),source);
+ expect(direct.manifest.branding).toMatchObject({profile:null,status:"PENDING_OFFICIAL_GRAPHIC_ASSETS",assets:[]});
+ expect(direct.manifest.pending.join(" ")).toContain("gestión directa");
+ for(const doc of Object.values(inspect(direct.bytes))){expect(doc).toContain("FSE+ EaSI");expect(doc).toContain("Gestión directa de la Unión Europea");expect(doc).toContain("SIM-DIRECT-AGREEMENT-001");}
+ for(const doc of readOdtZip(direct.bytes).filter(e=>e.name.endsWith(".odt"))){const odt=readOdtZip(doc.bytes);expect(odt.some(x=>x.name.startsWith("Pictures/CI-EU-"))).toBe(false);const st=Buffer.from(odt.find(x=>x.name==="styles.xml")!.bytes).toString();expect(st).not.toContain('xlink:href="Pictures/100000000000032000000135ED779B61.png"');expect(st).not.toContain('xlink:href="Pictures/100000010000059E000000843BADB040.png"');}
  expect(()=>generateServiceAsaDraft(record({...fixture,"service.asaEuFunding":{...euFacts,fund:"FEDER",prtr:true,prtrMeasures:"Ensayo"}}),source)).toThrow(/contradice/);
  if(out){mkdirSync(out,{recursive:true});writeFileSync(join(out,"servicio-eu-fseplus-insignias.zip"),result.bytes);}
 },60000);

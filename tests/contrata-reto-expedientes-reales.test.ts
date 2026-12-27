@@ -205,11 +205,43 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     saveZip("papeleria_dos_lotes",payload);
   },30000);
 
+  it.skipIf(!assets)("el No genérico no omite la actualización jurídica y el dato pendiente no permite consentimiento",async()=>{
+    const residual={...FIRM.values["administrative.pcapAnnexIResidualDecisions"] as Record<string,unknown>};
+    delete residual.equalPayPenalties;
+    const test=putTestCase("igualdad-retributiva-pendiente",{...FIRM.values,
+      "administrative.pcapAnnexIResidualDecisions":residual,
+      "administrative.promotingUnit":"Unidad promotora ficticia de la prueba",
+      "administrative.competenceBasis":"Título competencial simulado SIM-COMP, sin valor administrativo."});
+    expect(residual.environmentalSocialPenalty).toBe("No");
+    const pre=await (await request(test.caseId,"lb103-preflight")).json();
+    expect(pre.generationReady).toBe(true);
+    const seals={snapshotSha256:pre.snapshot.sha256,documentarySelectionSha256:pre.documentarySelection.sha256};
+    const p=await request(test.caseId,"lb120-preview",seals);
+    const preview=await p.json();expect(p.status,JSON.stringify(preview)).toBe(200);
+    expect(preview.editorialReview.mode).toBe("DRAFT");
+    expect(preview.finalizationBlockers.join(" ")).toContain("igualdad y transparencia retributiva");
+    const review=await request(test.caseId,"lb120-review-package",seals);
+    const bytes=Buffer.from(await review.arrayBuffer());
+    expect(review.status,review.ok?undefined:bytes.toString()).toBe(200);
+    const report=decodeZip(bytes),pcap=report.documents.find(d=>d.name.startsWith("PCAP"))!;
+    expect(pcap.text).toContain("Igualdad y transparencia retributiva durante la ejecución");
+    expect(pcap.text).toContain("artículo 211.1.j LCSP");
+    expect(pcap.text).toContain("Pendiente: validar las cuantías");
+    expect(pcap.text).not.toContain("Menor gravedad:");
+    expect(report.manifest.legalOverlay.status).toBe("APPLIED_PENDING_PENALTIES");
+    const reply=await request(test.caseId,"lb120-consent",{...seals,packageSha256:preview.packageSha256,
+      factsAndDecisionsConfirmed:true,legalGroundsConfirmed:true,crossDocumentConsistencyConfirmed:true,
+      officialPcapIntegrityConfirmed:true,memoryAndPptStructureConfirmed:true,noCriticalBlockersConfirmed:true,
+      finalStatement:"Prueba negativa: no procede la aceptación."});
+    expect(reply.status).toBe(409);
+    saveZip("igualdad-retributiva-pendiente",bytes);
+  },30000);
+
   it.skipIf(!assets).each([FIRM,NEEDS_SYNC, NEEDS_EU])("materializa y comprueba la variante física $id",async c=>{
     // The test simulates explicitly validated facts; the final editorial gate must
     // not be bypassed simply because the older fixtures omitted these values.
     const values:Record<string,unknown>={...c.values,"administrative.promotingUnit":"Unidad promotora de ensayo, sin valor administrativo","administrative.competenceBasis":"Título competencial simulado SIM-COMP, sin valor administrativo."};
-    if(values["economic.fundingSource"]==="EU_FUNDS")values["administrative.pcapAnnexIResidualDecisions"]={...values["administrative.pcapAnnexIResidualDecisions"] as object,euFundName:"FEDER 2021-2027"};
+    if(values["economic.fundingSource"]==="EU_FUNDS")values["administrative.pcapAnnexIResidualDecisions"]={...values["administrative.pcapAnnexIResidualDecisions"] as object,euFundName:"Programa FEDER de Andalucía 2021-2027",euManagementMode:"SHARED_ANDALUCIA",euOperationReference:"SIM-RES-FEDER-002"};
     const test=putTestCase(c.id,values);
     const pre=await (await request(test.caseId,"lb103-preflight")).json();
     stats[c.id]={...stats[c.id] as object,preflight:pre};
@@ -220,12 +252,16 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     stats[c.id]={...stats[c.id] as object,previewStatus:reply.status,preview};
     expect(reply.status,JSON.stringify(preview)).toBe(200);
     expect(preview.editorialReview).toMatchObject({mode:"FINAL",pendingFields:[]});
+    expect(preview.finalizationBlockers.join(" ")).not.toContain("igualdad y transparencia retributiva");
     const beforeConsent=await request(test.caseId,"lb103-generate",seals);
     expect(beforeConsent.status).toBe(409);
     const review=await request(test.caseId,"lb120-review-package",seals);
     expect(review.status,review.ok?undefined:await review.clone().text()).toBe(200);
     const bytes=Buffer.from(await review.arrayBuffer());
     const report=decodeZip(bytes);
+    expect(report.manifest.legalOverlay.status).toBe("APPLIED_VALIDATED_PENALTIES");
+    expect(report.documents.find(d=>d.name.startsWith("PCAP"))!.text).toContain("artículo 211.1.j LCSP");
+    expect(report.documents.find(d=>d.name.startsWith("PCAP"))!.text).toContain("Menor gravedad: 1 %");
     saveZip(c.id,bytes);
     const consentResponse=await request(test.caseId,"lb120-consent",{
       ...seals,packageSha256:preview.packageSha256,factsAndDecisionsConfirmed:true,legalGroundsConfirmed:true,crossDocumentConsistencyConfirmed:true,
@@ -246,6 +282,13 @@ describe("Reto · casos de la Biblioteca con hechos cambiados",()=>{
     ].filter(x=>d.text.toLowerCase().includes(x.toLowerCase()))}));
     const pcapText=report.documents.find(d=>d.name.startsWith("PCAP"))!.text;
     const pptText=report.documents.find(d=>d.name.startsWith("PPT"))!.text;
+    expect(pptText).toMatch(/Comprobación de esta referencia: aplicar el método común de verificación|Comprobación específica:/u);
+    if(values["economic.fundingSource"]==="EU_FUNDS"){
+      const memoryText=report.documents.find(d=>d.name.startsWith("Memoria"))!.text;
+      expect(memoryText).toContain("Programa FEDER de Andalucía 2021-2027");
+      expect(memoryText).toContain("Gestión compartida");
+      expect(memoryText).toContain("SIM-RES-FEDER-002");
+    }
     const annexI=pcapText.slice(pcapText.indexOf("Especificaciones del objeto del contrato:"),pcapText.indexOf("Lugar de entrega del suministro:"));
     const offerStart=pcapText.indexOf("ANEXO V MODELO DE PROPOSICIÓN ECONÓMICA (SOBRE");
     const offerEnd=pcapText.indexOf("ANEXO VI",offerStart+10);

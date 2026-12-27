@@ -20,16 +20,27 @@ const assets:Record<ServiceEuBrandId,readonly BrandAsset[]>={
  {file:"JDA-GENERIC.png",sha256:"ef775dfac502ac832499e8587812b777d54ad063b9b297cc18e8324464ef49c4",sourceUrl:MANUAL,sourceSha256:MANUAL_SHA,derivation:"Manual v6.03, p.16, marca genérica horizontal de la Junta; rasterización a 288 ppp del área [590,230,696,267] puntos PDF.",pixels:[424,148],widthCm:3.3,label:"Junta de Andalucía"},
  {file:"JDA-PRTR-COMPOSITION.png",sha256:"d99987f7dd1e80d9e8a6d98167b64f09f05d1ad47b5df965161d128558832013",sourceUrl:PRTR_GUIDE,sourceSha256:PRTR_GUIDE_SHA,derivation:"Composición técnica horizontal de los tres recursos acreditados anteriores, con sus proporciones intactas y el emblema UE más prominente. Fondo blanco 1860x220 px; ubicaciones x=18,810,1468 px y anchuras 726,590,374 px; escalado proporcional Lanczos. No se asigna Ministerio específico sin acreditación.",pixels:[1860,220],widthCm:16.4,label:"Financiado por la Unión Europea - NextGenerationEU; Plan de Recuperación, Transformación y Resiliencia; Junta de Andalucía"}]
 };
-// Closed aliases: never infer a funding identity from a substring, a contract title, or the percentage.
+// Closed aliases identify the exact programmes for which these regional resources are accredited.
 const normalize=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toUpperCase().replace(/[–—]/gu,"-").replace(/\s+/gu," ").trim();
-const aliases={FEDER:["FEDER","FEDER 2021-2027","PROGRAMA FEDER ANDALUCIA 2021-2027","PROGRAMA FEDER DE ANDALUCIA 2021-2027","FONDO EUROPEO DE DESARROLLO REGIONAL","FONDO EUROPEO DE DESARROLLO REGIONAL 2021-2027"],FSEPLUS:["FSE+","FSE +","FSE+ 2021-2027","FSE + 2021-2027","FSE PLUS","FSE PLUS 2021-2027","PROGRAMA FSE+ ANDALUCIA 2021-2027","PROGRAMA FSE+ DE ANDALUCIA 2021-2027","FONDO SOCIAL EUROPEO PLUS","FONDO SOCIAL EUROPEO PLUS 2021-2027"],PRTR:["PRTR","MRR","PRTR/MRR","PRTR/MRR NEXTGENERATIONEU","PRTR/MRR NEXT GENERATION EU","PLAN DE RECUPERACION, TRANSFORMACION Y RESILIENCIA","MECANISMO DE RECUPERACION Y RESILIENCIA","NEXTGENERATIONEU","NEXT GENERATION EU"]} as const;
+const aliases={FEDER:["PROGRAMA FEDER ANDALUCIA 2021-2027","PROGRAMA FEDER DE ANDALUCIA 2021-2027","FEDER ANDALUCIA 2021-2027","FEDER DE ANDALUCIA 2021-2027"],FSEPLUS:["PROGRAMA FSE+ ANDALUCIA 2021-2027","PROGRAMA FSE+ DE ANDALUCIA 2021-2027","FSE+ ANDALUCIA 2021-2027","FSE+ DE ANDALUCIA 2021-2027","PROGRAMA FSE + ANDALUCIA 2021-2027","PROGRAMA FSE + DE ANDALUCIA 2021-2027"],PRTR:["PRTR","MRR","PRTR/MRR","PRTR/MRR NEXTGENERATIONEU","PRTR/MRR NEXT GENERATION EU","PLAN DE RECUPERACION, TRANSFORMACION Y RESILIENCIA","MECANISMO DE RECUPERACION Y RESILIENCIA","NEXTGENERATIONEU","NEXT GENERATION EU"]} as const;
+const genericRegionalFunds=new Set(["FEDER","FEDER 2021-2027","FONDO EUROPEO DE DESARROLLO REGIONAL","FONDO EUROPEO DE DESARROLLO REGIONAL 2021-2027","FSE+","FSE +","FSE+ 2021-2027","FSE + 2021-2027","FSE PLUS","FSE PLUS 2021-2027","FONDO SOCIAL EUROPEO PLUS","FONDO SOCIAL EUROPEO PLUS 2021-2027"]);
+const directEasi=(value:string)=>/\bEASI\b/u.test(normalize(value));
 export function matchServiceEuBrandName(fund:string):ServiceEuBrandId|undefined{
  const value=normalize(fund);const hits=(Object.entries(aliases) as [ServiceEuBrandId,readonly string[]][]).filter(([,names])=>names.includes(value));
  return hits.length===1?hits[0]![0]:undefined;
 }
-export function identifyServiceEuBrand(facts:Pick<ServiceAsaEuFunding,"fund"|"prtr">):ServiceEuBrandId|undefined{
- const id=matchServiceEuBrandName(facts.fund);if(!id)return;
- if((id==="PRTR")!==facts.prtr)throw Error("Financiación europea: la denominación del fondo contradice la decisión PRTR. No se asignarán emblemas hasta corregirla.");
+type BrandFacts=Pick<ServiceAsaEuFunding,"fund"|"prtr"|"managementMode"> & {operationReference?:string};
+export function hasSpecificFundingReference(value:unknown):value is string {
+ return typeof value==="string"&&!!value.trim()&&value.trim().length<=8000&&!/^(?:pendiente(?: de (?:confirmar|acreditar|determinar|completar))?|por acreditar|por determinar|no consta|no procede|fondos europeos|[_. -]+)$/iu.test(value.trim());
+}
+export function identifyServiceEuBrand(facts:BrandFacts):ServiceEuBrandId|undefined{
+ const id=matchServiceEuBrandName(facts.fund);
+ const knownNonPrtr=!!id&&id!=="PRTR"||genericRegionalFunds.has(normalize(facts.fund))||directEasi(facts.fund);
+ if((id==="PRTR"&&!facts.prtr)||(knownNonPrtr&&facts.prtr))throw Error("Financiación europea: la denominación del fondo contradice la decisión PRTR. No se asignarán emblemas hasta corregirla.");
+ if(!id||!hasSpecificFundingReference(facts.operationReference))return;
+ if(id==="PRTR")return facts.managementMode===undefined||facts.managementMode==="PRTR_MRR"?id:undefined;
+ // A shared-management choice is not interchangeable with direct EaSI or another regional programme.
+ if(facts.managementMode!=="SHARED_ANDALUCIA")return;
  return id;
 }
 const checkAsset=(asset:BrandAsset)=>{
@@ -38,9 +49,9 @@ const checkAsset=(asset:BrandAsset)=>{
  return {asset,bytes};
 };
 export type ServiceEuBranding=ReturnType<typeof prepareServiceEuBranding>;
-export function prepareServiceEuBranding(facts:Pick<ServiceAsaEuFunding,"fund"|"prtr">){
+export function prepareServiceEuBranding(facts:BrandFacts){
  const id=identifyServiceEuBrand(facts);
- if(!id)return {id:null,resources:[] as ReturnType<typeof checkAsset>[],pending:["Pendiente: identificar y acreditar las insignias oficiales específicas de la financiación declarada. No se insertan emblemas por analogía."]};
+ if(!id)return {id:null,resources:[] as ReturnType<typeof checkAsset>[],pending:[directEasi(facts.fund)||facts.managementMode==="DIRECT_EU"?"Pendiente: acreditar las insignias del acuerdo de financiación de gestión directa (por ejemplo, EaSI). Las composiciones regionales de Andalucía no son intercambiables con las de gestión directa.":!hasSpecificFundingReference(facts.operationReference)?"Pendiente: referencia de la resolución, acuerdo u operación que acredite la identidad y visibilidad de la financiación.":"Pendiente: identificar el programa exacto y el modo de gestión que acrediten las insignias oficiales específicas.", "No se insertan emblemas por analogía."]};
  try{return {id,resources:assets[id].map(checkAsset),pending:["Verificación humana: confirmar que las insignias acreditadas se corresponden con la operación, su autoridad gestora y su acto de financiación, y comprobar otros requisitos de publicidad que resulten aplicables.",...(id==="PRTR"?["Pendiente: acreditar, si procede, el logotipo ministerial o de la entidad decisora/gestora específico de esta operación PRTR. No se identifica una autoridad estatal por analogía."]:[])]};}
  catch{return {id,resources:[] as ReturnType<typeof checkAsset>[],pending:["Pendiente: los recursos gráficos oficiales esperados no están disponibles o no coinciden con la SHA-256 acreditada. No se han insertado emblemas no verificados."]};}
 }

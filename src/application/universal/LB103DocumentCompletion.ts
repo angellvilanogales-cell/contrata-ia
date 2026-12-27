@@ -3,7 +3,7 @@ import { assertSupplyGuidedDataFacts, SUPPLY_GUIDED_DATA_FACTS } from "../intake
 import { supplyAnnexTableIssues } from "../intake/lb95/SupplyAsaAnnexTables";
 import { supplyCheckboxIssues } from "../intake/lb95/SupplyAsaAnnexCheckboxes";
 import { remainingAnnexIssues, supplyCostBreakdownIssue, supplyAbnormality } from "../intake/lb95/SupplyAsaAnnexRemaining";
-import { supplyAsaConditionalIssues } from "../intake/lb95/SupplyAsaConditionalFields";
+import { supplyAsaConditionalIssues, hasSupplyUnitPriceRegime } from "../intake/lb95/SupplyAsaConditionalFields";
 import { parseSupplyPaymentRegime, supplyVariantIssue } from "../intake/lb95/SupplyAsaDocumentConsistency";
 import { supplyNeedsModificationProposal } from "../intake/lb115/SupplyNeedsModificationRecovery";
 import { draftSupplyMarketNarrative, savedCataloguePriceReferences, needsSupplyMarketEvidence, supplyMarketNarrative, validatedSupplyMarketStudyNames, SUPPLY_MARKET_PENDING, SUPPLY_MARKET_PARTIAL } from "../intake/lb108/SupplyMarketEvidence";
@@ -198,7 +198,7 @@ export function evaluateLB103DocumentCompletion(record: UniversalEvidenceRecord,
       contentIssue: contentHelp, awardCriteriaReviewRequired, dataReviewRequired, modificationProposal,
       proposedText, marketCatalogue,
       help: contentHelp ?? (definition && "help" in definition ? definition.help : undefined),
-      rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows] : undefined,
+      rows: definition && "rows" in definition ? [...definition.rows, ...additionalAnnexRows].filter(row=>row.id!=="unitRateCapBinding"||hasSupplyUnitPriceRegime(record)) : undefined,
       legalDecision: lb106DecisionCardForField(fieldPath),
       value: field?.value, status: field?.status ?? "PENDING", ready };
   });

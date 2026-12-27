@@ -1,3 +1,4 @@
+import { EQUAL_PAY_INPUT_HELP, parseEqualPayPenalty } from "../lb105/EqualPayLegalOverlay";
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import type { AnnexFieldDescriptor, AnnexValidatedAnswer, AnnexRenderChange } from "./ServiceAsaAnnexShared";
 
@@ -31,9 +32,10 @@ export const SERVICE_ASA_ANNEX_EXECUTION_FIELDS:readonly AnnexFieldDescriptor[]=
  {key:"partialPenalties",block:"lb117",title:"§10 · Incumplimiento parcial",prompt:"¿Se establecen penalidades específicas por incumplimiento parcial imputable a la contratista?",
   help:"Identifique prestaciones separables y su acreditación. No confunda incumplimiento parcial con demora. La ausencia de penalidad específica no elimina los remedios legales.",
   legal:legal("arts. 192.2 y 194"),options:[NO,YES],detailPrompt:"Prestación, hecho imputable, criterio de acreditación y cuantía o fórmula proporcionada."},
- {key:"socialPenalties",block:"lb113",title:"§10 · Incumplimientos ambientales, sociales o laborales",prompt:"¿Se establecen penalidades específicas por incumplimiento de obligaciones ambientales, sociales o laborales?",
+ {key:"socialPenalties",block:"lb113",title:"§10 · Incumplimientos ambientales, sociales o laborales",prompt:"¿Se establecen otras penalidades específicas por incumplimiento de obligaciones ambientales, sociales o laborales, además de las obligatorias por igualdad y transparencia retributiva?",
   help:"Distinga las obligaciones generales del art. 201 de las condiciones especiales de ejecución ya reguladas en el §8. Evite duplicar la misma penalidad por el mismo hecho; no excluya consecuencias legales preceptivas.",
   legal:legal("arts. 192, 194, 201 y 202.3"),options:[NO,YES],detailPrompt:"Obligación aplicable, hecho tipificado, documentación para acreditarlo y cuantía o fórmula y límites, sin duplicar §8."},
+ {key:"equalPayPenalties",block:"lb113",title:"§10 · Igualdad y transparencia retributiva",prompt:"¿Qué cuantías y graduación proporcional se fijan para las penalidades obligatorias por infracción de las obligaciones aplicables de igualdad y transparencia retributiva?",help:EQUAL_PAY_INPUT_HELP,legal:"RDL 39/2026, DF 2.ª, arts. 192.1, 194 y 201 LCSP · https://www.boe.es/buscar/doc.php?id=BOE-A-2026-24121",options:[{value:"DEFINED",label:"Fijar y motivar la penalidad obligatoria",detailRequired:true}],detailPrompt:EQUAL_PAY_INPUT_HELP},
  {key:"advancePayments",block:"lb117",title:"§11 · Abonos a cuenta preparatorios",prompt:"¿Se admiten abonos a cuenta por operaciones preparatorias?",
   help:"No confunda con pagos parciales por trabajos ya conformados. Los abonos a cuenta para operaciones preparatorias se aseguran mediante garantía.",
   legal:legal("art. 198.3"),options:[NO,YES],detailPrompt:"Cuatro líneas: 1) operaciones admitidas, 2) programa aplicable o motivo de no exigirlo, 3) criterios y forma de valoración, 4) amortización."},
@@ -75,6 +77,7 @@ function assignment(fields:Fields){
  return {regime,requirements,choice};
 }
 export function validateServiceAsaAnnexExecution(a:Answers,fields:Fields){
+ if(a.equalPayPenalties?.choice==="DEFINED")parseEqualPayPenalty(a.equalPayPenalties.detail);
  if(validValue(fields,"service.guidedDataScenario")==="PROCESSOR"&&a.subSecurity?.choice==="NO")
   throw Error("Anexo I §9: un encargo de tratamiento no puede coexistir con la ausencia de medidas especiales del modelo. Revise Datos y seguridad.");
  if(a.subInfringement?.choice==="PENALTY"||a.subInfringement?.choice==="BOTH"){

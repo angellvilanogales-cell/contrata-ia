@@ -9,6 +9,7 @@ import {parseServicePriceComponents,type ServicePriceComponent} from "./ServiceA
 import {readServiceGuidedPrice,SERVICE_AGGREGATE_RATIO_METHOD} from "./ServiceAsaGuidedPrice";
 import {readGuidedPayment} from "./ServiceAsaGuidedReview";
 import {readServiceTenderDecisions} from "./ServiceAsaTenderDecisions";
+import { auditEqualPayLegalOverlayEntries, equalPayDecisionIsValidated, parseEqualPayPenalty } from "../lb105/EqualPayLegalOverlay";
 
 type Doc={kind:string;name:string;bytes:Uint8Array};
 type Status="COMPROBADO_TECNICAMENTE"|"REQUIERE_REVISION"|"DISCREPANCIA"|"NO_APLICABLE";
@@ -70,6 +71,21 @@ function stable(value:unknown):unknown{
  return value;
 }
 function physicalText(d:Doc){const content=readOdtZip(d.bytes).find(x=>x.name==="content.xml");if(!content)throw Error("Falta content.xml en "+d.name);return norm(odtContentXmlToText(Buffer.from(content.bytes).toString()));}
+/** Compare the physical economic matrix itself, not unrelated occurrences of names or amounts. */
+function memoryPriceMatrixMatches(doc:Doc|undefined,components:readonly ServicePriceComponent[],cash:(cents:number)=>string):boolean{
+ if(!doc)return false;
+ const content=readOdtZip(doc.bytes).find(x=>x.name==="content.xml");
+ if(!content)return false;
+ const xml=Buffer.from(content.bytes).toString();
+ const headers=["Prestación","Sistema de precio y cálculo","Importe sin IVA"];
+ const rows=(table:string)=>Array.from(table.matchAll(/<table:table-row(?:\s[^>]*)?>([\s\S]*?)<\/table:table-row>/gu),m=>Array.from(m[1]!.matchAll(/<table:table-cell(?:\s[^>]*)?>([\s\S]*?)<\/table:table-cell>/gu),c=>norm(odtContentXmlToText(c[1]!))));
+ const same=(a:readonly string[],b:readonly string[])=>a.length===b.length&&a.every((cell,i)=>cell===norm(b[i]!));
+ const matrices=Array.from(xml.matchAll(/<table:table\s+table:name="NarrativeMatrix\d+"[^>]*>([\s\S]*?)<\/table:table>/gu),m=>rows(m[1]!)).filter(r=>r[0]&&same(r[0],headers));
+ if(matrices.length!==1)return false;
+ const matrix=matrices[0]!;
+ if(matrix.length!==components.length+1)return false;
+ return components.every((row,i)=>same(matrix[i+1]!,[row.label,row.mode==="FIXED"?"A tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`,cash(row.amountCents)]));
+}
 function caps(c:ServicePriceComponent){return c.mode==="UNIT"?c.rateCents!:c.amountCents;}
 function offer(comps:readonly ServicePriceComponent[],percent:number){
  const rows=comps.map(c=>({prestacion:c.label,modo:c.mode,importeOfertadoSinIvaCentimos:Math.max(1,Math.floor(caps(c)*percent/100)),cantidadComparacion:c.quantity??1,topeCentimos:caps(c)}));
@@ -105,7 +121,7 @@ export function assessServiceAsaOperativity(record:UniversalEvidenceRecord,docs:
  const exactPrice=clause("PRECIO_TEXTO",priceExpected);
  const cash=(cents:number)=>new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:"always"}).format(cents/100)+" €";
  const economics=comps.map(row=>`${row.label}: ${row.mode==="FIXED"?"a tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`}; ${cash(row.amountCents)} sin IVA.`);
- const limitsPrinted=contains(pcap,"importe fijo máximo o tarifa unitaria máxima")&&economics.every(line=>contains(pcap,line)&&contains(memory,line));
+ const limitsPrinted=contains(pcap,"importe fijo máximo o tarifa unitaria máxima")&&economics.every(line=>contains(pcap,line))&&memoryPriceMatrixMatches(docs.find(doc=>doc.kind==="MEMORIA"),comps,cash);
  if(!limitsPrinted)add("LIMITES_OFERTA","DISCREPANCIA","No coinciden todos los máximos cuantitativos por prestación en el PCAP y la Memoria, o falta la regla de los límites en el Anexo V.");
  else add("LIMITES_OFERTA","COMPROBADO_TECNICAMENTE","Escenarios ficticios: se totalizan los componentes a tanto alzado y las unidades estimadas sin IVA. Nunca se decide la exclusión automáticamente. La cuarta proposición supera al menos un tope individual.",[
   ...comparisons.map((x,i)=>({oferta:"SIM-"+(i+1),...x})),{oferta:"SIM-4",...d,resultado:"Incumplimiento del máximo individual: requiere examinar la proposición y resolución motivada."}]);
@@ -155,6 +171,18 @@ export function assessServiceAsaOperativity(record:UniversalEvidenceRecord,docs:
   }
   else add("PENALIDAD_"+key,"REQUIERE_REVISION","Cláusula particular: exige contrastar los hechos, graduación, cuantía y límites aplicables; no se impone automáticamente.",{clausula:ans.detail});
  }
+ // The post-model legal requirement is separate from the generic social
+ // penalty toggle. Test its physical clause and hypothetical arithmetic, not
+ // an automatic finding of discrimination or a decision to impose a penalty.
+ const equalPay=annex.equalPayPenalties?.choice==="DEFINED"?parseEqualPayPenalty(annex.equalPayPenalties.detail):undefined;
+ const pcapDoc=docs.find(doc=>doc.kind==="PCAP");
+ const equalPayIssues=pcapDoc?auditEqualPayLegalOverlayEntries(readOdtZip(pcapDoc.bytes),equalPay):["Falta PCAP."];
+ if(equalPayIssues.length)add("IGUALDAD_RETRIBUTIVA","DISCREPANCIA",equalPayIssues.join(" "));
+ else if(!equalPayDecisionIsValidated(equalPay))add("IGUALDAD_RETRIBUTIVA","REQUIERE_REVISION","Pendiente de validar o revisar jurídicamente la graduación y las cuantías de las penalidades específicas de igualdad y transparencia retributiva (art. 201 LCSP).");
+ else {
+  const cases=equalPay.greater===null?[{grado:"Único",porcentaje:equalPay.lesser}]:[{grado:"Menor",porcentaje:equalPay.lesser},{grado:"Mayor",porcentaje:equalPay.greater}];
+  add("IGUALDAD_RETRIBUTIVA","REQUIERE_REVISION","Se contrasta el régimen específico del PCAP y se calcula su aritmética en un precio adjudicado ficticio, sin atribuir infracciones ni decidir penalidades. La prueba, proporcionalidad, graduación y audiencia requieren valoración del órgano competente.",cases.map(c=>({...c,precioSimuladoCentimos:awardNet,importeCentimos:Math.round(awardNet*c.porcentaje/100),limiteIndividualCentimos:Math.floor(awardNet*10/100),limiteConjuntoCentimos:Math.floor(awardNet/2)})));
+ }
  if(!tender.consequences)add("CONDICIONES_ESPECIALES","REQUIERE_REVISION","Sin consecuencias validadas.");
  for(const [i,condition] of (tender.consequences??[]).entries()){
   if(condition.kind!=="PENALTY")continue;
@@ -192,6 +220,6 @@ export function assessServiceAsaOperativity(record:UniversalEvidenceRecord,docs:
  }
  return {version:"SERVICE_ASA_OPERATIVITY_V1",caseId:record.caseId,sourceSha256,validatedEvidenceSha256:sha(Buffer.from(JSON.stringify(stable(Object.fromEntries(Object.keys(record.fields).map(k=>[k,evidence(k)])))),"utf8")),documents:hashes,syntheticOnly:true,administrativeDecision:false,humanValidationRequired:true,productionReady:false,
   note:"Prueba técnica determinista con datos ficticios. No acredita ofertas, ejecución, recepción, penalidades ni pagos reales. Ningún resultado habilita publicación. Las fórmulas particulares no reconocidas se conservan y requieren revisión.",
-  legal:[lcsp+"#a147",lcsp+"#a149",rglcap,lcsp+"#a192",lcsp+"#a193",lcsp+"#a194",lcsp+"#a198",lcsp+"#a210",lcsp+"#a311"],
+  legal:[lcsp+"#a147",lcsp+"#a149",rglcap,lcsp+"#a192",lcsp+"#a193",lcsp+"#a194",lcsp+"#a198",lcsp+"#a210",lcsp+"#a311",lcsp+"#a201",lcsp+"#a211",lcsp+"#a212"],
   checks,summary:{verified:checks.filter(c=>c.status==="COMPROBADO_TECNICAMENTE").length,review:checks.filter(c=>c.status==="REQUIERE_REVISION").length,discrepancies:checks.filter(c=>c.status==="DISCREPANCIA").length,notApplicable:checks.filter(c=>c.status==="NO_APLICABLE").length}};
 }

@@ -1,3 +1,4 @@
+import { applyEqualPayLegalOverlay, equalPayOverlayManifest, EQUAL_PAY_PENDING_TEXT, parseEqualPayPenalty, equalPayDecisionIsValidated, auditEqualPayLegalOverlayEntries } from "../lb105/EqualPayLegalOverlay";
 import { assessServiceAsaOperativity } from "./ServiceAsaOperativity";
 import { applyDocumentEditorialState, type DocumentReviewMark } from "../lb105/DocumentEditorialState";
 import { prepareServiceEuBranding, applyServiceEuBranding, serviceEuBrandingManifest, type ServiceEuBranding } from "./ServiceAsaEuBranding";
@@ -23,6 +24,7 @@ import { narrativeUsesRetiredExecutionLocation } from "../lb52/ExecutionLocation
 import type { UniversalEvidenceRecord } from "../lb52/UniversalEvidenceWorkspace";
 import { zipStoredFiles } from "../lb95/StoredZipPackage";
 import { parseServiceAsaReview, reconcileServiceAsaReview } from "./ServiceAsaReviewDecisions";
+import { assertGuidedServiceCostsMatch } from "./ServiceAsaGuidedCostBreakdown";
 import { parseServicePriceComponents } from "./ServiceAsaDraftEconomics";
 
 export const SERVICE_ASA_BASE_URL = "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/10/2026_10_16_pcap_servicios_abierto_simplificado_abreviado_autofinanciada.odt";
@@ -45,7 +47,7 @@ const escape = (x:string) => x.replaceAll("&","&amp;").replaceAll("<","&lt;").re
 const eur = (x:number) => new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:"always"}).format(x/100);
 const cash = (x:number) => eur(x)+" €";
 const rootText = "urn:oasis:names:tc:opendocument:xmlns:";
-const drawNs = `xmlns:office="${rootText}office:1.0" xmlns:text="${rootText}text:1.0" xmlns:style="${rootText}style:1.0" xmlns:fo="${rootText}xsl-fo-compatible:1.0"`;
+const drawNs = `xmlns:office="${rootText}office:1.0" xmlns:text="${rootText}text:1.0" xmlns:style="${rootText}style:1.0" xmlns:fo="${rootText}xsl-fo-compatible:1.0" xmlns:table="${rootText}table:1.0"`;
 
 function confirmed(record:UniversalEvidenceRecord,key:string):unknown {
   const x = record.fields[key];
@@ -125,11 +127,24 @@ function replaceTableRows(xml:string, header:string, rows:readonly (readonly str
   return xml.slice(0,start)+table.slice(0,first)+newRows+table.slice(last.index+last[0].length)+xml.slice(end+"</table:table>".length);
 }
 
-type Block = string | {heading:string; rows:readonly (readonly [string,string])[]};
+type DetailBlock = {heading:string; rows:readonly (readonly [string,string])[]};
+type MatrixBlock = {heading:string; headers:readonly string[]; cells:readonly (readonly string[])[]};
+type Block = string | DetailBlock | MatrixBlock;
+const matrix=(heading:string,headers:readonly string[],cells:readonly (readonly string[])[]):MatrixBlock=>({heading,headers,cells});
 function canonical(title:string,caseId:string,subject:string,sections:readonly (readonly [string,readonly Block[]])[],branding?:ServiceEuBranding,prtr=false) {
-  const block=(value:Block)=>typeof value==="string"?p(value,"Body"):
-    p(value.heading,"Task")+value.rows.map(([label,txt])=>
+  let tableCount=0;
+  const block=(value:Block)=>{
+    if(typeof value==="string")return p(value,"Body");
+    if("headers" in value){
+      const size=value.headers.length;
+      if(size<2||size>3||!value.cells.length||value.cells.some(row=>row.length!==size))throw Error("Tabla narrativa incompleta.");
+      const row=(texts:readonly string[],header=false)=>'<table:table-row>'+texts.map((text)=>'<table:table-cell table:style-name="'+(header?"MatrixHeaderCell":"MatrixCell")+'" office:value-type="string">'+p(text,header?"MatrixHeader":/^\d[\d.]*,\d{2} €$/u.test(text)?"MatrixAmount":"MatrixText")+'</table:table-cell>').join("")+'</table:table-row>';
+      const columns=size===2?["MatrixColumnTwoLeft","MatrixColumnTwoRight"]:["MatrixColumnThreeFirst","MatrixColumnThreeMiddle","MatrixColumnThreeLast"];
+      return p(value.heading,"Task")+'<table:table table:name="NarrativeMatrix'+(++tableCount)+'" table:style-name="MatrixTable">'+columns.map(c=>'<table:table-column table:style-name="'+c+'"/>').join("")+'<table:table-header-rows>'+row(value.headers,true)+'</table:table-header-rows>'+value.cells.map(r=>row(r)).join("")+'</table:table>';
+    }
+    return p(value.heading,"Task")+value.rows.map(([label,txt])=>
       `<text:p text:style-name="Detail"><text:span text:style-name="Label">${escape(label)}: </text:span>${xmlText(txt)}</text:p>`).join("");
+  };
   const heading=(label:string)=>`<text:h text:style-name="Section" text:outline-level="${/^\d+\.\d+\./u.test(label)?2:1}">${escape(label)}</text:h>`;
   const body=sections.map(([label,values])=>heading(label)+values.map(block).join("")).join("");
   const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles>
@@ -141,6 +156,18 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
 <style:style style:name="Task" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.22cm" fo:margin-bottom="0.10cm" fo:keep-with-next="always" fo:margin-left="0.32cm"/><style:text-properties fo:font-weight="bold"/></style:style>
 <style:style style:name="Detail" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:margin-left="0.32cm" fo:margin-bottom="0.08cm"/></style:style>
 <style:style style:name="Label" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
+<style:style style:name="MatrixTable" style:family="table"><style:table-properties style:width="17cm" table:align="margins" fo:margin-bottom="0.22cm"/></style:style>
+<style:style style:name="MatrixColumnTwoLeft" style:family="table-column"><style:table-column-properties style:column-width="6cm"/></style:style>
+<style:style style:name="MatrixColumnTwoRight" style:family="table-column"><style:table-column-properties style:column-width="11cm"/></style:style>
+<style:style style:name="MatrixColumnThreeFirst" style:family="table-column"><style:table-column-properties style:column-width="4cm"/></style:style>
+<style:style style:name="MatrixColumnThreeMiddle" style:family="table-column"><style:table-column-properties style:column-width="6cm"/></style:style>
+<style:style style:name="MatrixColumnThreeLast" style:family="table-column"><style:table-column-properties style:column-width="7cm"/></style:style>
+<style:style style:name="MatrixHeaderCell" style:family="table-cell"><style:table-cell-properties fo:background-color="#e6e6e6" fo:border="0.5pt solid #767676" fo:padding="0.13cm"/></style:style>
+<style:style style:name="MatrixCell" style:family="table-cell"><style:table-cell-properties fo:border="0.5pt solid #767676" fo:padding="0.13cm"/></style:style>
+<style:style style:name="MatrixHeader" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0cm"/><style:text-properties fo:font-weight="bold" fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false"/></style:style>
+<style:style style:name="MatrixText" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:text-align="start" fo:margin-bottom="0cm"/><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false"/></style:style>
+<style:style style:name="MatrixAmount" style:family="paragraph" style:parent-style-name="MatrixText"><style:paragraph-properties fo:text-align="end"/></style:style>
+
 </office:automatic-styles><office:body><office:text>${p(DRAFT,"Status")}${prtr?p("Plan de Recuperación, Transformación y Resiliencia - Financiado por la Unión Europea – NextGenerationEU","Body"):""}${p(title,"Title")}${p(subject,"Subject")}${p("Expediente: "+caseId,"Body")}${body}</office:text></office:body></office:document-content>`;
   const styles=`<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${drawNs} office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false" fo:font-family="Liberation Sans" fo:language="es" fo:country="ES"/></style:default-style><style:style style:name="Footer" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="8pt" fo:color="#4A4A4A"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="A4"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="A4"><style:footer><text:p text:style-name="Footer">NO PUBLICABLE · <text:page-number text:select-page="current">1</text:page-number></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>`;
   const manifest=`<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${rootText}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MEDIA}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
@@ -204,6 +231,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const components=parseServicePriceComponents(confirmed(record,"service.priceComponents"));
   if(components.reduce((sum,row)=>sum+row.amountCents,0)!==base)throw new Error("La suma de las prestaciones debe igualar la base sin IVA.");
   const review=parseServiceAsaReview(confirmed(record,"service.asaReviewDecisions"));
+  assertGuidedServiceCostsMatch(record.fields,record.fields["service.asaReviewDecisions"]?.value);
   const {increaseCents,target,comparison}=reconcileServiceAsaReview(review,base,gross,ve,extensions,components);
   const {budget,award,technical,modification,subrogation}=review;
   const guidedStability=readServiceGuidedStability(record.fields);
@@ -238,6 +266,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   const sourcePcap=readServiceGuidedPcap(record.fields), sub=sourcePcap.subcontracting;
   const completion=readServicePcapCompletion(record.fields);
   const annex=renderServiceAnnexI(record.fields);
+  const equalPay=annex.answers.equalPayPenalties?.choice==="DEFINED"?parseEqualPayPenalty(annex.answers.equalPayPenalties.detail):undefined;
+  const equalPayValidated=equalPayDecisionIsValidated(equalPay);
   const processorCondition=completion.scenario==="PROCESSOR"?
     "Condición especial de ejecución (art. 202.1 LCSP), con carácter de obligación contractual esencial a efectos del art. 211.1.f: someterse a la normativa nacional y de la Unión Europea de protección de datos, tratar únicamente para la finalidad e instrucciones documentadas del responsable, observar las salvaguardas del encargo y comunicar los cambios de servidores, servicios asociados o subencargados conforme al PCAP. Verificación mediante las declaraciones exigibles, evidencias de cumplimiento y controles de la persona responsable del contrato.":"";
 
@@ -305,6 +335,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ...tender.issues.map(x=>"Pendiente: "+x.detail),
     ...technical.tasks.flatMap((t,i)=>{const missing=[!t.method?"desarrollo de actuaciones":null,!t.means?"medios específicos (o motivar que no procede)":null,!t.acceptance?"criterio de conformidad":null].filter(Boolean);return missing.length?[`Pendiente en PPT, tarea ${i+1}: ${missing.join("; ")}.`]:[];}),
     ...annex.pending,
+    ...(!equalPayValidated?[EQUAL_PAY_PENDING_TEXT]:[]),
     ...(eu?["Financiación europea: verificar el expediente de financiación, la elegibilidad y el porcentaje y los requisitos de visibilidad antes de aprobar.",...(branding?.pending??[]),"Financiación europea: verificar el régimen de arbitraje, DACI, conservación y controles de la operación. No se declaran realizadas las verificaciones.",...(eu.prtr?["PRTR: comprobar las medidas específicas y la referencia de operación, la aplicación de MINERVA, DNSH, hitos y demás obligaciones de la financiación."]:[])]:[]),
 
     ...(!paymentType?["Pendiente: confirmar si el contrato prevé un pago único o pagos parciales."]:[])];
@@ -589,9 +620,10 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       competenceBasis?"Norma de competencia y delegación: "+sentence(competenceBasis):"Pendiente: acreditar la competencia y, en su caso, la delegación. No se presume a partir del nombre del órgano.",
     ],
     NEED_SUITABILITY:[
-      sentence(need),
-      "La adecuación de la prestación propuesta a esa necesidad se examina a partir del alcance técnico, los resultados y las evidencias definidos en el PPT.",
-      ...optional("technical.technicalPurpose"),
+      "Necesidad administrativa: "+sentence(need),
+      known("technical.technicalPurpose")?"Finalidad técnica validada: "+sentence(known("technical.technicalPurpose")):"Pendiente: validar la finalidad técnica de la prestación.",
+      "Para atender la necesidad descrita se propone contratar las actuaciones concretas que se relacionan a continuación. Sus frecuencias, plazos y criterios de conformidad están desarrollados en el PPT; esta relación no amplía las prestaciones validadas.",
+      matrix("Correspondencia entre actuaciones previstas y comprobación del resultado",["Actuación","Evidencia de cumplimiento"],technical.tasks.map(t=>[t.scope,t.proof])),
     ],
     INSUFFICIENCY_OF_MEANS:[
       "Justificación de insuficiencia de medios propios (artículo 116.4.f de la LCSP):",sentence(ownMeans),
@@ -610,18 +642,28 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ],
     BUDGET_PRICE:[
       `El presupuesto base de licitación se calcula para el periodo inicial de ${duration} meses: ${totals[0]}`,
-      "Desglose de costes empleado en la estimación (artículos 100 y 102 LCSP):",...costs,
-      "El precio se descompone en las prestaciones identificadas, respetando la modalidad de cada una:",...economics,
+      matrix("Desglose de costes e impuestos (artículos 100 y 102 LCSP)",["Concepto","Importe"],[
+        ["Costes directos",cash(budget.direct)],["Costes indirectos",cash(budget.indirect)],["Restantes gastos y margen",cash(budget.other)],["Base sin IVA",cash(base)],["IVA",cash(vat)],["Presupuesto base con IVA",cash(gross)],
+      ]),
+      sentence(costs[1]!),sentence(costs[2]!),
+      "La modalidad de precio determina la forma en que se cuantifica cada prestación y, junto con su condición de abono, permite comprobar el cálculo del presupuesto.",
+      matrix("Prestaciones valoradas y cálculo del importe inicial",["Prestación","Sistema de precio y cálculo","Importe sin IVA"],components.map(row=>[
+        row.label,row.mode==="FIXED"?"A tanto alzado":`${row.quantity} unidades estimadas (unidad: ${row.unit}) × ${cash(row.rateCents!)} por unidad (precio máximo)`,cash(row.amountCents),
+      ])),
       ...(components.some(r=>r.mode==="UNIT")?["Las cantidades estimadas se utilizan para determinar el presupuesto; la retribución se ajustará a la ejecución y las condiciones de abono previstas en el PCAP."]:[]),
       ...aRows("performancePrice"),`Contratación por necesidades (DA 33.ª): ${needsStatement}`,
     ],
     ESTIMATED_VALUE:[
-      totals[1]!,"El valor estimado se obtiene sin IVA, incorporando los importes de prórrogas y modificaciones al alza previstos; no equivale al presupuesto base con IVA.",
+      totals[1]!,
+      matrix("Conciliación del valor estimado, sin IVA",["Concepto","Importe"],[
+        ["Importe inicial",cash(base)],["Prórrogas previstas",cash(modification.extensionCents)],["Modificaciones al alza previstas",cash(increaseCents)],["Valor estimado del contrato",cash(ve)],
+      ]),
+      "El valor estimado se obtiene sin IVA, incorporando los importes de prórrogas y modificaciones al alza previstos; no equivale al presupuesto base con IVA.",
     ],
     FUNDING_ANNUALITIES:[
       ...(eu?[...fundingLines,serviceAsaEuArbitration(eu)]:["La financiación se efectúa con fondos propios."]),`Tramitación del gasto: ${budget.processing}.`,
-      ...budget.annualities.map(a=>`${a.year}: ${cash(a.gross)} con IVA; aplicación ${a.budgetCode}.`),
-      "Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda.",
+      matrix("Distribución presupuestaria del periodo inicial",["Ejercicio","Aplicación presupuestaria","Importe con IVA"],budget.annualities.map(a=>[String(a.year),a.budgetCode,cash(a.gross)])),
+      `Total de las anualidades del periodo inicial: ${cash(gross)} con IVA. Esta distribución no sustituye al certificado de crédito ni a la fiscalización que corresponda.`,
     ],
     DURATION_EXTENSIONS:[
       `Se establece un plazo inicial de ejecución de ${duration} meses.`,
@@ -644,8 +686,11 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     ],
     AWARD_CRITERIA:[
       `La valoración de las ofertas se distribuye sobre un máximo de 100 puntos: ${award.pricePoints} por precio y ${100-award.pricePoints} por calidad. La metodología y la acreditación han de coincidir con el PCAP y sus anexos.`,
-      priceFormula,...award.quality.flatMap(q=>[qual(q),`Acreditación del criterio «${q.name}»: ${sentence(q.proof)}`]),
-      award.singleJustification||"Se emplea una pluralidad de criterios; la motivación de cada criterio de calidad se vincula a los resultados concretos de la prestación.",
+      priceFormula,
+      ...award.quality.map(q=>({heading:`Criterio «${q.name}» · ${q.points} puntos`,rows:[
+        ["Fórmula o baremo objetivo",q.method],["Vinculación con la prestación",q.link],["Acreditación del criterio",q.proof],
+      ] as const})),
+      award.singleJustification||"Se emplea una pluralidad de criterios. La motivación particular de cada criterio de calidad se recoge en su vinculación con la prestación, junto con el baremo y la acreditación, de forma que pueda comprobarse su valoración.",
       "Régimen de ofertas anormalmente bajas (artículo 149 LCSP):",sentence(award.abnormal),
       ...optional("criteria.tieBreakCriteria"),
     ],
@@ -660,6 +705,8 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       "Condiciones vinculadas al objeto del contrato (artículo 202 LCSP):",sentence(special),
       ...optional("execution.specialExecutionConditionsJustification"),
       ...(consequences?[...essential,...serious,...penalties]:[]),...aRows("socialPenalties","protectedExecution"),
+      "Igualdad y transparencia retributiva: el artículo 201 LCSP, tras la DF 2.ª del RDL 39/2026, exige que el órgano de contratación prevea las medidas de garantía y las penalidades proporcionadas para las obligaciones que resulten exigibles durante la ejecución. El régimen específico y las consecuencias jurídicas se regulan en el PCAP; esta previsión no sustituye la determinación de las obligaciones aplicables al contratista y sus subcontratistas.",
+      ...(equalPayValidated?["Motivación de la graduación y proporcionalidad del régimen específico: "+sentence(equalPay.graduation)]:[]),
     ],
     SUBCONTRACTING_ASSIGNMENT:[
       ...Object.values(sub.rules).filter(Boolean),
@@ -695,7 +742,9 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
   };
   const pptSections:Record<string,readonly Block[]>={
     TECHNICAL_OBJECT_SCOPE:[
-      known("technical.technicalPurpose")?sentence(known("technical.technicalPurpose")):"El presente pliego establece el alcance técnico del servicio identificado en su título, con arreglo a las operaciones y resultados definidos en el apartado 4.",
+      known("technical.technicalPurpose")?"Finalidad técnica: "+sentence(known("technical.technicalPurpose")):"Pendiente: validar la finalidad técnica de la prestación.",
+      "El alcance técnico comprende las siguientes actuaciones, desarrolladas por tarea en el apartado 4:",
+      ...technical.tasks.map((t,i)=>`Tarea ${i+1}: ${sentence(t.scope)}`),
       "Las prestaciones se limitan al inventario y las tareas descritas; una referencia a un medio o técnica de ejecución no amplía por sí sola el alcance contratado.",
     ],
     TECHNICAL_MANAGEMENT:[
@@ -725,17 +774,20 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     COORDINATION_QUALITY:[
       sentence(control),...optional("technical.verificationMethods"),
       ...(aDetail("workPlan")?[sentence(aDetail("workPlan"))]:[]),
-      ...technical.tasks.map(t=>`${t.scope}: ${t.proof}`),
+      matrix("Control operativo y constancia documental",["Actuación","Frecuencia y plazo","Evidencia de cumplimiento"],technical.tasks.map(t=>[t.scope,`Frecuencia o activación: ${t.frequency}\nPlazo: ${t.deadline}`,t.proof])),
     ],
     RECEPTION_CONFORMITY:[
       "La conformidad se referirá a la prestación realmente ejecutada y a las prescripciones, plazos y criterios técnicos establecidos.",sentence(conforming),
-      ...technical.tasks.map(t=>`${t.scope}: ${t.acceptance||"Pendiente: criterio técnico de conformidad."}`),
+      matrix("Comprobación de las prestaciones y del resultado",["Actuación","Criterio técnico de conformidad"],technical.tasks.map(t=>[t.scope,t.acceptance||"Pendiente: criterio técnico de conformidad."])),
+      "Si no consta evidencia suficiente o el resultado no alcanza el criterio definido, se dejará constancia de la incidencia para la decisión de conformidad que corresponda según el PCAP. La mera entrega de un parte no acredita por sí sola la ejecución correcta.",
     ],
     TECHNICAL_OBLIGATIONS:[
       "La contratista ejecutará las prestaciones con los medios, frecuencias, plazos y resultados descritos en los apartados técnicos, sin añadir obligaciones de licitación ni de solvencia.",
       ...(aDetail("workPlan")?["Programa de trabajo: "+sentence(aDetail("workPlan"))]:[]),
       ...(sector?["La ejecución respetará la normativa sectorial identificada en el apartado 4."]:[]),
       "Condiciones especiales con repercusión técnica y evidencias validadas:",sentence(special),
+      "En el seguimiento de las obligaciones de igualdad retributiva y transparencia que resulten exigibles se respetará el régimen administrativo del PCAP y se utilizará únicamente la información necesaria y proporcionada; no se solicitarán datos retributivos individuales en la licitación por esta prescripción.",
+      ...(equalPayValidated?["Comprobación durante la ejecución: "+sentence(equalPay.verification)]:[]),
     ],
     WARRANTY_SUPPORT:[
       completion.warrantyText||"Pendiente: comprobar el plazo de garantía contractual validado en Garantías.",
@@ -761,7 +813,7 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
       technicalAnnexes?sentence(technicalAnnexes):"Pendiente: comprobar si procede incorporar anexos técnicos adicionales, identificarlos y verificar sus versiones antes de aprobar el PPT.",
     ],
   };
-  const typographicalPcap=applyDocumentTypographyEntries(rendered,["Text_20_body","Normal"],["Tabla2","Tabla4"],["Tabla2"]);
+  const typographicalPcap=applyDocumentTypographyEntries(applyEqualPayLegalOverlay(rendered,"SERVICE",officialSource.sha256,equalPay),["Text_20_body","Normal"],["Tabla2","Tabla4"],["Tabla2"]);
   const docs=[
     {kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:writeOdtZip(branding?applyServiceEuBranding(typographicalPcap,branding):typographicalPcap)},
     {kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",memorySections),branding,eu?.prtr)},
@@ -806,12 +858,13 @@ export function generateServiceAsaDraft(record:UniversalEvidenceRecord, source:U
     if(/\b[Pp]endiente(?: de confirmar| de concretar| de determinar|:)/u.test(value))reviewMarks.push({text:value,state:reviewState(value)});
   }
   for(const doc of docs){doc.bytes=applyDocumentEditorialState(doc.bytes,"DRAFT",reviewMarks);}
+  const legalAudit=auditEqualPayLegalOverlayEntries(readOdtZip(docs[0]!.bytes),equalPay);if(legalAudit.length)throw Error(legalAudit.join(" "));
   for(const doc of docs){const typographyBlockers=auditDocumentHyphenation(doc.bytes);if(typographyBlockers.length)throw new Error(doc.kind+": "+typographyBlockers.join(" "));}
   const operativity=assessServiceAsaOperativity(record,docs,officialSource.sha256);
   pending.push(...operativity.checks.filter(c=>c.status==="DISCREPANCIA").map(c=>"Prueba de operatividad: "+c.detail));
   const supplements=notice?[{kind:"ANNOUNCEMENT_TEXT",name:"TEXTO_PARA_ANUNCIO_NO_PUBLICABLE.txt",bytes:Buffer.from(notice,"utf8")}]:[];
   const manifest={caseId,profile:eu?"SERVICE_ASA_EU_OFFICIAL_BASE_DRAFT":"SERVICE_ASA_OFFICIAL_BASE_DRAFT",draftOnly:true,productionReady:false,humanAcceptanceRequired:true,
-    pending,operativity,source:officialSource,...(branding?{branding:serviceEuBrandingManifest(branding)}:{}),documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
+    pending,operativity,legalOverlay:equalPayOverlayManifest(officialSource.sha256,equalPay),source:officialSource,...(branding?{branding:serviceEuBrandingManifest(branding)}:{}),documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),
     supplements:supplements.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)}))};
   const bytes=zipStoredFiles([...docs.concat(supplements).map(d=>({name:d.name,bytes:d.bytes})),{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
   return {bytes,sha256:hash(bytes),manifest,fileName:`BORRADOR_SERVICIOS_NO_PUBLICABLE_${caseId}.zip`};

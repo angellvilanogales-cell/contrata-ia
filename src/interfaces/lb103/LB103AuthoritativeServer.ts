@@ -57,6 +57,7 @@ import { evaluateDataProtectionSecurity, type DataProtectionSecurityInput } from
 import { LB119_DATA_PROTECTION_SECURITY_SCRIPT } from "./LB119DataProtectionSecurityScript";
 import { LB120_DOCUMENT_CONCLUSION_SCRIPT } from "./LB120DocumentConclusionScript";
 import { LB121_GUIDED_JOURNEY_SHELL_SCRIPT } from "./LB121GuidedJourneyShellScript";
+import { buildDocumentQuestionMatrix } from "../../application/intake/lb121/DocumentQuestionMatrix";
 import { auditLB120PriorDecisionEvidence, createLB120DocumentPreview, createLB120FinalConsent, validateLB120FinalConsent, type LB120ConsentInput } from "../../application/universal/LB120DocumentConclusion";
 import { LB116_PRICE_REVISION_SCRIPT } from "./LB116PriceRevisionScript";
 
@@ -371,6 +372,16 @@ export function createLB103AuthoritativeServer(
       if (request.method === "GET" && url.pathname === "/lb120-document-conclusion.js") { sendText(response,200,LB120_DOCUMENT_CONCLUSION_SCRIPT,"application/javascript; charset=utf-8"); return; }
       if (request.method === "GET" && url.pathname === "/lb121-guided-journey.js") { sendText(response,200,LB121_GUIDED_JOURNEY_SHELL_SCRIPT,"application/javascript; charset=utf-8"); return; }
 
+      // Projection only: report the currently validated evidence, never save or
+      // expose its values. Unknown questions remain pending rather than invented.
+      const matrixRoute = /^\/api\/adaptive\/cases\/([^/]+)\/document-question-matrix$/.exec(url.pathname);
+      if (request.method === "GET" && matrixRoute) {
+        security.require(security.authenticate(request), "VIEWER");
+        const stored = caseStore.get(decodeURIComponent(matrixRoute[1]!));
+        sendJson(response, 200, buildDocumentQuestionMatrix(stored.universalEvidence ?? {}));
+        return;
+      }
+
       if (process.env.CONTRATA_IA_SERVICE_ASA_DRAFT === "1") {
         if(request.method==="GET"&&url.pathname==="/lb120-service-review.js"){
           sendText(response,200,LB120_SERVICE_REVIEW_SCRIPT,"application/javascript; charset=utf-8");return;
@@ -418,7 +429,7 @@ export function createLB103AuthoritativeServer(
             const latest=caseStore.get(id);
             if(serviceD20Revision(latest)!==state.revision)throw new Error("El expediente ha cambiado. Prepare una nueva vista previa.");
             if(action==="preview"){
-              sendJson(response,200,{revision:state.revision,packageSha256:pack.sha256,documents:pack.manifest.documents,supplements:pack.manifest.supplements,pending:pack.manifest.pending,operativity:pack.manifest.operativity,branding:pack.manifest.branding,review:state.review?.packageSha256===pack.sha256?state.review:null,draftOnly:true,productionReady:false});return;
+              sendJson(response,200,{revision:state.revision,packageSha256:pack.sha256,documents:pack.manifest.documents,supplements:pack.manifest.supplements,pending:pack.manifest.pending,operativity:pack.manifest.operativity,branding:pack.manifest.branding,legalOverlay:pack.manifest.legalOverlay,review:state.review?.packageSha256===pack.sha256?state.review:null,draftOnly:true,productionReady:false});return;
             }
             if(body.packageSha256!==pack.sha256)throw new Error("La huella del paquete no coincide con la vista previa vigente.");
             if(action==="download"){

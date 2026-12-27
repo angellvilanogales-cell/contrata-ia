@@ -47,6 +47,8 @@ function makeRecord(funding:string,custom=false,mixed=false):UniversalEvidenceRe
  const r={caseId:"EXP-SALVIA-OPERATIVITY",updatedAt:at,fields} as UniversalEvidenceRecord;
  const answer=buildServiceAnnexEvidence(r.fields,"lb117",{delayPenalties:{choice:"NO"},defectPenalties:{choice:"NO"},partialPenalties:{choice:"NO"},advancePayments:{choice:"NO"},...(funding==="EU_FUNDS"?{euConflictPenalty:{choice:"DEFINED",detail:"2\nGraduación proporcional a la interferencia y al riesgo de conflicto, acreditada mediante informe y previa audiencia."}}:{})},"simulación");
  r.fields[answer.key]=answer;
+ const pay=buildServiceAnnexEvidence(r.fields,"lb113",{equalPayPenalties:{choice:"DEFINED",detail:"1\n3\nEnsayo: omisión documental puntual frente a infracción grave o reiterada acreditada, graduada según su impacto.\nEl responsable comprobará información agregada y evidencia pertinente al inicio y tras incidencias."}},"simulación");
+ r.fields[pay.key]=pay;
  return r;
 }
 describe("Simulación técnica de la operatividad de servicios ASA",()=>{
@@ -82,6 +84,8 @@ describe("Simulación técnica de la operatividad de servicios ASA",()=>{
   expect(report.checks.filter(c=>c.status==="DISCREPANCIA")).toEqual([]);
   for(const key of ["LIMITES_OFERTA","PUNTUACION_PRECIO","BAJA_ANORMAL","DESEMPATE","DEMORA","RECEPCION","PAGO"])expect(map[key]?.status,key).toBe("COMPROBADO_TECNICAMENTE");
   expect(map.CONDICION_0?.status).toBe("REQUIERE_REVISION");
+  expect(map.IGUALDAD_RETRIBUTIVA?.status).toBe("REQUIERE_REVISION");
+  expect(map.IGUALDAD_RETRIBUTIVA?.examples).toMatchObject([{grado:"Menor",porcentaje:1,precioSimuladoCentimos:800000,importeCentimos:8000},{grado:"Mayor",porcentaje:3,importeCentimos:24000}]);
   if(funding==="EU_FUNDS")expect(map.CONFLICTO_INTERES_UE?.status).toBe("REQUIERE_REVISION");
   // Editorial spans can divide a sentence in the XML. Change a distinct
   // literal term from the statutory rule, then verify the physical result.
@@ -114,5 +118,11 @@ describe("Simulación técnica de la operatividad de servicios ASA",()=>{
   expect(negative.importeReferenciaCentimos).toBeLessThan(1000000);
   expect((map.PAGO!.examples as {unidadesConformes:number;unidadesNoConformes:number;importeSimuladoCentimos:number}[])[0]).toMatchObject({unidadesConformes:1,unidadesNoConformes:1,importeSimuladoCentimos:3200});
   expect(map.PAGO?.status).toBe("REQUIERE_REVISION");
+  // Tamper only the actual Memoria matrix, leaving the correct amount in the PCAP intact.
+  let altered=0;
+  const inconsistent=docs.map(doc=>doc.kind==="MEMORIA"?{...doc,bytes:writeOdtZip(readOdtZip(doc.bytes).map(entry=>entry.name==="content.xml"?{...entry,bytes:Buffer.from(Buffer.from(entry.bytes).toString().replace(/<table:table\s+table:name="NarrativeMatrix\d+"[^>]*>[\s\S]*?<\/table:table>/gu,table=>table.includes("Sistema de precio y cálculo")?table.replace("4.000,00 €",()=>{altered++;return "4.001,00 €";}):table))}:entry))}:doc);
+  expect(altered).toBe(1);
+  expect(assessServiceAsaOperativity(r,inconsistent,sha(source)).checks.find(c=>c.id==="LIMITES_OFERTA")?.status).toBe("DISCREPANCIA");
+
  },60000);
 });

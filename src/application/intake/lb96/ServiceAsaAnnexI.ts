@@ -1,3 +1,4 @@
+import { parseEqualPayPenalty } from "../lb105/EqualPayLegalOverlay";
 import { createHash } from "node:crypto";
 import { assertSupplyGuidedDataFacts } from "../lb119/SupplyGuidedDataFacts";
 import { evaluateDataProtectionSecurity, type DataProtectionSecurityInput } from "../lb119/DataProtectionSecurityEngine";
@@ -45,7 +46,7 @@ const basisFields:Record<AnnexBlock,readonly string[]>={
   lb118:["technical.technicalRequirements"], lb119:["service.guidedDataScenario","dataProtection.personalDataRegime","security.ensRegime","dataProtection.serverLocationAndSubprocessingRegime","dataProtection.internationalTransferRegime","service.guidedDataFacts"],
 };
 function basis(d:AnnexFieldDescriptor,fields:Fields){
-  return hash(["object","cpvMain","contractType","lots.divisionIntoLots",...basisFields[d.block],...(d.key==="euConflictPenalty"?["economic.fundingSource"]:[])].map(k=>[k,get(fields,k)]));
+  return hash(["object","cpvMain","contractType","lots.divisionIntoLots",...basisFields[d.block],...(d.key==="euConflictPenalty"?["economic.fundingSource"]:[]),...(d.key==="equalPayPenalties"?["baseTenderBudgetCents","durationMonths","extensionMonths","economic.legalEstimatedValueCents"]:[])].map(k=>[k,get(fields,k)]));
 }
 function applicable(d:AnnexFieldDescriptor,fields:Fields){
   if(d.key==="euConflictPenalty"&&get(fields,"economic.fundingSource")!=="EU_FUNDS")return false;
@@ -69,6 +70,7 @@ export function parseAnnexAnswer(d:AnnexFieldDescriptor,value:unknown):AnnexVali
   const detail=typeof value.detail==="string"?value.detail.trim():"";
   if(detail.length>3500||/_{3,}|\bSí\s*\/\s*No\b/iu.test(detail))throw Error(d.title+": concrete el texto sin campos sin resolver.");
   if(option.detailRequired&&(!detail||/^(?:no procede|pendiente|por determinar|n\/a|\W+)\.?$/iu.test(detail)))throw Error(d.title+": concrete los datos o la justificación solicitada.");
+  if(d.key==="equalPayPenalties")parseEqualPayPenalty(detail);
   if(d.key==="euConflictPenalty"){
     const rows=detail.split(/\r?\n/u).map(x=>x.trim()).filter(Boolean),number=rows[0]?.replace(",",".");
     if(rows.length!==2||!/^\d{1,2}(?:\.\d{1,2})?$/u.test(number||"")||Number(number)<=0||Number(number)>10||rows[1]!.length<30)throw Error(d.title+": indique un porcentaje superior a 0 y no superior a 10, y motive la graduación en la segunda línea.");

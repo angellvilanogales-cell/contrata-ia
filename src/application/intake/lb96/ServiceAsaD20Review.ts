@@ -1,4 +1,5 @@
 import { assessServiceAsaLotSetup } from "./ServiceAsaLotReadiness";
+import { readGuidedServiceCostBreakdown, assertGuidedServiceCostsMatch } from "./ServiceAsaGuidedCostBreakdown";
 import { isServiceAsaFunding, parseServiceAsaEuFunding } from "./ServiceAsaEuFunding";
 import { readServiceGuidedStability } from "./ServiceAsaGuidedStability";
 import { readServiceTenderDecisions } from "./ServiceAsaTenderDecisions";
@@ -38,11 +39,7 @@ function inheritedGuidedReview(evidence:NonNullable<AdaptiveStoredCase["universa
   if(!read("service.performanceControlRegime")&&typeof read("execution.performanceMonitoringRegime")==="string")
     values["service.performanceControlRegime"]=read("execution.performanceMonitoringRegime");
   const budget:Record<string,unknown>={},award:Record<string,unknown>={},condition:Record<string,unknown>={},modification:Record<string,unknown>={};
-  const breakdown=read("economic.pblCostBreakdown");
-  for(const [caption,key] of [["Costes directos","directCents"],["Costes indirectos","indirectCents"],["Otros gastos","otherCents"]] as const){
-    const row=Array.isArray(breakdown)?breakdown.find(x=>isObject(x)&&x.concept===caption):undefined;
-    if(isObject(row)&&Number.isSafeInteger(row.amountExVatCents))budget[key]=row.amountExVatCents;
-  }
+  Object.assign(budget,readGuidedServiceCostBreakdown(evidence)??{});
   const docs=read("economic.valuationDocuments"),links=read("economic.valuationPublicReferences");
   const names=Array.isArray(docs)?docs.flatMap(x=>isObject(x)&&typeof x.fileName==="string"?[x.fileName]:[]):[];
   const refs=Array.isArray(links)?links.flatMap(x=>isObject(x)&&typeof x.url==="string"?[x.url]:[]):[];
@@ -85,6 +82,13 @@ export function serviceD20State(c:AdaptiveStoredCase){
   const revision=serviceD20Revision(c);
   const prior=evidence[SERVICE_ASA_D20_RECORD]?.value;
   const values={...inheritedGuidedReview(evidence),...Object.fromEntries(SERVICE_ASA_D20_FIELDS.flatMap(k=>evidence[k]?.value==null?[]:[[k,evidence[k]!.value]]))};
+  // A later validated change in Budget supersedes an older D20 copy. The
+  // review still has to be saved and checked again before generating.
+  const guidedCosts=readGuidedServiceCostBreakdown(evidence);
+  if(guidedCosts){
+    const current=values["service.asaReviewDecisions"],draft=isObject(current)?current:{};
+    values["service.asaReviewDecisions"]={...draft,budget:{...(isObject(draft.budget)?draft.budget:{}),...guidedCosts}};
+  }
   let priceGuidanceError:string|undefined, paymentGuidanceError:string|undefined, guidedPrice, guidedQuality, guidedPayment;
   try { guidedPrice=readServiceGuidedPrice(evidence); } catch(error) { priceGuidanceError=(error as Error).message; }
   try { guidedQuality=readGuidedQuality(evidence); } catch(error) { priceGuidanceError=(error as Error).message; }
@@ -140,6 +144,7 @@ export function buildServiceD20Evidence(c:AdaptiveStoredCase,input:unknown,revie
       throw new Error("Los importes no coinciden con el presupuesto validado en el paso 2. Corrija las prestaciones o vuelva a Presupuesto para revisar las cifras.");
     }
   }
+  if(input["service.asaReviewDecisions"]!==undefined)assertGuidedServiceCostsMatch(old,input["service.asaReviewDecisions"]);
   const sourceId="ui:lb120:service-asa-draft";
   for(const [fieldPath,value] of Object.entries({...profile,...input,"economic.fundingSource":funding})){
     const prev=old[fieldPath];

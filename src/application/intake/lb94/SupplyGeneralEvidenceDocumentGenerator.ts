@@ -1,7 +1,10 @@
+import { EU_MANAGEMENT_LABELS, isEuManagementMode } from "../lb96/ServiceAsaEuFunding";
+import { hasSpecificFundingReference } from "../lb96/ServiceAsaEuBranding";
+import { supplyEqualPayDecision, equalPayDecisionIsValidated } from "../lb105/EqualPayLegalOverlay";
 import { SUPPLY_EDITORIAL_REVIEW_FIELDS, supplyEditorialFact } from "./SupplyEditorialReviewFacts";
 import { supplyDataProcessingClauses } from "../lb95/SupplyAsaDataProcessing";
 import { supplyAbnormality, supplyTieBreak } from "../lb95/SupplyAsaAnnexRemaining";
-import { isYes, isNotApplicable, supplyVariantLines } from "../lb95/SupplyAsaConditionalFields";
+import { isYes, isNotApplicable, supplyVariantLines, hasSupplyUnitPriceRegime } from "../lb95/SupplyAsaConditionalFields";
 import { documentLabel, normalizeSupplyDocumentaryText } from "./SupplyDocumentaryText";
 export { normalizeSupplyDocumentaryText } from "./SupplyDocumentaryText";
 import { sumSupplyCatalogueCents } from "../lb108/SupplyCatalogueBudget";
@@ -229,11 +232,19 @@ function economicSummary(record: UniversalEvidenceRecord): string {
   const price = text(record, "economic.priceDeterminationRegime");
   const costs = optionalValue(record, "economic.pblCostBreakdown") as readonly { concept: string; amountExVatCents: number }[] | null;
   const rows=supplyCatalogue(record);
+  const unitary=hasSupplyUnitPriceRegime(record),binding=residualDecisions(record).unitRateCapBinding;
+  const unitPolicy=!unitary?"":isYes(binding)
+    ?"Se ha validado que los importes unitarios del catálogo son topes máximos vinculantes para cada artículo, además del límite total del presupuesto. Esta regla se traslada al PCAP (Anexo I y Anexo V)."
+    :typeof binding==="string"&&/^no$/iu.test(binding.trim())
+      ?"Se ha validado que los importes unitarios del catálogo son referencias económicas para calcular el presupuesto y no topes individuales de admisibilidad. Se mantiene el límite total del presupuesto y las demás reglas del PCAP."
+      :"Debe concretarse en el PCAP si los importes de referencia del catálogo constituyen topes vinculantes; no se presume ese carácter.";
   return paragraphs(
     `De acuerdo con el artículo 100 LCSP, el presupuesto base de licitación constituye el límite de gasto previsto para el contrato. El importe total asciende a ${euro(total)}, desglosado en ${euro(base)} de base imponible y ${euro(vat)} de IVA. El valor estimado, que cumple una función diferente, se calcula en el epígrafe siguiente sin incluir el impuesto.`,
     costs?.length ? `Desglose de costes sin IVA: ${costs.map(cost => `${cost.concept.toLocaleLowerCase("es-ES")}, ${euro(cost.amountExVatCents)}`).join("; ")}.` : "La documentación económica que integra el expediente deberá permitir comprobar la composición del presupuesto y su adecuación a los costes del suministro.",
     `Sistema de determinación del precio (artículo 102 LCSP): ${sentence(price)} La tabla económica identifica ${rows.length} ${rows.length===1?"referencia":"referencias"}, sus unidades de medida, cantidades e importes sin IVA.`,
     needsBased(record) ? "Las cantidades sirven para estimar el presupuesto y comparar las ofertas; no constituyen una obligación de consumo íntegro. El importe que se devengue se determinará por las unidades efectivamente solicitadas, entregadas y recibidas de conformidad, según los precios unitarios adjudicados, y dentro del límite vigente." : "La valoración de las unidades comprendidas en el suministro permite justificar la cuantía global y verificar su concordancia con el catálogo.",
+    unitPolicy,
+    unitary?"El importe de comparación de las ofertas se calcula multiplicando cada precio unitario ofrecido por la cantidad de la referencia prevista para el periodo inicial completo y sumando las líneas del Anexo V. No se recalculan las ofertas sobre una sola anualidad. "+(needsBased(record)?"El importe de comparación no sustituye el presupuesto máximo de consumo por necesidades. ":"")+"La comprobación de cantidades y topes es distinta del trámite de justificación de ofertas anormalmente bajas.":"",
     valuationBasis(record),
     "Se relacionan a continuación las unidades y precios empleados en el cálculo. La estimación económica deberá contrastarse con las condiciones de entrega, la duración y las prestaciones efectivamente incluidas."
   );
@@ -257,11 +268,20 @@ function fundingSummary(record: UniversalEvidenceRecord): string {
   const funding = documentLabel(rawFunding).toLocaleLowerCase("es-ES");
   const annualities = value(record, "economic.annualityBudgetRows") as readonly {year:number;amountCents:number;vatIncluded:boolean;budgetApplication:string;}[];
   const allocations = annualities.map(row=>`Ejercicio ${row.year}: ${euro(row.amountCents)}${row.vatIncluded ? ", IVA incluido" : ", sin IVA"}, con cargo a la aplicación presupuestaria ${row.budgetApplication}.`);
-  const spending=String(residualDecisions(record).spendingMode??"").trim();
+  const residual=residualDecisions(record),spending=String(residual.spendingMode??"").trim();
+  const fund=typeof residual.euFundName==="string"&&residual.euFundName.trim()?residual.euFundName.trim():undefined;
+  const mode=isEuManagementMode(residual.euManagementMode)?residual.euManagementMode:undefined;
+  const percent=Number(String(residual.euCofinancingPercent??"").replace(",", "."));
   return paragraphs(`El contrato se financia con ${funding}. La imputación por ejercicios se establece de acuerdo con las anualidades declaradas en el expediente.`,...allocations,
     spending?`Tramitación del gasto: ${spending}.`:"",
     "El artículo 116.3 LCSP exige incorporar la existencia de crédito o el documento equivalente y, cuando corresponda, la fiscalización previa. La relación de aplicaciones e importes no acredita por sí sola el crédito disponible ni su aprobación.",
-    rawFunding==="EU_FUNDS"?"La financiación europea exige identificar el fondo y las obligaciones concretas que resulten aplicables. Su detalle debe acreditarse en el expediente; no se presupone un programa ni obligaciones específicas que no hayan sido declarados.":"");
+    ...(rawFunding==="EU_FUNDS"?[
+      `Fondo y programa declarado: ${fund??"pendiente de acreditar"}.`,
+      `Régimen de gestión: ${mode?EU_MANAGEMENT_LABELS[mode]:"pendiente de acreditar (no se presume la gestión compartida)"}.`,
+      `Referencia de financiación: ${hasSpecificFundingReference(residual.euOperationReference)?residual.euOperationReference:"pendiente de acreditar"}.`,
+      percent>0&&percent<=100?`Cofinanciación declarada: ${new Intl.NumberFormat("es-ES",{maximumFractionDigits:4}).format(percent)} %.`:"Porcentaje de cofinanciación pendiente de acreditar.",
+      "Las obligaciones concretas de financiación y su verificación deben acreditarse en el expediente; no se extienden por analogía obligaciones de programas distintos."
+    ]:[]));
 }
 
 function awardCriteriaSummary(record: UniversalEvidenceRecord): string {
@@ -469,7 +489,7 @@ function catalogueEconomicTable(record: UniversalEvidenceRecord): SupplyGeneralT
 }
 
 function catalogueTechnicalTable(record: UniversalEvidenceRecord): SupplyGeneralTableValue {
-  const rows = supplyCatalogue(record);
+  const rows = supplyCatalogue(record), commonVerification=observedText(record,"technical.verificationMethods");
   return {
     kind: "ODT_TABLE",
     name: "CI_Catalogo_Tecnico",
@@ -478,7 +498,7 @@ function catalogueTechnicalTable(record: UniversalEvidenceRecord): SupplyGeneral
       `${row.reference} · ${row.description}`,
       row.quantity === null ? `— (${row.unit})` : `${new Intl.NumberFormat("es-ES",{useGrouping:"always"}).format(row.quantity)} · ${row.unit}`,
       [row.technicalDescription, row.material && `Material: ${row.material}`, row.dimensions && `Dimensiones/capacidad: ${row.dimensions}`, row.packaging && `Embalaje: ${row.packaging}`].filter(Boolean).join(". "),
-      [row.personalization && `Personalización: ${row.personalization}`, row.delivery && `Entrega: ${row.delivery}`, row.verification && `Comprobación: ${row.verification}`].filter(Boolean).join(". ") || "Véase el régimen de recepción y conformidad.",
+      [row.personalization && `Personalización: ${row.personalization}`, row.delivery && `Entrega: ${row.delivery}`, row.verification?`Comprobación específica: ${row.verification}`:commonVerification?"Comprobación de esta referencia: aplicar el método común de verificación a las características de esta fila.":"Comprobación de esta referencia: aplicar el régimen de recepción y conformidad a las características de esta fila."].filter(Boolean).join(". "),
     ]),
   };
 }
@@ -520,7 +540,8 @@ function technicalDocumentationSummary(record: UniversalEvidenceRecord): string 
 
 function executionSummary(record: UniversalEvidenceRecord): string {
   const special = value(record, "execution.specialExecutionConditions");
-  return paragraphs("Conforme al artículo 202 LCSP, las condiciones especiales de ejecución deben estar vinculadas con el objeto, ser verificables y diferenciarse de las condiciones de aptitud y de los criterios de adjudicación.",sentence(stringifyControlled(special)),isYes(residualDecisions(record).personalDataTreatment)?"Obligación contractual esencial: someterse a la normativa nacional y de la Unión Europea de protección de datos, tratar únicamente para la finalidad autorizada, observar las instrucciones documentadas del responsable y comunicar los cambios de servidores o subencargos cuando proceda (arts. 122.2 y 202.1 LCSP).":"",labelled(record,"execution.specialExecutionConditionsJustification","Vinculación y justificación"),labelled(record,"execution.specialExecutionConditionsVerification","Comprobación"),labelled(record,"execution.specialExecutionConditionsConsequences","Consecuencias del incumplimiento"),...(["otherExecutionConditions","essentialConditions","seriousConditions"] as const).map((key,i)=>{const v=residualDecisions(record)[key];return typeof v==="string"&&!/^No procede/i.test(v)?["Otras condiciones","Obligaciones esenciales","Infracciones graves"][i]+": "+v:"";}),observed(record,"execution.specialExecutionConditionsApplyToSubcontractors")===true?"Las condiciones especiales son también exigibles a los subcontratistas que participen en la ejecución.":"", "La obligación, su verificación y las consecuencias establecidas en el PCAP deberán corresponder a la misma conducta, evitando duplicidades sancionadoras.");
+  const equalPay=supplyEqualPayDecision(record);
+  return paragraphs("Conforme al artículo 202 LCSP, las condiciones especiales de ejecución deben estar vinculadas con el objeto, ser verificables y diferenciarse de las condiciones de aptitud y de los criterios de adjudicación.",sentence(stringifyControlled(special)),isYes(residualDecisions(record).personalDataTreatment)?"Obligación contractual esencial: someterse a la normativa nacional y de la Unión Europea de protección de datos, tratar únicamente para la finalidad autorizada, observar las instrucciones documentadas del responsable y comunicar los cambios de servidores o subencargos cuando proceda (arts. 122.2 y 202.1 LCSP).":"",labelled(record,"execution.specialExecutionConditionsJustification","Vinculación y justificación"),labelled(record,"execution.specialExecutionConditionsVerification","Comprobación"),labelled(record,"execution.specialExecutionConditionsConsequences","Consecuencias del incumplimiento"),...(["otherExecutionConditions","essentialConditions","seriousConditions"] as const).map((key,i)=>{const v=residualDecisions(record)[key];return typeof v==="string"&&!/^No procede/i.test(v)?["Otras condiciones","Obligaciones esenciales","Infracciones graves"][i]+": "+v:"";}),observed(record,"execution.specialExecutionConditionsApplyToSubcontractors")===true?"Las condiciones especiales son también exigibles a los subcontratistas que participen en la ejecución.":"", "La obligación, su verificación y las consecuencias establecidas en el PCAP deberán corresponder a la misma conducta, evitando duplicidades sancionadoras.", "Con independencia de las condiciones especiales de ejecución, el art. 201 LCSP, tras la reforma del Real Decreto-ley 39/2026, exige establecer previsiones que garanticen el cumplimiento de las obligaciones aplicables de igualdad y transparencia retributiva en la ejecución por contratista y subcontratistas, junto con penalidades proporcionadas y sin duplicidad por un mismo hecho. El Anexo I, apartado 10, del PCAP diferencia este régimen.",equalPayDecisionIsValidated(equalPay)?"Motivación de la graduación en este expediente: "+equalPay.graduation+" Forma de comprobar las obligaciones: "+equalPay.verification:"");
 }
 
 function modificationSummary(record: UniversalEvidenceRecord): string {
@@ -571,7 +592,7 @@ function needsMemory(record:UniversalEvidenceRecord):string {
     "Si durante la vigencia las necesidades reales fueran superiores a las estimadas, la modificación que proceda deberá tramitarse antes del agotamiento del presupuesto inicial y en los límites definidos en el epígrafe 15. Los precios unitarios adjudicados y las referencias contratadas delimitan las prestaciones.");
 }
 function needsCatalogue(record:UniversalEvidenceRecord):string {
-  return paragraphs(`La relación técnica precedente contiene ${supplyCatalogue(record).length} referencias y sus unidades de medida. Las cantidades previstas tienen carácter estimativo.`,
+  return paragraphs(`La relación técnica precedente contiene ${supplyCatalogue(record).length} referencias y sus unidades de medida. Las cantidades previstas para el periodo inicial completo tienen carácter estimativo; no se reducen por anualidades para presentar la proposición económica del Anexo V.`,
     "Cada pedido se identificará por referencias y cantidades. Las unidades realmente entregadas se comprobarán con las especificaciones técnicas de la referencia correspondiente y con la oferta adjudicada. No se garantiza el consumo íntegro de las cantidades estimadas.");
 }
 function needsRejectedGoods(record:UniversalEvidenceRecord):string {
@@ -653,7 +674,7 @@ export async function generateSupplyGeneralEvidenceDocuments(input: {
         { slotId: "supplyVariantRequirements", value: supplyVariantRequirements(input.record) },
         { slotId: "performanceMonitoringRegime", value: paragraphs(text(input.record,"execution.performanceMonitoringRegime"),labelled(input.record,"technical.verificationMethods","Métodos de verificación"),"La comprobación de cada referencia permitirá distinguir las unidades conformes de las que presenten defectos, divergencias o carencias. Las incidencias se documentarán para su resolución, de modo que quede constancia de la entrega a la que se refieren.") },
         { slotId: "receiptAndAcceptanceRegime", value: paragraphs(text(input.record,"execution.receiptAndAcceptanceRegime"),residualDecisions(input.record).conformityDays?`Plazo de aprobación de la conformidad: ${residualDecisions(input.record).conformityDays} días naturales desde la entrega efectiva.`:"","La entrega material no equivale por sí sola a la conformidad. De acuerdo con el artículo 300 LCSP, si los bienes no se encuentran en condiciones de recepción se dejará constancia y se indicará al contratista la subsanación o el nuevo suministro que proceda de acuerdo con lo pactado.") },
-        { slotId: "specialExecutionConditions", value: paragraphs(stringifyControlled(value(input.record,"execution.specialExecutionConditions")),"La empresa deberá respetar las características, cantidades y condiciones de entrega de cada referencia. La comprobación de las obligaciones técnicas se efectuará durante la ejecución y en la recepción, sin añadir penalidades o requisitos no establecidos en el PCAP.") },
+        { slotId: "specialExecutionConditions", value: paragraphs(stringifyControlled(value(input.record,"execution.specialExecutionConditions")),"La empresa deberá respetar las características, cantidades y condiciones de entrega de cada referencia. La comprobación de las obligaciones técnicas se efectuará durante la ejecución y en la recepción, sin añadir penalidades o requisitos no establecidos en el PCAP.","Durante la ejecución se registrarán las incidencias relativas al cumplimiento de las obligaciones de igualdad y transparencia retributiva que resulten aplicables, con la documentación estrictamente necesaria y conforme al PCAP. El personal responsable del contrato recabará las evidencias pertinentes, preferentemente agregadas, y elevará las incidencias al órgano de contratación sin disponer por sí mismo penalidades.") },
         { slotId: "technicalWarrantySummary", value: technicalWarrantySummary(input.record) },
         { slotId: "pptDataProtectionSummary", value: pptDataProtectionSummary(input.record) },
         { slotId: "environmentalSummary", value: environmentalSummary(input.record) },

@@ -51,7 +51,7 @@ it("recupera costes y criterios confirmados en el recorrido sin dar por válidos
 
 it("exige financiación explícita y no cambia la fuente validada de otro perfil",()=>{
  expect(()=>buildServiceD20Evidence(base,{object:"Servicio"},"test")).toThrow(/Seleccione fondos/);
- const eu={fund:"FSE+ 2021-2027",percent:85,operationReference:"SIM-UE-01",obligations:"Control mensual de evidencias simuladas.",prtr:false,prtrMeasures:"",arbitration:false,arbitrationDetails:""};
+ const eu={fund:"Programa FSE+ de Andalucía 2021-2027",managementMode:"SHARED_ANDALUCIA",percent:85,operationReference:"SIM-UE-01",obligations:"Control mensual de evidencias simuladas.",prtr:false,prtrMeasures:"",arbitration:false,arbitrationDetails:""};
  expect(()=>buildServiceD20Evidence(base,{"economic.fundingSource":"EU_FUNDS"},"test")).toThrow(/financiación europea/);
  const fields=buildServiceD20Evidence(base,{"economic.fundingSource":"EU_FUNDS","service.asaEuFunding":eu},"test"),stored={...base,universalEvidence:fields};
  expect(serviceD20State(stored)).toMatchObject({funding:"EU_FUNDS",fundingValidated:true,selected:true});

@@ -29,6 +29,19 @@ export function supplyVariantLines(residual:Readonly<Record<string,unknown>>):st
 function confirmed(record:UniversalEvidenceRecord,key:string):unknown{
   const f=record.fields[key];return f?.status==="HUMAN_VALIDATED"&&f.humanValidated?f.value:undefined;
 }
+/** La estimación económica del catálogo no es, por sí sola, un tope de
+ * admisibilidad. El carácter vinculante debe constar expresamente en pliego. */
+export function hasSupplyUnitPriceRegime(record:UniversalEvidenceRecord):boolean {
+  const regime=confirmed(record,"economic.priceDeterminationRegime");
+  return typeof regime==="string"&&/precios? unitari/iu.test(regime);
+}
+export function supplyUnitRateCapIssue(record:UniversalEvidenceRecord,residual:Readonly<Record<string,unknown>>):string|undefined {
+  const unitary=hasSupplyUnitPriceRegime(record);
+  const choice=residual.unitRateCapBinding;
+  if(unitary&&!isYes(choice)&&!isNo(choice))return "Precios unitarios: confirme si los importes del catálogo son topes máximos vinculantes para cada oferta o únicamente referencias para estimar el presupuesto.";
+  if(!unitary&&isYes(choice))return "El precio global no puede incorporar una regla de exclusión por importes unitarios no solicitados. Revise el sistema de precio o el carácter vinculante de los topes.";
+  return undefined;
+}
 /** Límite material del artículo 142 LCSP y de ASA: las variantes se valoran
  * con los criterios automáticos ya decididos; no se presume una nueva fórmula. */
 export function supplyAsaConditionalIssues(record:UniversalEvidenceRecord,residual:Readonly<Record<string,unknown>>):string|undefined {
@@ -45,5 +58,5 @@ export function supplyAsaConditionalIssues(record:UniversalEvidenceRecord,residu
   if(isYes(residual.goodsAsPayment))return "Pago mediante entrega de bienes: todavía falta integrar su valoración, el límite del 50 %, el compromiso neto y el Anexo V conforme al artículo 302 LCSP.";
   if(isYes(residual.priceVariation))return "Variación por objetivos: falta acreditar e integrar la regla determinable y su repercusión económica (art. 102.6 LCSP).";
   if(isYes(residual.protectedEmployment))return "Reserva de ejecución en empleo protegido: concrete y valide porcentaje, mecanismo de control y su traslado documental; este perfil aún no lo integra.";
-  return undefined;
+  return supplyUnitRateCapIssue(record,residual);
 }

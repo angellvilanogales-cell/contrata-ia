@@ -25,7 +25,7 @@ await new Promise(r=>server.listen(0,"127.0.0.1",r));
 let b;
 try {
 b=await chromium.launch({executablePath:process.env.CONTRATA_CHROMIUM??"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
-const p=await b.newPage();p.setDefaultTimeout(7500);
+const p=await b.newPage({viewport:{width:1440,height:950}});p.setDefaultTimeout(12000);
 const url="http://127.0.0.1:"+server.address().port;
 p.on("pageerror", e=>console.log("JS",e.message));
 p.on("response", async r=>{if(r.status()>=400&&r.url().includes("/api/")) console.log("HTTP",r.status(),r.url().replace(url,""),(await r.text().catch(()=>"")).slice(0,600));});
@@ -39,7 +39,7 @@ async function status(x){if(await field(x).count())console.log(x,await field(x).
 const completeAnnex=process.env.CONTRATA_GUIDED_ANNEX==="1";
 const annexChoices={
   performancePrice:"NO",bindingClarifications:"YES",nonAwardCompensation:"LEGAL",withdrawalCompensation:"LEGAL",article129:"NO",representationReview:"GENERAL",
-  subInfringement:"NO",subDirectPay:"NO",subPaymentCheck:"NO",protectedExecution:"NO",socialPenalties:"NO",
+  subInfringement:"NO",subDirectPay:"NO",subPaymentCheck:"NO",protectedExecution:"NO",socialPenalties:"NO",equalPayPenalties:"DEFINED",
   nuts:"ES618",partialDeadlines:"NO",delayPenalties:"NO",defectPenalties:"NO",partialPenalties:"NO",advancePayments:"NO",workPlan:"NO",confidentialInformation:"NO",confidentialTerm:"STATUTORY",insurance:"NO",ipRights:"NOT_APPLICABLE",suspensionDamages:"NO",subSecurity:"NO",sectoralRegime:"YES"
 };
 async function fillAnnex(block){
@@ -50,6 +50,7 @@ async function fillAnnex(block){
    const key=await row.getAttribute("data-annex-key");const choice=annexChoices[key];
    assert.ok(choice,"Sin hipótesis de ensayo para "+key);
    await row.locator("select").selectOption(choice);
+   if(key==="equalPayPenalties")await row.locator("textarea").fill("1\n3\nEnsayo: una omisión documental puntual subsanable se distingue de una infracción grave o reiterada acreditada; los importes se gradúan según su impacto en la ejecución.\nEl responsable comprobará información agregada y declaraciones pertinentes al inicio y tras incidencias, solicitando subsanación documentada si procede.");
    if(key==="sectoralRegime")await row.locator("textarea").fill("Ensayo: se considera el RITE (Real Decreto 1027/2007) en las instalaciones térmicas inventariadas; el alcance normativo debe comprobarse en un expediente real.");
  }
  await panel.locator(".annex-confirm-check").check();await panel.locator("button[id$='-save']").click();
@@ -82,6 +83,30 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  await p.locator('input[name="lb107CpvMain"][value="WHOLE::50730000-1"]').check();
  await click("lb107Validate");await wait("lb107ReviewLotsCpvs");
  console.log("107 validado");
+ // The new three-zone UI must expose the same persisted evidence, without
+ // asking for a second answer or pretending the matrix is an ODT preview.
+ const matrix=p.locator("#lb121Documents");
+ await matrix.waitFor({state:"visible"});
+ await p.locator("#lb121MatrixState").waitFor({state:"visible"});
+ assert.equal(await p.locator("main.lb121-layout").count(),1);
+ assert.equal(await p.getByRole("navigation",{name:"Progreso del expediente"}).count(),1);
+ assert.match(await matrix.innerText(),/Todavía no hay una vista previa comprobada/i);
+ assert.ok(await matrix.locator('[data-doc="PCAP"]').count());
+ await matrix.locator('[data-doc="MEMORIA"]').click();
+ assert.equal(await matrix.locator('[data-doc="MEMORIA"]').getAttribute("aria-pressed"),"true");
+ await matrix.locator('#lb121MatrixState').selectOption("ALL");
+ await matrix.locator(".lb121-matrix-row").first().waitFor({state:"visible"});
+ await matrix.locator(".lb121-matrix-row").first().locator("summary").click();
+ assert.match(await matrix.locator(".lb121-matrix-row").first().innerText(),/Pregunta:.*|Fundamento jurídico:/s);
+ await p.screenshot({path:join(out,"Interfaz_contrata_desktop.png")});
+ await p.setViewportSize({width:390,height:844});
+ const noOverflow=await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2);
+ assert.equal(noOverflow,true,"La interfaz móvil no debe desbordar horizontalmente");
+ await p.screenshot({path:join(out,"Interfaz_contrata_mobile.png")});
+ await p.setViewportSize({width:1440,height:950});
+ await matrix.locator('[data-doc="PCAP"]').click();
+ await matrix.locator('#lb121MatrixState').selectOption("PENDING");
+ console.log("LB121: matriz auténtica, filtros y diseño móvil comprobados.");
  await p.waitForTimeout(500);
  if(stage>=109){
  await click("lb108NotPreset");await click("lb108OwnDocs");await wait("lb108Calculate");
@@ -263,6 +288,11 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   await click("serv-d20-preview");await see("Vista previa preparada");
   if(completeAnnex){const result=await p.locator("#serv-d20-result").innerText();assert.doesNotMatch(result,/Pendiente en Anexo I:/);console.log("ANEXO I: todas las preguntas adicionales aplicables resueltas.");}
   const first=(await p.locator("#serv-d20-result p").first().innerText()).split(": ").at(-1);
+  await p.getByText("Vista previa real preparada",{exact:true}).waitFor({state:"visible"});
+  const realPanel=p.locator("#lb121Documents .lb121-package");
+  for(const name of ["PCAP_BORRADOR.odt","MEMORIA_BORRADOR.odt","PPT_BORRADOR.odt"])assert.match(await realPanel.innerText(),new RegExp(name.replace(".","\\.")));
+  await p.screenshot({path:join(out,"Interfaz_D20_documentos_verificados.png")});
+
   const download=p.waitForEvent("download");await click("serv-d20-download");
   const zipPath=join(out,mixed?"Contrata-IA_Arrayan_Horas_NO_PUBLICABLE.zip":"Contrata-IA_D20_Centro_Civico_Arrayan_NO_PUBLICABLE.zip");
   await (await download).saveAs(zipPath);await see("ZIP de revisión descargado");
@@ -284,9 +314,17 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
   assert.match(odtXml(zipPath,"PPT_BORRADOR.odt"),/No se requieren anexos externos/);
   for(const [doc,count] of [[memory,19],["PPT_BORRADOR.odt",12]]){
     const xml=odtXml(zipPath,doc);
-    assert.equal([...xml.matchAll(/<text:h [^>]+>(\d+)\. [^<]+<\/text:h>/g)].length,count);
+    // Editorial styling wraps headings in spans. Count the visible main
+    // headings, distinguishing 2.1 / 5.1 optional subheadings.
+    const headings=[...xml.matchAll(/<text:h\b[^>]*>([\s\S]*?)<\/text:h>/g)].map(m=>m[1].replace(/<[^>]+>/g,"").trim());
+    assert.equal(headings.filter(h=>/^\d+\.\s/.test(h)).length,count);
   }
   const rendered=odtXml(zipPath,pcap), literal=rendered.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
+  const legalManifest=JSON.parse(Buffer.from(readOdtZip(readFileSync(zipPath)).find(x=>x.name==="manifest.json").bytes).toString());
+  assert.equal(legalManifest.legalOverlay.status,completeAnnex?"APPLIED_VALIDATED_PENALTIES":"APPLIED_PENDING_PENALTIES");
+  assert.match(literal,/Igualdad y transparencia retributiva durante la ejecución/);
+  assert.match(literal,/artículo 211.1.j LCSP/);
+  if(completeAnnex){assert.match(literal,/Menor gravedad: 1 %/);assert.match(literal,/Mayor gravedad: 3 %/);}else{assert.match(literal,/Pendiente: validar las cuantías/);assert.ok(legalManifest.legalOverlay.blockers.length>0);}
   if(completeAnnex){
     const from=literal.lastIndexOf("CARACTERÍSTICAS DEL CONTRATO"),to=literal.indexOf("DECLARACIÓN RESPONSABLE UNIFICADA",from);
     assert.ok(from>=0&&to>from,"No se pudo localizar el Anexo I físico");

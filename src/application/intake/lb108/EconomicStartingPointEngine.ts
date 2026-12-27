@@ -1,3 +1,4 @@
+import { attachServiceLotEconomics, type ServiceLotEconomicMode, type ServiceLotEconomicInput, type LotAllocation } from "./ServiceLotEconomics";
 export const LB108_ECONOMIC_STARTING_POINT_VERSION = "LB108-ECONOMIC-STARTING-POINT-V1" as const;
 
 const LCSP_URL = "https://www.boe.es/buscar/act.php?id=BOE-A-2017-12902";
@@ -70,6 +71,8 @@ export interface KnownCreditInput {
   costPercentages?: { direct: number; indirect: number; other: number };
   lotPblAllocations?: readonly { lotId: string; lot: string; pblVatIncludedCents: number }[];
   lotPblPercentages?: readonly { lotId: string; lot: string; percentage: number }[];
+  serviceLotEconomicMode?: ServiceLotEconomicMode;
+  serviceLotEconomics?: readonly ServiceLotEconomicInput[];
   vatRatePercent: number;
   creditScope: CreditScope;
   initialDurationMonths: number;
@@ -121,7 +124,7 @@ export interface EconomicStartingPointResult {
     maximumApprovedBudgetCents?: number;
     budgetCoversEntireContractLife: boolean;
     costBreakdown: { directPercent: number; indirectPercent: number; otherPercent: number; directCostsExVatCents: number; indirectCostsExVatCents: number; otherCostsExVatCents: number };
-    lotPblAllocations: readonly { lotId: string; lot: string; percentage: number; pblVatIncludedCents: number }[];
+    lotPblAllocations: readonly LotAllocation[];
   };
   estimatedValue?: {
     initialBaseCents: number;
@@ -405,16 +408,22 @@ export function evaluateEconomicStartingPoint(input: EconomicStartingPointInput)
   const lotPercentages = [...(input.lotPblPercentages ?? [])];
   if (lotPercentages.length && Math.abs(lotPercentages.reduce((sum, item) => sum + item.percentage, 0) - 100) > 0.0001) throw new Error("Los porcentajes de distribución del PBL entre lotes deben sumar exactamente el 100 %.");
   let allocated = 0;
-  const lotPblAllocations = lotPercentages.length ? lotPercentages.map((item, index) => {
+  let lotPblAllocations:readonly LotAllocation[] = lotPercentages.length ? lotPercentages.map((item, index) => {
     const itemPercentage = percentage(item.percentage, `El porcentaje de ${item.lot || "cada lote"}`);
     const amount = index === lotPercentages.length - 1 ? contractBudgetGross - allocated : Math.round(contractBudgetGross * itemPercentage / 100);
     allocated += amount;
     return { lotId: String(item.lotId || "").trim(), lot: String(item.lot || "").trim(), percentage: itemPercentage, pblVatIncludedCents: amount };
   }) : [...(input.lotPblAllocations ?? [])].map(item => ({ lotId: String(item.lotId || "").trim(), lot: String(item.lot || "").trim(), percentage: 0, pblVatIncludedCents: integer(item.pblVatIncludedCents, `El PBL de ${item.lot || "cada lote"}`) }));
-  if (lotPblAllocations.some(item => !item.lotId || !item.lot || item.pblVatIncludedCents === 0)) throw new Error("Cada lote debe conservar su identificación y tener asignada una parte positiva del PBL.");
+  if (lotPblAllocations.some(item => !item.lotId || !item.lot || !Number.isSafeInteger(item.pblVatIncludedCents)||item.pblVatIncludedCents <= 0)) throw new Error("Cada lote debe conservar su identificación y tener asignada una parte positiva del PBL.");
+  if(new Set(lotPblAllocations.map(x=>x.lotId)).size!==lotPblAllocations.length||new Set(lotPblAllocations.map(x=>x.lot.normalize("NFC").toLocaleLowerCase("es-ES"))).size!==lotPblAllocations.length)throw Error("No puede repetir identificadores ni denominaciones de lotes en el reparto del PBL.");
   if (lotPblAllocations.length && lotPblAllocations.reduce((sum, item) => sum + item.pblVatIncludedCents, 0) !== contractBudgetGross) throw new Error("La suma del PBL asignado a los lotes debe coincidir con el PBL total del contrato, IVA incluido.");
   const modification = Math.round(base * modificationPercent / 100);
   const estimated = base + extension + modification + options + other;
+  if(!Number.isSafeInteger(estimated))throw new Error("El valor estimado agregado excede la precisión en céntimos admitida.");
+  if(input.serviceLotEconomicMode!==undefined||input.serviceLotEconomics!==undefined){
+    if(input.contractType!=="SERVICE")throw Error("El desglose económico de servicios por lotes no se aplica a suministros.");
+    lotPblAllocations=attachServiceLotEconomics(lotPblAllocations,{initialNetCents:base,vatCents:vat,extensionsCents:extension,modificationsCents:modification,optionsCents:options,otherCents:other},input.serviceLotEconomicMode,input.serviceLotEconomics);
+  }
   const scopeText = input.creditScope === "ENTIRE_CONTRACT_LIFE"
     ? "El presupuesto máximo declarado cubre toda la vigencia; las prórrogas no se suman de nuevo."
     : `El presupuesto cubre el periodo inicial y se añaden ${extension} céntimos para las prórrogas declaradas.`;
@@ -431,6 +440,11 @@ export function evaluateEconomicStartingPoint(input: EconomicStartingPointInput)
     "La propuesta de procedimiento es provisional hasta validar criterios de adjudicación, órgano contratante y demás circunstancias legales.",
     ...(input.creditScope === "ENTIRE_CONTRACT_LIFE" && extensionMonths > 0 ? ["Las prórrogas constan temporalmente, pero no se vuelven a sumar porque la persona declara que el presupuesto máximo ya cubre toda la vigencia."] : []),
   ];
+  if(input.contractType==="SERVICE"&&lotPblAllocations.length>1){
+    if(input.serviceLotEconomicMode==="PROPORTIONAL_COMPONENTS")warnings.push("Reparto económico por lote proporcional al PBL propuesto a petición de la persona responsable; revise base, IVA, prórrogas, modificaciones y opciones de cada lote antes de validar.");
+    else if(input.serviceLotEconomicMode==="EXPLICIT_COMPONENTS")warnings.push("Desglose por lote declarado y conciliado con el total. La persona responsable debe contrastarlo con sus fuentes y validar.");
+    else warnings.push("Solo se distribuyó el PBL con IVA. El desglose de VE, base e IVA por lote permanece pendiente; no se presume la misma composición económica.");
+  }
   if (input.successiveNeeds) warnings.push("En un contrato por necesidades y precios unitarios, las cantidades son estimadas y el presupuesto máximo no garantiza consumo; la DA 33.ª exige prever la modificación antes de agotarlo si aumentan las necesidades.");
 
   return {
