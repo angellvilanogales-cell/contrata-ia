@@ -277,6 +277,9 @@ describe("LB103 nuevo expediente y selección física", () => {
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("data-original");
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("decodeURIComponent(row.dataset.original");
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("No se cambiará el procedimiento ni la financiación");
+    expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("Borrador de revisión de servicios disponible");
+    expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain('d.evidenceFieldPath==="lots.divisionIntoLots"&&d.value===false');
+    expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("El cierre definitivo y la publicación siguen deshabilitados");
     expect(LB103_AUTHORITATIVE_GENERATION_SCRIPT).toContain("ui:lb103:document-recovery");
   });
 
