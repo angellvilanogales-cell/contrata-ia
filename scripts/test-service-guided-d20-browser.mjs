@@ -192,6 +192,15 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  if(stage>=116&&from<=116){await click("lb115Analyze");await wait("lb115Confirm");await click("lb115Confirm");await wait("lb115Review");console.log("115 validado"); }
  if(stage>=117&&from<=117){await click("lb116Analyze");await wait("lb116Confirm");await click("lb116Confirm");await wait("lb116Review");console.log("116 validado"); }
  if(stage>=118&&from<=118){
+ // Both locations are missing before the execution phase. The matrix must
+ // take us to the actual D17 editor rather than to the D20 form.
+ await matrix.locator('#lb121MatrixState').selectOption("ALL");
+ await matrix.locator("[data-matrix-refresh]").click();
+ const locationsRow=matrix.locator('[data-matrix-row="pcap:locations"]');
+ await locationsRow.waitFor();if(await locationsRow.getAttribute("open")===null)await locationsRow.locator("summary").click();
+ await locationsRow.getByRole("button",{name:"Completar Centros de ejecución"}).click();
+ assert.equal(await p.evaluate(()=>document.activeElement?.id),"lb117Locations");
+ console.log("LB121: acceso a centros de ejecución en D17 comprobado.");
  await fill("lb117Manager","Responsable técnico del Centro Cívico Arrayán (prueba)");
  await fill("lb117Locations","Centro Cívico Arrayán");
  for(const [i,name] of ["Órgano gestor de ensayo","Unidad tramitadora de ensayo","Oficina contable de ensayo"].entries()){
@@ -210,7 +219,17 @@ const revisedMethod="Valoración separada: preventivo, 17 puntos × menor import
  }
  await finishGuided();
  if(stage>=121){
-  await wait("lb120OpenServiceFromGuided");await click("lb120OpenServiceFromGuided");
+  await wait("lb120OpenServiceFromGuided");
+  await matrix.locator('#lb121MatrixState').selectOption("ALL");
+  await matrix.locator("[data-matrix-refresh]").click();
+  const localityRow=matrix.locator('[data-matrix-row="pcap:locations"]');
+  await localityRow.waitFor();
+  if(await localityRow.getAttribute("open")===null)await localityRow.locator("summary").click();
+  await localityRow.getByRole("button",{name:"Completar Localidad principal"}).waitFor();
+  assert.equal(await localityRow.getByRole("button",{name:"Completar Centros de ejecución"}).count(),0);
+  await localityRow.getByRole("button",{name:"Completar Localidad principal"}).click();
+  await p.waitForFunction(()=>document.activeElement?.dataset.field==="technical.executionLocality");
+  console.log("LB121: acceso directo a la localidad pendiente en D20 comprobado.");
   const form=p.locator("#serv-d20-form");
   async function set(scope,k,v){const el=scope.locator('[data-field="'+k+'"]');if(await el.evaluate(x=>x.tagName)==="SELECT")await el.selectOption(v);else await el.fill(String(v));}
   const nested=k=>form.locator('[data-field="'+k+'"]');

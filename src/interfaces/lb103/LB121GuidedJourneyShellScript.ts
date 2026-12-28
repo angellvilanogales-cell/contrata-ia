@@ -108,14 +108,30 @@ function layout(){
  main.style.setProperty("--lb121-rail-top",top+"px");main.style.setProperty("--lb121-min-height",ht+"px");
  if(!layoutObserver&&typeof ResizeObserver!=="undefined"){layoutObserver=new ResizeObserver(function(){layout();});[intro,shell.firstElementChild,docs.firstElementChild].forEach(function(el){layoutObserver.observe(el);});}
 }
-function goToStep(index,specific){
+function focusEvidenceField(path,root){
+ var selectors={"technical.executionLocations":"#lb117Locations","technical.executionLocality":'[data-field="technical.executionLocality"]'};
+ if(!root||!Object.prototype.hasOwnProperty.call(selectors,path))return;
+ var field=root.querySelector(selectors[path]);
+ // A validated D17 is intentionally not reopened automatically: doing so
+ // invalidates later local stages. Point to its review control instead.
+ if(!field&&path==="technical.executionLocations")field=root.querySelector("#lb117Review");
+ if(!field||field.disabled||!field.getClientRects().length)return false;
+ field.focus({preventScroll:true});field.scrollIntoView({behavior:preferredMotion(),block:"center"});return true;
+}
+function goToStep(index,specific,field){
  var shell=document.getElementById("lb121Shell"),a=answers(),active=currentIndex(a),step=STEPS[index],status=shell&&shell.querySelector(".lb121-nav-status");if(!step||!status)return;
  var review=document.getElementById("lb120ServiceReviewBlock");
- if(step.n===8&&review&&!review.hidden){setText(status,"Mostrando el borrador de servicios en D20. No habilita publicación.");status.className="lb121-nav-status muted";scrollToBlock(review);return;}
+ if(step.n===8&&review&&!review.hidden){setText(status,"Mostrando el borrador de servicios en D20. No habilita publicación.");status.className="lb121-nav-status muted";scrollToBlock(review);focusEvidenceField(field,review);return;}
  if(index>active&&!complete(step,a)){setText(status,"Complete primero el paso "+(active+1)+": "+STEPS[active].title+".");status.className="lb121-nav-status warning";return;}
+ if(step.n===8&&field==="technical.executionLocality"&&review&&review.hidden){
+  var opener=document.getElementById("serv-d20-open");
+  if(opener&&!opener.disabled){setText(status,"Abriendo la localidad principal en D20.");status.className="lb121-nav-status muted";var expectedCase=caseId();opener.click();
+   var attempts=0,waitForField=function(){if(caseId()!==expectedCase||review.hidden)return;if(!focusEvidenceField(field,review)&&++attempts<30)setTimeout(waitForField,100);};waitForField();return;}
+ }
+
  var find=function(){var ids=specific?[specific].concat(step.blocks.filter(function(x){return x!==specific;})):step.blocks;return ids.map(function(id){return document.getElementById(id);}).find(function(el){return el&&el.textContent.trim()&&!el.hidden&&getComputedStyle(el).display!=="none";});};
- var target=find();if(!target){setText(status,"Recuperando el paso "+step.n+"…");status.className="lb121-nav-status muted";document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"lb121-recover-step"}}));setTimeout(function(){var recovered=find();if(recovered){setText(status,"Mostrando el paso "+step.n+": "+step.title+".");scrollToBlock(recovered);}else{setText(status,"Complete los apartados anteriores para abrir esta decisión. Si ya están validados, recargue el expediente.");status.className="lb121-nav-status warning";}},150);return;}
- setText(status,"Mostrando el paso "+step.n+": "+step.title+".");status.className="lb121-nav-status muted";scrollToBlock(target);
+ var target=find();if(!target){setText(status,"Recuperando el paso "+step.n+"…");status.className="lb121-nav-status muted";document.dispatchEvent(new CustomEvent("contrata-ia:adaptive-saved",{detail:{kind:"lb121-recover-step"}}));setTimeout(function(){var recovered=find();if(recovered){setText(status,"Mostrando el paso "+step.n+": "+step.title+".");scrollToBlock(recovered);focusEvidenceField(field,recovered);}else{setText(status,"Complete los apartados anteriores para abrir esta decisión. Si ya están validados, recargue el expediente.");status.className="lb121-nav-status warning";}},150);return;}
+ setText(status,"Mostrando el paso "+step.n+": "+step.title+".");status.className="lb121-nav-status muted";scrollToBlock(target);focusEvidenceField(field,target);
 }
 function mount(){
  style();var main=document.querySelector("main"),anchor=document.getElementById("lb107InitialBlock")||document.getElementById("lb106VirginPilot")||document.getElementById("work");if(!main||!anchor)return;
@@ -128,7 +144,7 @@ function mount(){
    if(refresh){refreshMatrix();return;}
    if(show){selectedAll=true;renderDocumentPanel();return;}
    if(packageButton){goToStep(7);return;}
-   if(jump){var key=jump.dataset.epigraphBlock,block=BLOCKS[key],idx=STEPS.findIndex(function(step){return step.blocks.includes(block);});if(jump.dataset.residualField&&currentIndex(answers())>=7){var request={caseId:caseId(),fieldId:jump.dataset.residualField,opened:false};document.dispatchEvent(new CustomEvent("contrata-ia:review-supply-residual",{detail:request}));if(request.opened)return;}if(idx>=0)goToStep(idx,block);}
+   if(jump){var key=jump.dataset.epigraphBlock,block=BLOCKS[key],idx=STEPS.findIndex(function(step){return step.blocks.includes(block);});if(jump.dataset.residualField&&currentIndex(answers())>=7){var request={caseId:caseId(),fieldId:jump.dataset.residualField,opened:false};document.dispatchEvent(new CustomEvent("contrata-ia:review-supply-residual",{detail:request}));if(request.opened)return;}if(idx>=0)goToStep(idx,block,jump.dataset.evidencePath);}
   });
   docs.addEventListener("change",function(event){if(event.target.id==="lb121MatrixState"){selectedState=event.target.value;selectedAll=false;renderDocumentPanel();}});
  }
@@ -159,6 +175,31 @@ function packageHtml(){
 function matrixCounts(rows){return rows.reduce(function(out,row){if(row.status==="VALIDATED")out.valid++;else if(row.status==="NOT_APPLICABLE")out.na++;else if(row.status==="BLOCKED")out.blocked++;else if(row.status==="PENDING")out.pending++;return out;},{valid:0,pending:0,na:0,blocked:0});}
 function filterRow(row){return selectedState==="ALL"||selectedState==="PENDING"&&(row.status==="PENDING"||row.status==="BLOCKED")||row.status===selectedState;}
 function legalReference(value){var raw=String(value||""),link=/https:\/\/(?:www\.boe\.es|www\.juntadeandalucia\.es)\/[^\s<>"']+/i.exec(raw);if(!link)return esc(raw);var href=link[0];return esc(raw.slice(0,link.index))+'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">Consultar fuente oficial</a>'+esc(raw.slice(link.index+href.length));}
+// The server supplies the unanswered evidence and its editor; the row-level
+// question is an orientation, not a second request for already validated data.
+var EVIDENCE_LABELS={"technical.executionLocations":"Centros de ejecución","technical.executionLocality":"Localidad principal"};
+function knownBlock(block){return Object.prototype.hasOwnProperty.call(BLOCKS,block);}
+function matrixAction(block,label,residual,path){
+ return knownBlock(block)?'<button type="button" class="lb121-quiet" data-epigraph-block="'+block+'"'+(residual?' data-residual-field="'+esc(residual)+'"':'')+(Object.prototype.hasOwnProperty.call(EVIDENCE_LABELS,path)?' data-evidence-path="'+esc(path)+'"':'')+'>'+esc(label)+'</button>':'';
+}
+function matrixRowPrompts(row,residual){
+ var block=knownBlock(row.block)?row.block:null,origin=knownBlock(row.sourceBlock)&&row.sourceBlock!==row.block?row.sourceBlock:null;
+ var paths=Array.isArray(row.answerPaths)?row.answerPaths:null,origins=Array.isArray(row.evidenceOrigins)?row.evidenceOrigins:[];
+ if(row.requiresNewAnswer&&paths&&paths.length){
+  var wanted=paths.map(function(path){var match=origins.find(function(e){return e&&e.path===path&&knownBlock(e.block);});return {path:path,block:match&&match.block,label:Object.prototype.hasOwnProperty.call(EVIDENCE_LABELS,path)?(path==="technical.executionLocations"&&matrixData&&matrixData.family==="SUPPLY"?"Lugares de entrega":EVIDENCE_LABELS[path]):null};});
+  if(wanted.every(function(e){return e.label&&e.block;})){
+   return {prompt:'<p><strong>'+ (wanted.length===1?"Dato pendiente:":"Datos pendientes:") +'</strong> '+wanted.map(function(e){return esc(e.label);}).join(" · ")+'</p>',actions:wanted.map(function(e){return matrixAction(e.block,"Completar "+e.label,residual,e.path);}).join("")};
+  }
+  var blocks=wanted.map(function(e){return e.block;}).filter(function(b,i,a){return b&&a.indexOf(b)===i;});
+  // When the server knows all origins, do not offer a static route to a
+  // completed field. Unknown older payloads retain the original navigation.
+  if(wanted.every(function(e){return e.block;})){
+   return {prompt:'<p><strong>Pregunta de referencia:</strong> '+esc(row.question)+'</p><p>Complete únicamente los datos pendientes; conserve los ya validados.</p>',actions:blocks.map(function(b){var phase=STEPS.find(function(step){return step.blocks.includes(BLOCKS[b]);});return matrixAction(b,"Completar en "+(phase?phase.title:"el paso correspondiente"),residual);}).join("")};
+  }
+ }
+ var ask=row.requiresNewAnswer&&row.status==="PENDING";
+ return {prompt:ask?'<p><strong>Pregunta:</strong> '+esc(row.question)+'</p>':'<p><strong>Epígrafe:</strong> '+esc(row.title)+'</p>',actions:(block?matrixAction(block,row.status==="VALIDATED"?"Revisar el paso":ask?"Ir al paso correspondiente":"Consultar el paso",residual):"")+(origin?matrixAction(origin,"Revisar decisión en su fase de origen",""):"")};
+}
 function matrixHtml(){
  var html='<p class="lb121-notice">Mapa de trazabilidad. Los estados proceden de las evidencias del expediente guardadas en el servidor, no de texto de ejemplo. No representan la aprobación del documento.</p><ul class="lb121-legend"><li class="lb121-unknown">● Rojo: falta respuesta</li><li class="lb121-review">● Azul: revisar o trasladar una decisión</li><li class="lb121-validated">● Negro: evidencia validada</li><li class="lb121-neutral">● Gris: no aplicable</li></ul>';
  if(!caseId())return html+'<p class="lb121-notice">Cree o recupere un expediente para consultar sus epígrafes.</p>';
@@ -171,7 +212,7 @@ function matrixHtml(){
  html+='<div class="lb121-counts" aria-label="Estados de los epígrafes de '+esc(DOCUMENTS[selectedDocument])+'"><span class="lb121-count lb121-validated"><strong>'+counts.valid+'</strong> Validados</span><span class="lb121-count lb121-review"><strong>'+counts.pending+'</strong> Pendientes</span><span class="lb121-count lb121-neutral"><strong>'+counts.na+'</strong> No aplicables</span><span class="lb121-count lb121-blocked"><strong>'+counts.blocked+'</strong> Bloqueados</span></div>';
  html+='<p class="lb121-notice">Las ediciones aún sin validar no se consideran evidencia nueva. Si modifica decisiones anteriores, vuelva a comprobar el documento.</p><div class="lb121-matrix-toolbar"><label for="lb121MatrixState">Mostrar<select id="lb121MatrixState">'+[["PENDING","Pendientes y bloqueados"],["VALIDATED","Validados"],["NOT_APPLICABLE","No aplicables"],["ALL","Todos"]].map(function(x){return '<option value="'+x[0]+'"'+(x[0]===selectedState?' selected':'')+'>'+x[1]+'</option>';}).join("")+'</select></label><button class="lb121-quiet" data-matrix-refresh type="button">Actualizar</button></div>';
  if(!shown.length)return html+'<p class="lb121-notice">No hay epígrafes en este filtro. Esto no sustituye la auditoría documental de D20.</p>';
- html+=shown.map(function(row){var block=Object.prototype.hasOwnProperty.call(BLOCKS,row.block)?row.block:null,origin=Object.prototype.hasOwnProperty.call(BLOCKS,row.sourceBlock)&&row.sourceBlock!==row.block?row.sourceBlock:null,residual=String(row.id||"").indexOf("supply:residual:")===0&&/^[A-Za-z0-9]+$/.test(String(row.id).slice(16))?String(row.id).slice(16):"",reason=esc(row.reason||""),legal=Array.isArray(row.legalBasis)?row.legalBasis.map(function(x){return '<li>'+legalReference(x)+'</li>';}).join(""):"",why=row.stateReason?'<p><strong>Estado:</strong> '+esc(row.stateReason)+'</p>':"",source=row.requiresNewAnswer===false&&row.status==="PENDING"?'<p class="lb121-review">No vuelva a introducir los datos ya validados. Revise las decisiones de origen o su traslado documental según corresponda.</p>':"";return '<details class="lb121-matrix-row" data-matrix-row="'+esc(row.id)+'"><summary><span class="lb121-row-title">'+esc(row.section)+' · '+esc(row.title)+'</span><span class="lb121-row-state '+rowClass(row)+'">'+rowState(row)+'</span></summary><p><strong>Pregunta:</strong> '+esc(row.question)+'</p>'+(reason?'<p><strong>Por qué:</strong> '+reason+'</p>':'')+why+source+(legal?'<p><strong>Fundamento jurídico:</strong></p><ul>'+legal+'</ul>':'')+(block?'<button type="button" class="lb121-quiet" data-epigraph-block="'+block+'"'+(residual?' data-residual-field="'+esc(residual)+'"':'')+'>'+(row.status==="VALIDATED"?"Revisar el paso":"Ir al paso correspondiente")+'</button>':'')+(origin?'<button type="button" class="lb121-quiet" data-epigraph-block="'+origin+'">Revisar decisión en su fase de origen</button>':'')+'</details>';}).join("");
+ html+=shown.map(function(row){var residual=String(row.id||"").indexOf("supply:residual:")===0&&/^[A-Za-z0-9]+$/.test(String(row.id).slice(16))?String(row.id).slice(16):"",reason=esc(row.reason||""),legal=Array.isArray(row.legalBasis)?row.legalBasis.map(function(x){return '<li>'+legalReference(x)+'</li>';}).join(""):"",why=row.stateReason?'<p><strong>Estado:</strong> '+esc(row.stateReason)+'</p>':"",source=row.requiresNewAnswer===false&&row.status==="PENDING"?'<p class="lb121-review">No vuelva a introducir los datos ya validados. Revise las decisiones de origen o su traslado documental según corresponda.</p>':"",prompts=matrixRowPrompts(row,residual);return '<details class="lb121-matrix-row" data-matrix-row="'+esc(row.id)+'"><summary><span class="lb121-row-title">'+esc(row.section)+' · '+esc(row.title)+'</span><span class="lb121-row-state '+rowClass(row)+'">'+rowState(row)+'</span></summary>'+prompts.prompt+(reason?'<p><strong>Por qué:</strong> '+reason+'</p>':'')+why+source+(legal?'<p><strong>Fundamento jurídico:</strong></p><ul>'+legal+'</ul>':'')+prompts.actions+'</details>';}).join("");
  if(shown.length<filtered.length)html+='<button type="button" class="lb121-quiet" data-matrix-all>Ver los '+filtered.length+' epígrafes de este filtro</button>';
  return html;
 }

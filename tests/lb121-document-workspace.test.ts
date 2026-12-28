@@ -4,7 +4,7 @@ import { LB121_GUIDED_JOURNEY_SHELL_SCRIPT as SHELL } from "../src/interfaces/lb
 import { LB120_DOCUMENT_CONCLUSION_SCRIPT } from "../src/interfaces/lb103/LB120DocumentConclusionScript";
 import { LB120_SERVICE_REVIEW_SCRIPT } from "../src/interfaces/lb103/LB120ServiceReviewScript";
 
-type Row = { id:string; document:string; section:string; title:string; question:string; reason:string; legalBasis:string[]; block:string; status:string; editorialState:string; requiresNewAnswer:boolean; stateReason:string; };
+type Row = { id:string; document:string; section:string; title:string; question:string; reason:string; legalBasis:string[]; block:string; status:string; editorialState:string; requiresNewAnswer:boolean; stateReason:string; sourceBlock?:string; answerPaths?:string[]; evidenceOrigins?:{path:string;block:string}[]; };
 const row = (patch:Partial<Row>={}):Row => ({id:"A",document:"PCAP",section:"Anexo I · §1",title:"Objeto",question:"¿Qué se necesita?",reason:"Describe la prestación.",legalBasis:["LCSP art. 99"],block:"lb107",status:"PENDING",editorialState:"MISSING",requiresNewAnswer:true,stateReason:"Falta evidencia",...patch});
 function workspace() {
   let id="EXP-SIM-A", downloadVisible=false, calls:unknown[]=[];
@@ -46,6 +46,41 @@ describe("LB121 · área de trabajo documental",()=>{
     expect(html).not.toContain("Prescripciones");expect(html).not.toContain("Validado de otra fase");
     expect(html).not.toContain("<textarea");expect(html).not.toContain("<input");
     api.setFilter("PPT","ALL");expect(api.matrixHtml()).toContain("Prescripciones");
+  });
+  it("solo pregunta por las localizaciones que faltan y dirige al editor exacto",()=>{
+    const {api}=workspace();
+    const sites="technical.executionLocations",locality="technical.executionLocality";
+    const base=row({id:"pcap:locations",title:"Localización",question:"¿Qué centros y localidad?",block:"lb120",sourceBlock:"lb117",evidenceOrigins:[{path:sites,block:"lb117"},{path:locality,block:"lb120"}]});
+    for(const [paths,expected] of [
+      [[sites],["lb117"]],
+      [[locality],["lb120"]],
+      [[sites,locality],["lb117","lb120"]],
+    ] as const){
+      api.setData(matrix([{...base,answerPaths:[...paths]}]));
+      const html=api.matrixHtml();
+      expect([...html.matchAll(/data-epigraph-block="([^"]+)"/g)].map(m=>m[1])).toEqual(expected);
+      expect(html.includes("Completar Centros de ejecución")).toBe((paths as readonly string[]).includes(sites));
+      expect(html.includes("Completar Localidad principal")).toBe((paths as readonly string[]).includes(locality));
+      expect(html).not.toContain("¿Qué centros y localidad?");
+    }
+    api.setData(matrix([{...base,status:"VALIDATED",editorialState:"VALIDATED",requiresNewAnswer:false,answerPaths:[]}]));
+    api.setFilter("PCAP","ALL");
+    const html=api.matrixHtml();
+    expect(html).not.toContain("Completar ");expect(html).not.toContain("¿Qué centros y localidad?");
+    expect(html).toContain("Revisar el paso");
+  });
+  it("conserva la pregunta como referencia y no dirige al editor de una evidencia ya validada",()=>{
+    const {api}=workspace();
+    const base=row({block:"lb120",sourceBlock:"lb108",answerPaths:["economic.example"],evidenceOrigins:[{path:"economic.example",block:"lb108"},{path:"service.asaReviewDecisions.example",block:"lb120"}]});
+    api.setData(matrix([base]));
+    const html=api.matrixHtml();
+    expect(html).toContain("Pregunta de referencia");
+    expect(html).toContain("conserve los ya validados");
+    expect([...html.matchAll(/data-epigraph-block="([^"]+)"/g)].map(m=>m[1])).toEqual(["lb108"]);
+    api.setData(matrix([{...base,answerPaths:[],requiresNewAnswer:false}]));
+    const review=api.matrixHtml();
+    expect(review).not.toContain("Pregunta de referencia");expect(review).not.toContain("Completar ");
+    expect(review).toContain("No vuelva a introducir los datos ya validados");
   });
   it("escapa contenido de la matriz y no convierte un bloque desconocido en una navegación arbitraria",()=>{
     const {api}=workspace();api.setData(matrix([row({title:'<img src=x onerror=alert(1)>',question:'</summary><script>alert(1)</script>',block:'" onclick="alert(1)'})]));
