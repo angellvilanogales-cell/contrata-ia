@@ -1,0 +1,65 @@
+{
+  "profile": "FICTITIOUS_ASA_TWO_LOTS_NO_PUBLICABLE",
+  "lotIds": ["A", "B"],
+  "awardCap": 1,
+  "candidateRule": "HIGHEST_SCORE_THEN_DECLARED_PREFERENCE",
+  "scoreScale": "hundredths_of_point",
+  "cases": [
+    {
+      "id": "equal_preference_B",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"B","rank":1},{"lotId":"A","rank":2}]}],
+      "expected": {"status":"SIMULATED","awards":{"A":"Y","B":"X"}}
+    },
+    {
+      "id": "equal_preference_A",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"B","rank":2},{"lotId":"A","rank":1}]}],
+      "expected": {"status":"SIMULATED","awards":{"A":"X","B":"Z"}}
+    },
+    {
+      "id": "unequal_priority_by_score",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 9000},{"bidder": "Z", "score": 8500}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"B","rank":1},{"lotId":"A","rank":2}]}],
+      "expected": {"status":"SIMULATED","awards":{"A":"X","B":"Z"}}
+    },
+    {
+      "id": "missing_declaration_when_needed",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [],
+      "expected": {"status":"MANUAL_REVIEW","reason":"MISSING_PREFERENCE"}
+    },
+    {
+      "id": "duplicate_rank",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"B","rank":1},{"lotId":"A","rank":1}]}],
+      "expected": {"status":"MANUAL_REVIEW","reason":"INVALID_PREFERENCE"}
+    },
+    {
+      "id": "contradictory_declaration",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"B","rank":1},{"lotId":"A","rank":2}]},{"bidder":"X","ranks":[{"lotId":"A","rank":1},{"lotId":"B","rank":2}]}],
+      "expected": {"status":"MANUAL_REVIEW","reason":"CONTRADICTORY_PREFERENCE"}
+    },
+    {
+      "id": "foreign_lot",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 9650}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"A","rank":1},{"lotId":"C","rank":2}]}],
+      "expected": {"status":"MANUAL_REVIEW","reason":"INVALID_PREFERENCE"}
+    },
+    {
+      "id": "distinct_bidder_tie_in_same_lot",
+      "rankings": {"A": [{"bidder": "X", "score": 10000},{"bidder": "Y", "score": 10000}], "B": [{"bidder": "X", "score": 10000},{"bidder": "Z", "score": 9600}]},
+      "declarations": [{"bidder":"X","ranks":[{"lotId":"B","rank":1},{"lotId":"A","rank":2}]}],
+      "expected": {"status":"MANUAL_REVIEW","reason":"BIDDERS_TIED_IN_LOT"}
+    }
+  ],
+  "crossDocumentNegative": {
+    "lotId":"B", "field":"technical.deadline", "expectedHours":48, "tamperedDocument":"PPT", "tamperedHours":72,
+    "expected":"BLOCK_CLOSURE_IDENTIFY_LOT_AND_EPIGRAPH"
+  },
+  "centMismatchNegative": {
+    "unitQuantity": 500, "unitPriceCents": 7234, "arithmeticNetCents":3617000, "validatedNetCents":3617001,
+    "expected":"PRESERVE_VALIDATED_AMOUNT_FLAG_CONTRADICTION_REQUIRE_REVIEW"
+  }
+}
