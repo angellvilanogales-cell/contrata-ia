@@ -1,6 +1,7 @@
 import { SUPPLY_ASA_ANNEX_I_FORM_DECISIONS } from "./SupplyAsaAnnexIResidualCompletion";
 
 export const SUPPLY_ASA_PCAP_FIELD_MANIFEST = [
+  {fieldPath:"supply.guidedDataFacts",label:"Hechos de protección de datos y seguridad (D19)",control:"TABLE" as const,section:"EXECUTION" as const,requiredForWorkflowReview:false,humanValidationRequired:true as const,help:"Se valida en Datos y seguridad; nunca se deduce el encargo de tratamiento por el CPV."},
   {
     fieldPath: "processing.processingType",
     label: "Tramitación del expediente",

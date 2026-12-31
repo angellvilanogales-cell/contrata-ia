@@ -79,7 +79,8 @@ function requireRole(request: IncomingMessage, minimum: ApplicationRole) { const
 function eventFeatures(value: unknown): readonly EventFeature[] { if (!Array.isArray(value)) return []; return value.map(String) as EventFeature[]; }
 function eventAnswers(value: unknown): Readonly<Partial<Record<EventAnswerId, unknown>>> { if (!value || typeof value !== "object" || Array.isArray(value)) return {}; return value as Readonly<Partial<Record<EventAnswerId, unknown>>>; }
 function adaptiveAnswers(value: unknown): AdaptiveFlowAnswers { if (!value || typeof value !== "object" || Array.isArray(value)) return {}; return value as AdaptiveFlowAnswers; }
-async function persistAdaptiveCase(value: AdaptiveStoredCase): Promise<AdaptiveStoredCase> { if (adaptiveRemote) await adaptiveRemote.persist(value); return value; }
+export async function hydrateAdaptiveCases(): Promise<number> { if (adaptiveRemote) adaptiveRemoteHydratedCases = await adaptiveRemote.hydrate(adaptiveCases); return adaptiveRemoteHydratedCases; }
+export async function persistAdaptiveCase(value: AdaptiveStoredCase): Promise<AdaptiveStoredCase> { if (adaptiveRemote) await adaptiveRemote.persist(value); return value; }
 
 export function createLB6Server(): http.Server {
   return http.createServer(async (request, response) => {
@@ -185,7 +186,7 @@ export function createLB6Server(): http.Server {
   });
 }
 export async function startLB6Server(port = Number(process.env.PORT ?? 3000)): Promise<http.Server> {
-  if (adaptiveRemote) adaptiveRemoteHydratedCases = await adaptiveRemote.hydrate(adaptiveCases);
+  await hydrateAdaptiveCases();
   const server = createLB6Server();
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve()); });
   return server;

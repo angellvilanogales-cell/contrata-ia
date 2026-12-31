@@ -118,7 +118,36 @@ interface CpvContextProfile {
   preferredCodes: readonly string[];
 }
 
+const buildingCleaning = (text: string) =>
+  /\b(limpieza|aseo)\b/.test(text) &&
+  /\b(edificios?|oficinas?|sedes?|dependencias?|locales?|centros? administrativ[oa]s?)\b/.test(text);
+
+const chairSupply = (text:string) => /\b(?:sillas?|asientos? giratorios?|sillones?)\b/u.test(text) &&
+  /\b(?:oficinas?|ergonom\w*|giratori\w*|puestos? de trabajo|mobiliario)\b/u.test(text) &&
+  !/\b(?:ruedas|quir[oó]fano|hospital|odontolog\w*|teatro|vehiculos?|mesas?|escritorios?|armarios?|estanterias?|librerias?)\b/u.test(text);
+
 const CPV_CONTEXT_PROFILES: readonly CpvContextProfile[] = [
+  {
+    matches: (text,type) => type==="SUPPLY" && chairSupply(text) && /\b(?:giratori\w*)\b/u.test(text),
+    accepts: entry => ["39111100-4","39112000-0","39113000-7","39110000-6"].includes(entry.codigo),
+    preferredCodes: ["39111100-4"],
+  },
+  {
+    matches: (text,type) => type==="SUPPLY" && chairSupply(text) && !/\b(?:giratori\w*)\b/u.test(text),
+    accepts: entry => ["39112000-0","39113000-7","39110000-6","39130000-2"].includes(entry.codigo),
+    preferredCodes: ["39112000-0"],
+  },
+  {
+    matches: (text, type) => type === "SERVICE" && buildingCleaning(text),
+    accepts: entry => ["90911200-8", "90919200-4", "90911300-9"].includes(entry.codigo),
+    preferredCodes: ["90911200-8"],
+  },
+  {
+    matches: (text, type) => type === "SUPPLY" &&
+      /\b(material de oficina|papeleria|papel para fotocopiadora)\b/.test(text),
+    accepts: entry => /^3019/.test(entry.codigo),
+    preferredCodes: ["30192000-1", "30192700-8"],
+  },
   {
     matches: (text, type) => type === "SERVICE" &&
       /\b(mantenimiento|reparacion)\b/.test(text) &&
@@ -145,6 +174,13 @@ const CPV_CONTEXT_PROFILES: readonly CpvContextProfile[] = [
 ];
 
 const CPV_SELECTION_GUIDANCE: Readonly<Record<string, string>> = {
+  "39111100-4": "Candidato específico para asientos giratorios, cuando esa característica esté realmente exigida.",
+  "39112000-0": "Código específico para sillas; confirme las prestaciones concretas definidas en el PPT.",
+  "39113000-7": "Alternativa general para asientos y sillas diversos.",
+  "39110000-6": "Familia general de asientos y sillas; no duplique el CPV específico.",
+
+  "90911200-8": "Candidato para limpieza de edificios. Confirme el alcance efectivo antes de validarlo.",
+  "90919200-4": "Alternativa si el servicio se limita a oficinas.",
   "50730000-1": "Candidato para mantenimiento y reparación del sistema de climatización cuando incluye los equipos de refrigeración. Confirme el alcance técnico antes de validarlo.",
   "50700000-2": "Código general de mantenimiento de equipos de edificios. Revíselo como alternativa si el objeto incluye varias instalaciones, no como duplicado del código específico.",
   "80580000-3": "Código específico para la impartición de cursos de idiomas; es el candidato más directo cuando el lote tiene por objeto formación lingüística.",
@@ -173,8 +209,15 @@ function contractType(description: string): InitialProposalResult["contractType"
   const serviceTerms = ["servicio", "mantenimiento", "limpieza", "consultoria", "asistencia", "desarrollo", "formacion", "gestion", "soporte", "vigilancia", "redaccion"];
   const supplyScore = supplyTerms.filter(term => text.includes(term)).length;
   const serviceScore = serviceTerms.filter(term => text.includes(term)).length;
-  const recommended: InitialContractType = supplyScore > serviceScore ? "SUPPLY" : "SERVICE";
-  const difference = Math.abs(supplyScore - serviceScore);
+  // Cuando la acción principal es limpiar un edificio, que la empresa
+  // aporte productos o maquinaria no convierte el objeto en un suministro.
+  const cleaningActivity = buildingCleaning(text) &&
+    /^(?:(?:necesit(?:o|amos)|se necesita|se requiere|queremos|quiero) )?(?:(?:contratar|contratacion de) )?(?:(?:la|el|un) )?(?:(?:servicio de) )?limpieza\b/.test(text);
+  // An explicit main acquisition is not displaced by incidental delivery or terms such as
+  // "sin servicios asociados". Do not treat a truly mixed description as conclusive.
+  const explicitSupply=/^(?:(?:necesit(?:o|amos)|se necesita|se requiere|queremos|quiero) )?(?:(?:contratar|contratacion de) )?(?:(?:la|el|un|una) )?(?:suministro|adquisicion|compra)\b/u.test(text);
+  const recommended: InitialContractType = explicitSupply||(!cleaningActivity && supplyScore > serviceScore) ? "SUPPLY" : "SERVICE";
+  const difference = cleaningActivity ? 2 : explicitSupply?Math.max(1,Math.abs(supplyScore-serviceScore)):Math.abs(supplyScore - serviceScore);
   const confidence = difference >= 2 ? "HIGH" : difference === 1 ? "MEDIUM" : "LOW";
   const reasoning = recommended === "SUPPLY"
     ? "La descripción se orienta principalmente a adquirir o recibir bienes muebles. Debe comprobarse si los trabajos accesorios alteran la prestación principal."
@@ -182,8 +225,13 @@ function contractType(description: string): InitialProposalResult["contractType"
   return { recommended, confidence, reasoning, alternatives: recommended === "SUPPLY" ? ["SERVICE"] : ["SUPPLY"] };
 }
 
+/** Strip only explicit editorial/test headings, not substantive contract descriptions. */
+function withoutEditorialHeader(description:string):string {
+  return description.replace(/^\s*(?:(?:ensayo|simulaci[oó]n|caso)\s+(?:fictici[oa]|de prueba)|borrador|descripci[oó]n del objeto|objeto del contrato)\s*[:.\-]\s*/iu,"").trim();
+}
+
 function cleanDescription(description: string): string {
-  const clean = description.trim().replace(/\s+/g, " ").replace(/^(necesito|necesitamos|se necesita|se requiere|queremos|quiero)\s+/i, "");
+  const clean = withoutEditorialHeader(description).trim().replace(/\s+/g, " ").replace(/^(necesito|necesitamos|se necesita|se requiere|queremos|quiero)\s+/i, "");
   return clean.charAt(0).toLowerCase() + clean.slice(1).replace(/[.]$/, "");
 }
 
@@ -220,11 +268,12 @@ function rankCpvs(description: string, type: InitialContractType, catalog: reado
 }
 
 function suggestedLotDefinitions(description: string): InitialProposalResult["lots"]["suggestedDefinitions"] {
-  const parts = description.replace(/\r/g, "\n")
+  const parts = withoutEditorialHeader(description).replace(/\r/g, "\n")
     .replace(/([.!?])\s+(?=[A-ZÁÉÍÓÚÑ])/g, "$1\n")
     .split(/\n+|;+/)
     .map(part => part.trim().replace(/^[-*•\d.)\s]+/, "").replace(/[:.]$/, ""))
-    .filter(part => part.length >= 12);
+    .filter(part => part.length >= 12)
+    .filter((part,index) => index===0 || !/^(?:un[ao]? (?:unic[oa]|sol[oa]) (?:centro|sede|edificio|emplazamiento|instalacion)|duracion|plazo|entrega en|entrega unica|doce meses|\d+ meses|la unidad promotora|la administracion|sin (?:montaje|instalacion|servicio)|abono|pago|presupuesto|fecha|registro de incidencias|justificacion)/u.test(normalize(part)));
   if (parts.length < 2) return [];
   return parts.map((descriptionPart, index) => {
     const concise = descriptionPart.split(/,|:|\bmediante\b|\bdirigid[oa]s?\b/i)[0]?.trim() || descriptionPart;
@@ -238,6 +287,16 @@ function suggestedLotDefinitions(description: string): InitialProposalResult["lo
 
 function lotsProposal(description: string): InitialProposalResult["lots"] {
   const text = normalize(description);
+  const singleVenue = /\b(?:un unico centro|una unica sede|un solo centro|una sola sede|un unico edificio|una unica instalacion|un unico emplazamiento|una sola ubicacion|los mismos equipos)\b/u.test(text);
+  const relatedMaintenance = /\bmantenimiento\b/u.test(text) && /\bpreventiv\w*\b/u.test(text) && /\bcorrectiv\w*\b/u.test(text);
+  const independentlyDescribed = /\b(?:lote\s+\d|varias sedes|distintas sedes|prestaciones diferenciadas|por zonas)\b/u.test(text);
+  if (singleVenue && (relatedMaintenance||buildingCleaning(text)||chairSupply(text)) && !independentlyDescribed) return {
+    recommended: false,
+    confidence: "MEDIUM",
+    reasoning: "Se describe una prestación coordinada en un único ámbito. No se convierte cada frase sobre plazos, medios o incidencias en un lote. Confirme si las prestaciones pueden ejecutarse de forma independiente.",
+    suggestedDefinitions: [],
+    noDivisionJustificationDraft: relatedMaintenance?"El mantenimiento preventivo y el correctivo afectan a los mismos equipos o al mismo centro. Confirme si un registro común de intervenciones y la atribución de responsabilidades justifican su ejecución coordinada.":"Confirme si un registro común de entregas o actuaciones y la atribución de responsabilidades justifican la ejecución coordinada en una sola sede.",
+  };
   const suggestedDefinitions = suggestedLotDefinitions(description);
   const integrated = ["integral", "unidad funcional", "coordinacion unica", "interdependiente", "solucion unica"].some(term => text.includes(term));
   const separated = ["familias", "categorias", "sedes", "especialidades", "prestaciones diferenciadas", "por zonas"].some(term => text.includes(term)) || suggestedDefinitions.length >= 2;
@@ -270,15 +329,17 @@ export function loadProjectCpvCatalog(): CPVEntry[] {
   return cachedCatalog;
 }
 
-export function createInitialProposal(description: string, catalog: readonly CPVEntry[] = loadProjectCpvCatalog()): InitialProposalResult {
+export function createInitialProposal(description: string, catalog: readonly CPVEntry[] = loadProjectCpvCatalog(), selectedCpvType?: InitialContractType): InitialProposalResult {
   const sourceDescription = description.trim().replace(/\s+/g, " ");
   if (sourceDescription.length < 20) throw new Error("Describa con algo más de detalle qué se necesita y qué resultado, bienes o trabajos se esperan.");
   if (sourceDescription.length > 6000) throw new Error("La descripción inicial no puede superar 6.000 caracteres.");
-  const type = contractType(sourceDescription);
+  const relevantDescription=withoutEditorialHeader(sourceDescription);
+  const type = contractType(relevantDescription);
   const clean = cleanDescription(sourceDescription);
-  const serviceObject = clean.replace(/^contratar\s+(?:(?:el|la|los|las|un|una)\s+)?/iu, "");
-  const objectDraft = type.recommended === "SUPPLY" ? `Suministro de ${clean}` :
-    /^servicios?\b/iu.test(serviceObject) ? serviceObject.charAt(0).toUpperCase() + serviceObject.slice(1) : `Servicio de ${serviceObject}`;
+  const actionObject = clean.replace(/^contratar\s+(?:(?:el|la|los|las|un|una)\s+)?/iu, "");
+  const typeLabel = type.recommended === "SUPPLY" ? "Suministro" : "Servicio";
+  const alreadyLabelled = type.recommended === "SUPPLY" ? /^suministros?\b/iu : /^servicios?\b/iu;
+  const objectDraft = alreadyLabelled.test(actionObject) ? actionObject.charAt(0).toUpperCase() + actionObject.slice(1) : `${typeLabel} de ${actionObject}`;
   const scopeDraft = type.recommended === "SUPPLY"
     ? `La prestación comprende la entrega de los bienes y elementos descritos, en las condiciones que se concreten posteriormente en el PPT.`
     : `La prestación comprende la realización de las actividades y la obtención de los resultados descritos, con el alcance que se concrete posteriormente en el PPT.`;
@@ -290,7 +351,7 @@ export function createInitialProposal(description: string, catalog: readonly CPV
     scopeDraft,
     needDraft,
     contractType: type,
-    cpvCandidates: rankCpvs(sourceDescription, type.recommended, catalog),
+    cpvCandidates: rankCpvs(relevantDescription, selectedCpvType??type.recommended, catalog),
     lots: {
       ...lotsProposal(description),
       ...(type.recommended === "SUPPLY" ? {noDivisionJustificationDraft: buildSupplyLotJustificationProposal(objectDraft)} : {}),

@@ -1,0 +1,33 @@
+# Blueprint aparte. No sustituir render.yaml ni sincronizarlo sobre el servicio actual.
+services:
+  - type: web
+    name: contrata-ia-ensayo
+    runtime: docker
+    region: frankfurt
+    plan: free
+    branch: agent/contrata-ia-servicios-asa-borradores-y-lotes-20261217
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: CONTRATA_IA_AUTH_REQUIRED
+        value: "1"
+      - key: CONTRATA_IA_SERVICE_ASA_DRAFT
+        value: "1"
+      - key: CONTRATA_IA_DATA_DIR
+        value: /data/contrata-ia
+      - key: CONTRATA_IA_USERS_JSON
+        sync: false
+      - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES
+        value: "1"
+      - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_URL
+        sync: false
+      - key: CONTRATA_IA_SUPPLY_REVIEW_TEMPLATES_TOKEN
+        sync: false
+      - key: CONTRATA_IA_REVIEW_CASES_URL
+        sync: false
+      - key: CONTRATA_IA_REVIEW_CASES_TOKEN
+        sync: false

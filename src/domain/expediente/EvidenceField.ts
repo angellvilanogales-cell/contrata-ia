@@ -34,6 +34,10 @@ export interface EvidenceField<T> {
     by: string;
     at: string;
   };
+  executionLocationHistory?: {
+    readonly lastValidated: readonly string[];
+    readonly retired: readonly string[];
+  };
   conflict?: {
     statements: readonly string[];
     treatment: "DO_NOT_AUTO_RESOLVE";

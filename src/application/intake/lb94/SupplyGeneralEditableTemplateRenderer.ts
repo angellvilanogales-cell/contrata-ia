@@ -32,7 +32,7 @@ export interface SupplyGeneralRenderedDocument {
 export type SupplyGeneralValueFormatter = (value: unknown) => string;
 
 function hash(bytes: Uint8Array): string { return createHash("sha256").update(bytes).digest("hex"); }
-function xmlEscape(value: string): string { return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;"); }
+function xmlEscape(value: string): string { return value.replace(/\u00ad/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;"); }
 function entry(entries: readonly OdtZipEntry[], name: string): OdtZipEntry { const found = entries.find(item => item.name === name); if (!found) throw new Error(`ODT inválido: falta ${name}.`); return found; }
 function replace(entries: readonly OdtZipEntry[], name: string, text: string): OdtZipEntry[] { return entries.map(item => item.name === name ? { ...item, bytes: Buffer.from(text, "utf8") } : item); }
 function count(text: string, token: string): number { if (!token) return 0; let total = 0; let cursor = 0; while ((cursor = text.indexOf(token, cursor)) >= 0) { total += 1; cursor += token.length; } return total; }
@@ -54,6 +54,18 @@ function tableXml(value: SupplyGeneralTableValue, slotId: string, content: strin
   // Without physical column declarations Writer renders only the first cell.
   const columns = value.headers.map((_, index) => styled ? `<table:table-column table:style-name="${value.name}_Col${index + 1}"/>` : "<table:table-column/>").join("");
   return `<table:table table:name="${xmlEscape(value.name)}"${styled ? ` table:style-name="${value.name}"` : ""}>${columns}<table:table-header-rows>${row(value.headers, true)}</table:table-header-rows><table:table-rows>${value.rows.map(item => row(item)).join("")}</table:table-rows></table:table>`;
+}
+
+/** Mantiene texto plano y estilos: los saltos de párrafo se convierten en
+ * párrafos ODF reales cuando el anclaje es de texto; nunca se interpreta XML del usuario. */
+function replaceTextSlot(content:string, token:string, value:string):string {
+  const parts=value.split(/\r?\n[\t ]*\r?\n+/).map(part=>part.trim()).filter(Boolean);
+  const plain=(part:string)=>xmlEscape(part).replace(/\r?\n/g,"<text:line-break/>");
+  if(parts.length<2)return content.replace(token,()=>plain(value));
+  const escapedToken=token.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const p=new RegExp(`<text:p\\b([^>]*)>([^<]*?)${escapedToken}([^<]*?)<\\/text:p>`);
+  if(p.test(content))return content.replace(p,(_whole:string,attrs:string,before:string,after:string)=>parts.map((part,index)=>`<text:p${attrs}>${index===0?before:""}${plain(part)}${index===parts.length-1?after:""}</text:p>`).join(""));
+  return content.replace(token,()=>parts.map(plain).join("<text:line-break/><text:line-break/>"));
 }
 
 function formatDefault(value: unknown, slotId: string): string {
@@ -102,13 +114,21 @@ export function renderSupplyGeneralEditableTemplate(input: {
     } else {
       const formatter = input.formatters?.[slotId];
       const formatted = formatter ? formatter(rawValue) : formatDefault(rawValue, slotId);
-      content = content.replace(token, () => xmlEscape(formatted));
+      content = replaceTextSlot(content, token, formatted);
     }
     applied.push(slotId);
   }
 
   if (/\{\{[A-Za-z0-9.]+\}\}/.test(content)) throw new Error("El render deja slots documentales pendientes.");
   entries = replace(entries, "content.xml", content);
+  // El binario fuente permanece acreditado: solo la copia generada elimina
+  // metadatos/miniaturas heredados del expediente donante, ajenos al pliego.
+  if (entries.some(item => item.name === "meta.xml")) {
+    entries = replace(entries, "meta.xml", '<?xml version="1.0" encoding="UTF-8"?><office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3"><office:meta><dc:title>Contrata-IA · Borrador de suministro</dc:title><dc:subject>Revisión humana obligatoria</dc:subject></office:meta></office:document-meta>');
+  }
+  entries = entries.filter(item => !item.name.startsWith("Thumbnails/"));
+  const manifest = entries.find(item => item.name === "META-INF/manifest.xml");
+  if (manifest) entries = replace(entries, manifest.name, Buffer.from(manifest.bytes).toString("utf8").replace(/<manifest:file-entry\b[^>]*manifest:full-path="Thumbnails\/[^"]*"[^>]*\/>/g, ""));
   const renderedStyle = computeOdtStyleFingerprint(entries);
   if (renderedStyle !== initialStyle) throw new Error("El render Supply alteró la huella física de estilos de la plantilla.");
   const bytes = writeOdtZip(entries);

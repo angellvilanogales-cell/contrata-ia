@@ -1,0 +1,130 @@
+{
+  "facts": {
+    "contractType": "SERVICE",
+    "procedure": "ABIERTO_SIMPLIFICADO_ABREVIADO",
+    "economic.fundingSource": "AUTOFINANCED",
+    "object": "Servicio de mantenimiento y limpieza de la sede ficticia Lentisco",
+    "lots.divisionIntoLots": true,
+    "cpvMain": "50730000-1",
+    "durationMonths": 12,
+    "extensionMonths": 0,
+    "baseTenderBudgetCents": 4000000,
+    "economic.initialVatAmountCents": 840000,
+    "economic.initialPblVatIncludedCents": 4840000,
+    "economic.extensionAmountExVatCents": 0,
+    "economic.modificationAmountExVatCents": 0,
+    "economic.optionsAmountExVatCents": 200000,
+    "economic.otherEstimatedValueComponentsCents": 0,
+    "economic.legalEstimatedValueCents": 4200000,
+    "lots.lots": [
+      {
+        "id": "A",
+        "name": "Lote 1 · Climatización",
+        "description": "Revisión de equipos y diagnóstico correctivo"
+      },
+      {
+        "id": "B",
+        "name": "Lote 2 · Limpieza",
+        "description": "Limpieza de oficinas y aseos"
+      }
+    ],
+    "lots.cpvAssignments": [
+      {
+        "lotId": "A",
+        "lot": "Lote 1 · Climatización",
+        "cpvCodes": [
+          "50730000-1"
+        ],
+        "cpvs": [
+          {
+            "code": "50730000-1",
+            "officialDescription": "Servicios de reparación y mantenimiento de grupos refrigeradores"
+          }
+        ]
+      },
+      {
+        "lotId": "B",
+        "lot": "Lote 2 · Limpieza",
+        "cpvCodes": [
+          "90911200-8"
+        ],
+        "cpvs": [
+          {
+            "code": "90911200-8",
+            "officialDescription": "Servicios de limpieza de edificios"
+          }
+        ]
+      }
+    ],
+    "lots.pblAllocations": [
+      {
+        "lotId": "A",
+        "lot": "Lote 1 · Climatización",
+        "pblVatIncludedCents": 2873750,
+        "economics": {
+          "initialNetCents": 2375000,
+          "vatCents": 498750,
+          "extensionsCents": 0,
+          "modificationsCents": 0,
+          "optionsCents": 200000,
+          "otherCents": 0,
+          "estimatedValueCents": 2575000
+        }
+      },
+      {
+        "lotId": "B",
+        "lot": "Lote 2 · Limpieza",
+        "pblVatIncludedCents": 1966250,
+        "economics": {
+          "initialNetCents": 1625000,
+          "vatCents": 341250,
+          "extensionsCents": 0,
+          "modificationsCents": 0,
+          "optionsCents": 0,
+          "otherCents": 0,
+          "estimatedValueCents": 1625000
+        }
+      }
+    ]
+  },
+  "review": {
+    "maxOfferableLots": 2,
+    "maxAwardableLots": 1,
+    "restrictionJustification": "Diversificar adjudicatarios por capacidad de atención simultánea, en simulación.",
+    "allocationRule": "Prioridad al lote con mayor puntuación obtenida; si persiste empate, orden de preferencia declarado antes de la apertura.",
+    "integratedOffers": false,
+    "rows": [
+      {
+        "lotId": "A",
+        "components": [
+          {
+            "label": "Preventivo anual",
+            "mode": "FIXED",
+            "amountCents": 1875000,
+            "paymentCondition": "Mensual previa conformidad."
+          },
+          {
+            "label": "Correctivo",
+            "mode": "UNIT",
+            "amountCents": 500000,
+            "quantity": 100,
+            "rateCents": 5000,
+            "unit": "hora",
+            "paymentCondition": "Por horas ejecutadas y conformadas."
+          }
+        ]
+      },
+      {
+        "lotId": "B",
+        "components": [
+          {
+            "label": "Limpieza anual",
+            "mode": "FIXED",
+            "amountCents": 1625000,
+            "paymentCondition": "Abono mensual previa revisión."
+          }
+        ]
+      }
+    ]
+  }
+}

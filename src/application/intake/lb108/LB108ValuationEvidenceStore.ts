@@ -1,3 +1,4 @@
+import { reviewCasePersistenceConfig } from "../../../infrastructure/operations/ensayo/ReviewCasePersistenceConfig";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -36,8 +37,9 @@ export async function storeValuationDocument(caseId: string, fileName: string, m
   if (!fileName.trim()) throw new Error("Falta el nombre del documento.");
   if (bytes.byteLength === 0 || bytes.byteLength > 10_000_000) throw new Error("El documento debe ocupar entre 1 byte y 10 MB.");
   const document = { id: randomUUID(), fileName, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.byteLength, mediaType: mediaType || "application/octet-stream" };
-  const endpoint = environment.CONTRATA_IA_PERSISTENCE_URL?.trim();
-  const token = environment.CONTRATA_IA_PERSISTENCE_TOKEN?.trim();
+  const review = reviewCasePersistenceConfig(environment);
+  const endpoint = review?.endpoint ?? environment.CONTRATA_IA_PERSISTENCE_URL?.trim();
+  const token = review?.token ?? environment.CONTRATA_IA_PERSISTENCE_TOKEN?.trim();
   if (endpoint || token) {
     if (!endpoint || !token) throw new Error("La persistencia durable de evidencias está configurada de forma incompleta.");
     await persistRemote(caseId, document, bytes, endpoint, token);
@@ -49,4 +51,17 @@ export async function storeValuationDocument(caseId: string, fileName: string, m
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, `${document.id}-${safe(fileName)}`), bytes, { flag: "wx" });
   return { ...document, storage: "LOCAL_DEVELOPMENT" };
+}
+
+/** Retrieval is scoped to the isolated trial case and verifies the full byte digest again. */
+export async function retrieveReviewValuationDocument(caseId:string, documentId:string, environment:NodeJS.ProcessEnv=process.env):Promise<{bytes:Uint8Array;fileName:string;sha256:string}|null>{
+  const review = reviewCasePersistenceConfig(environment);
+  if(!review) return null;
+  if(!/^EXP-[A-Za-z0-9-]{8,80}$/.test(caseId)||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(documentId)) return null;
+  const response=await fetch(`${review.endpoint}/valuation/${encodeURIComponent(caseId)}/${encodeURIComponent(documentId)}`,{headers:{"x-contrata-ia-persistence-token":review.token},signal:AbortSignal.timeout(45_000)});
+  if(response.status===404)return null;
+  if(!response.ok)throw new Error(`No se puede recuperar la evidencia durable (HTTP ${response.status}).`);
+  const bytes=new Uint8Array(await response.arrayBuffer());const sha256=createHash("sha256").update(bytes).digest("hex");
+  if(bytes.length>10_000_000||bytes.length===0||sha256!==response.headers.get("x-content-sha256")) throw new Error("La evidencia recuperada no supera la comprobación de integridad.");
+  return {bytes,fileName:decodeURIComponent(response.headers.get("x-file-name")??"documento"),sha256};
 }

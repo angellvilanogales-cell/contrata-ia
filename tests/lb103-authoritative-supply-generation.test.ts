@@ -29,7 +29,7 @@ function supplyCase(phase = "READY_FOR_DOCUMENT_GENERATION"): AdaptiveStoredCase
       contractType: validated("contractType", "SUPPLY"),
       object: validated("object", "Suministro de consumibles y materiales"),
       cpvMain: validated("cpvMain", "44510000-8"),
-      "lots.divisionIntoLots": validated("lots.divisionIntoLots", true),
+      "lots.divisionIntoLots": validated("lots.divisionIntoLots", false),
       procedure: validated("procedure", "ABIERTO_SIMPLIFICADO_ABREVIADO"),
       "economic.fundingSource": validated("economic.fundingSource", "AUTOFINANCED"),
       "economic.legalEstimatedValueCents": validated("economic.legalEstimatedValueCents", 1500000),

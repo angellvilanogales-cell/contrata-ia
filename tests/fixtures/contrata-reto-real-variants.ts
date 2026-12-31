@@ -73,7 +73,7 @@ export const NEEDS = priced("ferreteria-da33","Suministro de consumibles de fija
   "execution.receiptAndAcceptanceRegime":"Se verificarán en cada pedido el número de envases y la referencia contra el albarán.",
   "execution.paymentRegime":"Abonos por pedidos conformados, según las unidades efectivamente entregadas a los precios adjudicados.",
   "execution.plannedModificationRegime":{...modifications,needsDa33:{applicable:true,maximumPercent:10,limits:["Solo unidades adicionales de las referencias existentes, a precios adjudicados y antes de agotar el presupuesto máximo."]}},
-  "administrative.pcapAnnexIResidualDecisions":{objectSpecification:"270 envases estimados. El suministro se cursa por pedidos sucesivos."},
+  "administrative.pcapAnnexIResidualDecisions":{objectSpecification:"270 envases estimados. El suministro se cursa por pedidos sucesivos.",unitRateCapBinding:"Sí"},
 });
 NEEDS.values["economic.modificationAmountExVatCents"]=Math.round(NEEDS.net*0.10);
 NEEDS.values["economic.legalEstimatedValueCents"]=NEEDS.net+Number(NEEDS.values["economic.modificationAmountExVatCents"]);

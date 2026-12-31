@@ -33,7 +33,7 @@ const AUTHORITY_FIELD_PREFIXES: readonly RegExp[] = [
   /^LOTE\s+\d+/i,
   /^Número máximo de lotes/i,
   /^Oferta integradora/i,
-  /^Régimen jurídico específico/i,
+  /^(?:1\.D\.\s*)?Régimen jurídico específico/i,
   /^Fórmula de revisión/i,
   /^Variación de precios/i,
   /^Pago mediante entrega/i,

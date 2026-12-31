@@ -1,3 +1,4 @@
+import { EQUAL_PAY_OVERLAY, EQUAL_PAY_BLOCKER } from "../intake/lb105/EqualPayLegalOverlay";
 import { createHash } from "node:crypto";
 import type { EvidenceField } from "../../domain/expediente/EvidenceField";
 import type { SupplyUserDocumentPackage } from "../intake/lb95/SupplyUserDocumentPackageGenerator";
@@ -33,6 +34,10 @@ export interface LB120DocumentPreview {
   readonly packageSha256: string;
   readonly documents: readonly { kind: "PCAP" | "MEMORIA" | "PPT"; fileName: string; sha256: string; provenance: string }[];
   readonly finalizationBlockers: readonly string[];
+  readonly branding?: NonNullable<SupplyUserDocumentPackage["manifest"]>["branding"];
+  readonly legalOverlay?: NonNullable<SupplyUserDocumentPackage["manifest"]>["legalOverlay"];
+  readonly editorialReview?: NonNullable<SupplyUserDocumentPackage["manifest"]>["editorialReview"];
+  readonly annexIReview?: NonNullable<SupplyUserDocumentPackage["manifest"]>["annexIReview"];
   readonly crossDocumentAuditReady: true;
   readonly blockers: readonly string[];
   readonly humanConsentRequired: true;
@@ -96,6 +101,23 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
   const pcap = pkg.manifest.documents.find(document => document.kind === "PCAP");
   const finalizationBlockers = pcap?.provenance.startsWith("OFFICIAL_MODEL:") ? []
     : ["El PCAP de revisión procede de una plantilla derivada. Falta integrar el modelo oficial aplicable para la aceptación final."];
+  if("annexIReview" in pkg.manifest&&pkg.manifest.annexIReview){
+    const inventory=pkg.manifest.annexIReview;
+    if(inventory.requiresReview>0)finalizationBlockers.push("Anexo I: quedan "+inventory.requiresReview+" campos textuales que requieren revisión.");
+    if(!inventory.structural)finalizationBlockers.push("Anexo I: falta la auditoría de tablas y casillas de esta versión del documento.");
+    else if(inventory.structural.requiresReview>0)finalizationBlockers.push("Anexo I: quedan "+inventory.structural.requiresReview+" incidencias de tablas o casillas por resolver. Consulte el inventario del ZIP.");
+  }else if(String(pkg.manifest.profile??"").startsWith("SUPPLY_ASA_"))finalizationBlockers.push("Anexo I: falta el inventario de campos de esta versión del documento.");
+  if("editorialReview" in pkg.manifest&&pkg.manifest.editorialReview){
+    const editorial=pkg.manifest.editorialReview;
+    finalizationBlockers.push(...(editorial.blockers??[]));
+    for(const f of editorial.pendingFields)finalizationBlockers.push("Memoria: falta validar "+f.label+". Complete el dato y vuelva a preparar los documentos.");
+    if(editorial.mode==="DRAFT"&&!finalizationBlockers.length)finalizationBlockers.push("La revisión editorial del borrador no ha concluido.");
+  }
+  if(String(pkg.manifest.profile??"").startsWith("SUPPLY_ASA_")){
+    const overlay="legalOverlay" in pkg.manifest?pkg.manifest.legalOverlay:undefined;
+    if(!overlay||overlay.id!==EQUAL_PAY_OVERLAY.id)finalizationBlockers.push("Falta acreditar la actualización jurídica de igualdad y transparencia retributiva del RDL 39/2026. Regenere la vista previa.");
+    else if(overlay.status!=="APPLIED_VALIDATED_PENALTIES"||overlay.blockers.length)finalizationBlockers.push(...(overlay.blockers.length?overlay.blockers:[EQUAL_PAY_BLOCKER]));
+  }
   return {
     schemaVersion: "LB120-PREVIEW-1",
     caseId: preflight.snapshot.caseId,
@@ -103,7 +125,11 @@ export function createLB120DocumentPreview(preflight: LB103ServerValidatedPrefli
     documentarySelectionSha256: preflight.documentarySelection.sha256,
     packageSha256: pkg.sha256,
     documents: pkg.manifest.documents.map(document => ({ kind: document.kind, fileName: document.fileName, sha256: document.sha256, provenance: document.provenance })),
-    finalizationBlockers,
+    finalizationBlockers:[...new Set(finalizationBlockers)],
+    ...("legalOverlay" in pkg.manifest&&pkg.manifest.legalOverlay?{legalOverlay:pkg.manifest.legalOverlay}:{}),
+    ...("branding" in pkg.manifest&&pkg.manifest.branding?{branding:pkg.manifest.branding}:{}),
+    ...("editorialReview" in pkg.manifest&&pkg.manifest.editorialReview?{editorialReview:pkg.manifest.editorialReview}:{}),
+    ...("annexIReview" in pkg.manifest&&pkg.manifest.annexIReview?{annexIReview:pkg.manifest.annexIReview}:{}),
     crossDocumentAuditReady: true,
     blockers: [],
     humanConsentRequired: true,
