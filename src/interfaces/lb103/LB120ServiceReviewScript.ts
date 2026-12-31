@@ -212,7 +212,69 @@ async function request(action,body,key){
    credentials:"same-origin",method:body?"POST":"GET",headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined});
  if(!response.ok){var err=await response.json().catch(function(){return {};});throw new Error(err.error||"No se pudo completar la revisión.");}
  if(current!==id||current!==now())throw new Error("Cambió el expediente activo. Vuelva a abrir el borrador.");
- return action==="download"?response:response.json();
+ return action==="download"||action==="lot-offer-forms"?response:response.json();
+}
+function editLotOffers(container){
+ var info=state.lotOffers;if(!info)return;if(!info.available){(info.missing||[]).forEach(function(t){container.append(element("p",t,"warning"));});return;}
+ var area=element("fieldset");area.id="serv-d20-lot-offers";area.append(element("legend","Fichas económicas y presentación por lotes"),element("p","Se recuperan los lotes, sus CPV y sus importes validados. Complete solo sus prestaciones y reglas de oferta. La ficha no sustituye al Anexo V oficial.","info"));
+ if(info.stale)area.append(element("p","El expediente cambió. Se recuperan las respuestas anteriores como propuesta; revise sus importes y alcance antes de volver a validarlas.","warning"));
+ var saved=info.values||info.previousValues||{},limits=info.priorLimits||{};
+ var maxOffer=field(area,["maxOfferableLots","Número máximo de lotes a los que se puede licitar (todos = "+info.lots.length+")","integer"],limits.maxOfferableLots??saved.maxOfferableLots);
+ var maxAward=field(area,["maxAwardableLots","Número máximo de lotes adjudicables a una misma persona licitadora","integer"],limits.maxAwardableLots??saved.maxAwardableLots);
+ if(limits.maxOfferableLots!==undefined)maxOffer.readOnly=true;
+ if(limits.maxAwardableLots!==undefined)maxAward.readOnly=true;
+ var why=field(area,["restrictionJustification","Justificación de los límites, si se establecen","textarea"],saved.restrictionJustification);
+ var rule=field(area,["allocationRule","Regla objetiva de adjudicación si se supera el máximo adjudicable","textarea"],saved.allocationRule);
+ var integrated=field(area,["integratedOffers","¿Se admiten ofertas integradoras (art. 99.5 LCSP)?","select",["Sí","No"]],saved.integratedOffers);
+ var rows=[],localEdits=0;
+ info.lots.forEach(function(lot){
+  var box=element("fieldset");box.append(element("legend",lot.name+" · "+lot.id),element("p",lot.description),element("p","Base máxima del lote sin IVA: "+new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(lot.economics.initialNetCents/100),"info"));
+  var group=element("div"),add=button("Añadir prestación","serv-d20-lot-add-"+(++serial));box.append(group,add);area.append(box);
+  function append(c){
+   if(group.children.length>=12)return;
+   var r=element("fieldset");r.append(element("legend","Prestación"));
+   tables.components.fields.forEach(function(f){field(r,f,c&&c[f[0]]);});
+   function mode(){var unit=r.querySelector('[data-field="mode"]').value==="UNIT";["quantity","rateCents","unit","amountCents"].forEach(function(k){r.querySelector('[data-field="'+k+'"]').parentNode.hidden=k==="amountCents"?unit:!unit;});}
+   r.querySelector('[data-field="mode"]').addEventListener("change",mode);mode();
+   var remove=button("Quitar prestación","serv-d20-lot-remove-"+(++serial));remove.onclick=function(){if(group.children.length>1){r.remove();changed();}};r.append(remove);group.append(r);
+  }
+  var prior=(saved.rows||[]).find(function(r){return r.lotId===lot.id;});
+  (prior?prior.components:[null]).forEach(append);
+  add.onclick=function(){append(null);changed();};
+  rows.push({lotId:lot.id,group:group});
+ });
+ var check=element("input");check.type="checkbox";check.id="serv-d20-lot-confirm";
+ var label=element("label"," He comprobado las prestaciones, límites y reglas de cada lote.");label.htmlFor=check.id;label.prepend(check);
+ var saveLots=button("Guardar y validar fichas por lote","serv-d20-lot-save"),downloadLots=button("Descargar fichas de oferta ODT (no publicables)","serv-d20-lot-download");
+ var msg=element("p",info.current?"Fichas guardadas.": "", "info");
+ if(info.current&&saved.integratedOffers)msg.textContent="Ofertas integradoras admitidas: la ficha separada no cubre esta casuística y no se habilita su descarga.";
+ downloadLots.disabled=!info.formsReady;
+ function changed(){++localEdits;check.checked=false;downloadLots.disabled=true;msg.textContent="Hay cambios sin validar.";}
+ area.addEventListener("input",function(e){if(e.target!==check)changed();});
+ area.addEventListener("change",function(e){if(e.target!==check)changed();});
+ area.append(label,saveLots,downloadLots,msg);
+ saveLots.onclick=async function(){
+  try{
+   if(!check.checked)throw Error("Confirme las fichas antes de guardar.");
+   var values={maxOfferableLots:input(maxOffer),maxAwardableLots:input(maxAward),restrictionJustification:input(why,true)||"",allocationRule:input(rule,true)||"",integratedOffers:input(integrated)==="Sí",rows:rows.map(function(l){return {lotId:l.lotId,components:Array.from(l.group.children).map(function(r){var unit=input(r.querySelector('[data-field="mode"]'))==="UNIT",def=tables.components.fields.filter(function(f){return (unit?["amountCents"]:["quantity","rateCents","unit"]).indexOf(f[0])<0;});var v=fields(r,def);if(unit)v.amountCents=v.quantity*v.rateCents;return v;})};})};
+   saveLots.disabled=true;downloadLots.disabled=true;
+   var editVersion=localEdits,response=await request("lot-offers",{revision:state.revision,confirmData:true,values:values});
+   state=response;
+   document.dispatchEvent(new CustomEvent("contrata-ia:document-evidence-updated",{detail:{caseId:id}}));
+   msg.textContent=response.lotOffers.formsReady?"Fichas económicas validadas. Puede descargar el documento intermedio.":"Decisiones guardadas. La oferta integradora requiere su propia materialización.";
+   downloadLots.disabled=!response.lotOffers.formsReady||editVersion!==localEdits;
+   if(editVersion!==localEdits)msg.textContent="Se guardó una versión anterior. Hay cambios sin validar.";
+  }catch(e){msg.textContent=e.message;}finally{saveLots.disabled=false;}
+ };
+ downloadLots.onclick=async function(){
+  try{
+   downloadLots.disabled=true;
+   var editVersion=localEdits,response=await request("lot-offer-forms",{revision:state.revision});
+   var href=URL.createObjectURL(await response.blob()), a=element("a");
+   a.href=href;a.download="FICHAS_OFERTA_LOTES_NO_PUBLICABLE.odt";a.click();setTimeout(function(){URL.revokeObjectURL(href);},1000);
+  }catch(e){msg.textContent=e.message;}finally{downloadLots.disabled=editVersion!==localEdits;}
+ };
+ container.append(area);
 }
 function syncFields(){
  var funding=form.querySelector('[data-field="economic.fundingSource"]'),euArea=form.querySelector("#serv-d20-eu-funding");
@@ -406,7 +468,7 @@ function bootstrap(){
        if(state.lotReadiness.economicReady)lotInfo.append(element("p","Desglose económico por lote reconciliado con las magnitudes globales. La generación física continúa sin habilitarse.","info"));
        (state.lotReadiness.economicPending||[]).forEach(function(t){lotInfo.append(element("p",t+" Revise Presupuesto si ya dispone de los datos.","warning"));});
        state.lotReadiness.issues.forEach(function(t){lotInfo.append(element("p",t,"warning"));});
-       state.lotReadiness.remainingPhysicalCoverage.forEach(function(t){lotInfo.append(element("p",t,"muted"));});form.append(lotInfo);
+       state.lotReadiness.remainingPhysicalCoverage.forEach(function(t){lotInfo.append(element("p",t,"muted"));});form.append(lotInfo);editLotOffers(form);
      }
      return;
    }

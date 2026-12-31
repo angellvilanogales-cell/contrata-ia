@@ -1,3 +1,4 @@
+import { serviceLotOfferState } from "./ServiceAsaLotOffers";
 import { applyEqualPayLegalOverlay, equalPayOverlayManifest, EQUAL_PAY_PENDING_TEXT, parseEqualPayPenalty, equalPayDecisionIsValidated, auditEqualPayLegalOverlayEntries } from "../lb105/EqualPayLegalOverlay";
 import { assessServiceAsaOperativity } from "./ServiceAsaOperativity";
 import { applyDocumentEditorialState, type DocumentReviewMark } from "../lb105/DocumentEditorialState";
@@ -131,7 +132,7 @@ type DetailBlock = {heading:string; rows:readonly (readonly [string,string])[]};
 type MatrixBlock = {heading:string; headers:readonly string[]; cells:readonly (readonly string[])[]};
 type Block = string | DetailBlock | MatrixBlock;
 const matrix=(heading:string,headers:readonly string[],cells:readonly (readonly string[])[]):MatrixBlock=>({heading,headers,cells});
-function canonical(title:string,caseId:string,subject:string,sections:readonly (readonly [string,readonly Block[]])[],branding?:ServiceEuBranding,prtr=false) {
+function canonical(title:string,caseId:string,subject:string,sections:readonly (readonly [string,readonly Block[]])[],branding?:ServiceEuBranding,prtr=false,pagePerSection=false) {
   let tableCount=0;
   const block=(value:Block)=>{
     if(typeof value==="string")return p(value,"Body");
@@ -145,14 +146,14 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
     return p(value.heading,"Task")+value.rows.map(([label,txt])=>
       `<text:p text:style-name="Detail"><text:span text:style-name="Label">${escape(label)}: </text:span>${xmlText(txt)}</text:p>`).join("");
   };
-  const heading=(label:string)=>`<text:h text:style-name="Section" text:outline-level="${/^\d+\.\d+\./u.test(label)?2:1}">${escape(label)}</text:h>`;
-  const body=sections.map(([label,values])=>heading(label)+values.map(block).join("")).join("");
+  const heading=(label:string,index:number)=>`<text:h text:style-name="${pagePerSection&&index>0?"SectionNewPage":"Section"}" text:outline-level="${/^\d+\.\d+\./u.test(label)?2:1}">${escape(label)}</text:h>`;
+  const body=sections.map(([label,values],index)=>heading(label,index)+values.map(block).join("")).join("");
   const content=`<?xml version="1.0" encoding="UTF-8"?><office:document-content ${drawNs} office:version="1.2"><office:automatic-styles>
 <style:style style:name="Status" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.35cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="9pt" fo:font-weight="bold" fo:color="#733E22"/></style:style>
 <style:style style:name="Title" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.21cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="17pt" fo:font-weight="bold" fo:color="#154638"/></style:style>
 <style:style style:name="Subject" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.18cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold"/></style:style>
 <style:style style:name="Section" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.33cm" fo:margin-bottom="0.13cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold" fo:color="#164f3f"/></style:style>
-<style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:line-height="112%" fo:margin-bottom="0.14cm" fo:widows="2" fo:orphans="2"/><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false"/></style:style>
+${pagePerSection?'<style:style style:name="SectionNewPage" style:family="paragraph" style:parent-style-name="Section"><style:paragraph-properties fo:break-before="page" fo:keep-with-next="always"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold"/></style:style>':""}<style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:line-height="112%" fo:margin-bottom="0.14cm" fo:widows="2" fo:orphans="2"/><style:text-properties fo:font-size="${DOCUMENT_BODY_FONT_SIZE_PT}pt" fo:hyphenate="false"/></style:style>
 <style:style style:name="Task" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.22cm" fo:margin-bottom="0.10cm" fo:keep-with-next="always" fo:margin-left="0.32cm"/><style:text-properties fo:font-weight="bold"/></style:style>
 <style:style style:name="Detail" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:margin-left="0.32cm" fo:margin-bottom="0.08cm"/></style:style>
 <style:style style:name="Label" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
@@ -174,6 +175,37 @@ function canonical(title:string,caseId:string,subject:string,sections:readonly (
   const entry=(name:string,value:string,method:0|8):OdtZipEntry=>({name,bytes:Buffer.from(value),method,modTime:0,modDate:33,externalAttributes:0});
   const entries=applyDocumentTypographyEntries([entry("mimetype",MEDIA,0),entry("content.xml",content,8),entry("styles.xml",styles,8),entry("META-INF/manifest.xml",manifest,8)],["Body","Detail"]);
   return writeOdtZip(branding?applyServiceEuBranding(entries,branding):entries);
+}
+
+/** Editable intermediate form. This is not the official PCAP or a substitute
+ * for its Annex V; a multi-lot package stays blocked until all clauses align. */
+export function renderServiceLotOfferForms(record:UniversalEvidenceRecord){
+  const review=serviceLotOfferState(record.fields);
+  if(!review.formsReady||!review.values)throw Error("Fichas por lote pendientes, desactualizadas o con ofertas integradoras aún sin materializar.");
+  const v=review.values;
+  const sections: Array<readonly [string,readonly Block[]]>=[];
+  const general=[
+    "Documento de trabajo para trasladar al Anexo V del modelo oficial. No es el PCAP aprobado ni habilita la presentación de ofertas.",
+    "Máximo de lotes a los que se puede licitar: "+v.maxOfferableLots+". Máximo adjudicable: "+v.maxAwardableLots+".",
+    ...(v.restrictionJustification?[v.restrictionJustification]:[]),...(v.allocationRule?[v.allocationRule]:[]),
+    "No se admiten ofertas integradoras. Cada lote tiene su propia ficha. Los importes se expresan sin IVA y corresponden al periodo inicial completo: "+integer(record,"durationMonths",1)+" meses.",
+  ];
+  const money=(cents:number)=>cash(cents).replace(" €","\u00a0€");
+  for(const lot of review.lots){
+    const row=v.rows.find(r=>r.lotId===lot.id)!;
+    sections.push([lot.name+" ("+lot.id+")",[
+      "Expediente: "+record.caseId+".", "Título: "+text(record,"object")+".",lot.description, "CPV: "+lot.cpvs.join(", ")+".",...general,
+      "Base máxima del lote sin IVA: "+money(lot.economics!.initialNetCents)+". IVA del presupuesto: "+money(lot.economics!.vatCents)+". PBL con IVA: "+money(lot.pblVatIncludedCents!)+".",
+      "D./D.ª ______________________________, con DNI ____________, actuando en nombre propio o en representación de la entidad ______________________________, con NIF ____________ y en calidad de ______________________________.",
+      {heading:"Oferta económica independiente (sobre electrónico único)",headers:["Prestación","Cantidad de referencia y límite máximo sin IVA","Importe ofertado sin IVA"],cells:row.components.map(c=>[c.label,c.mode==="UNIT"?"Cantidad estimada: "+c.quantity+"; unidad: "+c.unit+"; máximo: "+money(c.rateCents!)+" por unidad": "Tanto alzado: "+money(c.amountCents),c.mode==="UNIT"?"Precio por unidad: __________ €":"Importe fijo: __________ €"])},
+      "Total ofertado sin IVA en cifra: __________ €; en letra: ______________________________. Sume los importes fijos y las cantidades del periodo inicial multiplicadas por los precios unitarios ofertados. No exceda el máximo de cada prestación ni la base del lote.",
+      "IVA de la oferta, en partida independiente: __________ €. Total con IVA: __________ €.",
+      "Lugar, fecha y firma de la persona licitadora: ______________________________.",
+      "Los criterios automáticos de calidad, si proceden, se incorporarán una vez validados específicamente para este lote.",
+    ]]);
+  }
+  const bytes=applyDocumentEditorialState(canonical("FICHAS DE OFERTA ECONÓMICA POR LOTES",record.caseId,text(record,"object"),sections,undefined,false,true),"DRAFT",[{text:"Los criterios automáticos de calidad, si proceden, se incorporarán una vez validados específicamente para este lote.",state:"PENDING"}]);
+  return {bytes,sha256:hash(bytes),fileName:"FICHAS_OFERTA_LOTES_NO_PUBLICABLE.odt"};
 }
 
 /** Use the same canon as the supply templates. No ad-hoc numbering or omitted common sections. */

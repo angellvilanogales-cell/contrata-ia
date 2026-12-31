@@ -1,3 +1,4 @@
+import { buildServiceLotOfferEvidence } from "../../application/intake/lb96/ServiceAsaLotOffers";
 import { reviewCasePersistenceConfig } from "../../infrastructure/operations/ensayo/ReviewCasePersistenceConfig";
 import { getReviewPackage, saveReviewPackage } from "../../infrastructure/operations/ensayo/ReviewPackageStore";
 import { buildServiceAnnexEvidence, serviceAnnexState } from "../../application/intake/lb96/ServiceAsaAnnexI";
@@ -6,7 +7,7 @@ import { buildServiceD20Evidence, makeServiceD20Record, serviceD20DownloadReceip
 import { LB120_SERVICE_REVIEW_SCRIPT } from "./LB120ServiceReviewScript";
 import { hydrateAdaptiveCases, persistAdaptiveCase } from "../lb6/LB6Server";
 import { isServiceAsaFunding, type ServiceAsaFunding } from "../../application/intake/lb96/ServiceAsaEuFunding";
-import { fetchServiceAsaDraftBase, generateServiceAsaDraft } from "../../application/intake/lb96/ServiceAsaDraftPackage";
+import { fetchServiceAsaDraftBase, generateServiceAsaDraft, renderServiceLotOfferForms } from "../../application/intake/lb96/ServiceAsaDraftPackage";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { createLB102RuntimeServerWithSourceIngress } from "../lb102/LB102SourceIngressServer";
@@ -405,18 +406,32 @@ export function createLB103AuthoritativeServer(
           }catch(error){sendJson(response,409,{error:error instanceof Error?error.message:String(error),productionReady:false});}
           return;
         }
-        const route=/^\/api\/adaptive\/cases\/([^/]+)\/lb120-service-review(?:\/(save|preview|download|confirm))?$/.exec(url.pathname);
+        const route=/^\/api\/adaptive\/cases\/([^/]+)\/lb120-service-review(?:\/(save|preview|download|confirm|lot-offers|lot-offer-forms))?$/.exec(url.pathname);
         if(route&&((request.method==="GET"&&!route[2])||(request.method==="POST"&&route[2]))){
           const action=route[2],id=decodeURIComponent(route[1]!);
           const actor=security.authenticate(request);
-          security.require(actor,action==="save"||action==="confirm"?"REVIEWER":action?"OPERATOR":"VIEWER");
+          security.require(actor,action==="save"||action==="confirm"||action==="lot-offers"?"REVIEWER":action?"OPERATOR":"VIEWER");
           const body=action?await readJson(request):{};
           const stored=caseStore.get(id),state=serviceD20State(stored);
           if(!action){sendJson(response,200,state);return;}
-          if(!state.compatible||body.revision!==state.revision){
+          if((!state.compatible&&action!=="lot-offers"&&action!=="lot-offer-forms")||body.revision!==state.revision){
             sendJson(response,409,{error:"El expediente ha cambiado o no corresponde a este perfil. Vuelva a abrir la revisión.",productionReady:false});return;
           }
           try {
+            if(action==="lot-offer-forms"){
+              const forms=renderServiceLotOfferForms({caseId:id,updatedAt:stored.updatedAt,fields:stored.universalEvidence??{}});
+              response.setHeader("content-type","application/vnd.oasis.opendocument.text");
+              response.setHeader("content-disposition",'attachment; filename="'+forms.fileName+'"');
+              response.setHeader("x-contrata-ia-draft-only","true");
+              response.setHeader("x-contrata-ia-package-sha256",forms.sha256);
+              response.end(Buffer.from(forms.bytes));return;
+            }
+            if(action==="lot-offers"){
+              if(body.confirmData!==true)throw Error("Confirme expresamente las fichas y límites por lote.");
+              const evidence=buildServiceLotOfferEvidence(stored.universalEvidence??{},body.values,actor.id);
+              const saved=caseStore.save(id,stored.answers,undefined,{...stored.universalEvidence,...evidence});await persistAdaptiveCase(saved);
+              sendJson(response,200,serviceD20State(saved));return;
+            }
             if(action==="save"){
               if(body.confirmData!==true)throw new Error("Confirme expresamente los datos antes de guardar.");
               const evidence=buildServiceD20Evidence(stored,body.values,actor.id);

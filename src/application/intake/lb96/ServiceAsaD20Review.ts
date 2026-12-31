@@ -1,3 +1,4 @@
+import { serviceLotOfferState } from "./ServiceAsaLotOffers";
 import { assessServiceAsaLotSetup } from "./ServiceAsaLotReadiness";
 import { readGuidedServiceCostBreakdown, assertGuidedServiceCostsMatch } from "./ServiceAsaGuidedCostBreakdown";
 import { isServiceAsaFunding, parseServiceAsaEuFunding } from "./ServiceAsaEuFunding";
@@ -122,7 +123,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
       verification:tenderDecisions.consequences.map(x=>x.verification).join(" "),
     }};
   }
-  return {caseId:c.caseId,selected,compatible,compatibilityReason,lotReadiness,funding,fundingValidated,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
+  return {caseId:c.caseId,selected,compatible,compatibilityReason,lotReadiness,lotOffers:serviceLotOfferState(evidence),funding,fundingValidated,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
     values,guidedPrice,guidedQuality,guidedPayment,guidedStability,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),pcapCompletion:readServicePcapCompletion(evidence),
     draftOnly:true,productionReady:false};
 }
