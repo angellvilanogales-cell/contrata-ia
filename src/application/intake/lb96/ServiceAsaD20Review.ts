@@ -1,3 +1,4 @@
+import { serviceLotConditionsState } from "./ServiceAsaLotConditions";
 import { serviceLotOfferState } from "./ServiceAsaLotOffers";
 import { assessServiceAsaLotSetup } from "./ServiceAsaLotReadiness";
 import { readGuidedServiceCostBreakdown, assertGuidedServiceCostsMatch } from "./ServiceAsaGuidedCostBreakdown";
@@ -76,7 +77,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
   const guided=(c.answers as unknown as {__lb103?:{contractType?:string}}).__lb103?.contractType;
   const compatible=(!hasValidatedFunding||isServiceAsaFunding(funding))&&(!guided||guided==="SERVICE")&&Object.entries(profile).every(([key,v])=>!evidence[key]||evidence[key]?.value===v);
   const lotReadiness=assessServiceAsaLotSetup(evidence);
-  const compatibilityReason=compatible?undefined:lotReadiness.active?"La generación física de servicios por lotes aún no está acreditada. No se cambiará la división validada para adaptar el expediente al aplicativo.":
+  const compatibilityReason=compatible?undefined:lotReadiness.active?"El expediente por lotes utiliza la revisión específica de fichas y condiciones. La terna definitiva sigue bloqueada; no se cambiará la división validada.":
     guided&&guided!=="SERVICE"||evidence.contractType?.value&&evidence.contractType.value!=="SERVICE"?"Este expediente no corresponde a servicios.":
     evidence.procedure&&evidence.procedure.value!=="ABIERTO_SIMPLIFICADO_ABREVIADO"?"El procedimiento elegido no dispone de este perfil físico abreviado.":
     hasValidatedFunding&&!isServiceAsaFunding(funding)?"La fuente de financiación validada no dispone de modelo físico acreditado en este perfil.":"El expediente no corresponde a este perfil de revisión.";
@@ -123,7 +124,7 @@ export function serviceD20State(c:AdaptiveStoredCase){
       verification:tenderDecisions.consequences.map(x=>x.verification).join(" "),
     }};
   }
-  return {caseId:c.caseId,selected,compatible,compatibilityReason,lotReadiness,lotOffers:serviceLotOfferState(evidence),funding,fundingValidated,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
+  return {caseId:c.caseId,selected,compatible,compatibilityReason,lotReadiness,lotOffers:serviceLotOfferState(evidence),lotConditions:serviceLotConditionsState(evidence),funding,fundingValidated,revision,tenderDecisions,review:isObject(prior)&&prior.revision===revision?prior:null,
     values,guidedPrice,guidedQuality,guidedPayment,guidedStability,priceGuidanceError,paymentGuidanceError,pcapSources:readServiceGuidedPcap(evidence),pcapCompletion:readServicePcapCompletion(evidence),
     draftOnly:true,productionReady:false};
 }

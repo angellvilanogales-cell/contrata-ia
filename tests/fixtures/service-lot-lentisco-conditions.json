@@ -1,0 +1,138 @@
+{
+  "preference": true,
+  "rows": [
+    {
+      "lotId": "A",
+      "durationMonths": 12,
+      "extensionMonths": 0,
+      "durationJustification": "",
+      "start": "formalización del contrato del lote A",
+      "location": "Sede ficticia Lentisco, sala técnica",
+      "annexIv": false,
+      "intellectual": false,
+      "pluralityRequired": true,
+      "pricePoints": 80,
+      "priceMode": "RATIO",
+      "priceJustification": "Comparar los precios del preventivo y las horas estimadas sobre el mismo importe de referencia.",
+      "singleJustification": "",
+      "quality": [
+        {
+          "name": "Respuesta a parada completa en dos horas",
+          "points": 20,
+          "method": "20 puntos si compromete iniciar la atención en 2 horas; 0 en otro caso. El plazo mínimo es 4 horas.",
+          "link": "Reduce la indisponibilidad de la climatización.",
+          "proof": "Compromiso expreso incorporado a la oferta y comprobación mediante registro de avisos.",
+          "offerInput": "Indicar Sí o No al compromiso de 2 horas"
+        }
+      ],
+      "abnormal": "Simulación: cuando concurran tres ofertas o más, presunción si el importe ofertado queda más del 20 % por debajo de la media y se ofrece el plazo mejorado. Con una o dos ofertas, revisar el umbral del 25 % respecto del importe máximo junto al compromiso. Audiencia y resolución conforme al art. 149 LCSP.",
+      "tieBreak": "Aplicar el orden supletorio del art. 147.2 LCSP una vez agotadas las preferencias específicas aplicables.",
+      "tasks": [
+        {
+          "name": "Diagnóstico de parada completa",
+          "method": "Identificar equipo, avería y actuación; registrar la hora de aviso e inicio. No ampliar el inventario.",
+          "means": "Equipo de diagnóstico compatible con las instalaciones y personal habilitado.",
+          "frequency": "Tras aviso de parada completa.",
+          "deadlineValue": 4,
+          "deadlineUnit": "HOUR",
+          "trigger": "aviso registrado de parada",
+          "proof": "Parte con horas de aviso, llegada, diagnóstico y resultado.",
+          "acceptance": "Inicio de actuación dentro del plazo mínimo y diagnóstico documentado."
+        },
+        {
+          "name": "Revisión preventiva mensual de equipos",
+          "method": "Identificar cada equipo del inventario y registrar comprobaciones de filtros, baterías, regulación y cuadros. Limpiar cuando proceda según ficha técnica, sin sustituir elementos fuera del alcance. Registrar mediciones y anomalías detectadas, diferenciando preventivo de correctivo.",
+          "means": "Útiles compatibles con los equipos y equipos de medida adecuados, sin exigir marcas.",
+          "frequency": "Una vez cada mes durante el plazo inicial.",
+          "deadlineValue": 5,
+          "deadlineUnit": "BUSINESS_DAY",
+          "trigger": "inicio de cada mes de ejecución",
+          "proof": "Parte de revisión individual por equipo, mediciones y lista de incidencias pendientes.",
+          "acceptance": "Todos los equipos inventariados identificados en el parte, operaciones efectuadas y anomalías justificadas."
+        }
+      ],
+      "obligations": [
+        {
+          "name": "Gestión ambiental de residuos",
+          "kind": "ENVIRONMENTAL",
+          "obligation": "Separar los residuos de las intervenciones y entregarlos a gestores autorizados cuando corresponda.",
+          "link": "Los consumibles y residuos derivan directamente de la intervención climatización.",
+          "verification": "Parte de gestión y justificantes trimestrales de entrega.",
+          "effect": "PENALTY",
+          "effectDetail": "Por omisión acreditada del justificante, previa audiencia y valoración de la gravedad; no duplicar sanciones por el mismo hecho",
+          "penaltyBps": 100
+        }
+      ]
+    },
+    {
+      "lotId": "B",
+      "durationMonths": 8,
+      "extensionMonths": 0,
+      "durationJustification": "Las oficinas de ensayo solo estarán abiertas ocho meses durante el traslado programado.",
+      "start": "acta de inicio del lote B",
+      "location": "Sede ficticia Lentisco, oficinas y aseos",
+      "annexIv": false,
+      "intellectual": false,
+      "pluralityRequired": true,
+      "pricePoints": 65,
+      "priceMode": "RATIO",
+      "priceJustification": "Valorar la oferta fija por los ocho meses sin mezclarla con el lote técnico.",
+      "quality": [
+        {
+          "name": "Subsanación en 24 horas",
+          "points": 35,
+          "method": "35 puntos si compromete subsanar irregularidades en 24 horas; 0 si mantiene las 48 horas mínimas.",
+          "link": "Reduce la indisponibilidad de espacios comunes.",
+          "proof": "Declaración de compromiso y registro de incidencias.",
+          "offerInput": "Indicar Sí o No al compromiso de 24 horas"
+        }
+      ],
+      "abnormal": "Simulación: presunción si la oferta es inferior en más del 25 % a la media de las ofertas válidas y se ofrece subsanación en 24 horas. Con una oferta, aplicar el umbral sobre el presupuesto máximo. Audiencia y resolución conforme al art. 149 LCSP.",
+      "tieBreak": "Aplicar el orden supletorio del art. 147.2 LCSP una vez agotadas las preferencias específicas aplicables.",
+      "tasks": [
+        {
+          "name": "Subsanación de deficiencia de limpieza",
+          "method": "Registrar la zona, limpiar el área afectada y verificar la subsanación sin añadir superficies no inventariadas.",
+          "means": "Útiles y productos adecuados a las superficies; sin marca exigida.",
+          "frequency": "Al constatar una deficiencia.",
+          "deadlineValue": 48,
+          "deadlineUnit": "HOUR",
+          "trigger": "comunicación registrada de la deficiencia",
+          "proof": "Hoja de incidencias con fecha y zona, y registro de subsanación.",
+          "acceptance": "Deficiencia subsanada en plazo y verificada por la unidad responsable."
+        },
+        {
+          "name": "Limpieza diaria de oficinas, aseos y zonas comunes",
+          "method": "Separar zonas del inventario, efectuar limpieza de superficies de uso común y aseos, revisar consumibles incluidos, registrar zonas no accesibles y avisar a la unidad responsable. No incluir reparaciones, reposiciones ni superficies ajenas.",
+          "means": "Personal, útiles y productos adecuados a cada superficie. Se permiten equivalentes técnicamente compatibles.",
+          "frequency": "Cada día hábil, antes de apertura al público.",
+          "deadlineValue": 2,
+          "deadlineUnit": "HOUR",
+          "trigger": "inicio del turno de limpieza",
+          "proof": "Hoja diaria por zonas y control de incidencias de acceso.",
+          "acceptance": "Zonas previstas atendidas dentro del turno, superficies visiblemente limpias y consumibles comprobados según el inventario."
+        }
+      ],
+      "obligations": [
+        {
+          "name": "Formación preventiva del personal adscrito",
+          "kind": "SOCIAL",
+          "obligation": "Acreditar la formación preventiva específica de los riesgos de la limpieza de oficinas del personal adscrito antes de comenzar la actividad.",
+          "link": "Minimiza riesgos directamente vinculados a los útiles y productos utilizados.",
+          "verification": "Comprobar acreditación anonimizada por perfil antes del inicio, sin aportar datos personales innecesarios.",
+          "effect": "ESSENTIAL",
+          "effectDetail": "Declaración expresa y motivada en el ensayo por el riesgo preventivo de exposición a productos. Verificar proporcionalidad antes de aprobar."
+        },
+        {
+          "name": "Dosificación de productos y reducción de residuos",
+          "kind": "ENVIRONMENTAL",
+          "obligation": "Utilizar la dosificación indicada para los productos y evitar envases individuales cuando sea técnicamente viable sin reducir la eficacia de limpieza.",
+          "link": "Los productos y envases se consumen directamente en el servicio de limpieza.",
+          "verification": "Comprobar fichas de productos y registro mensual de consumo e incidencias.",
+          "effect": "GENERAL",
+          "effectDetail": ""
+        }
+      ]
+    }
+  ]
+}

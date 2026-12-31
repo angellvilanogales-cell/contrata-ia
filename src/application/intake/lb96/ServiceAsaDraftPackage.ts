@@ -1,3 +1,4 @@
+import { serviceLotConditionsState, lotDeadline, lotEffect } from "./ServiceAsaLotConditions";
 import { serviceLotOfferState } from "./ServiceAsaLotOffers";
 import { applyEqualPayLegalOverlay, equalPayOverlayManifest, EQUAL_PAY_PENDING_TEXT, parseEqualPayPenalty, equalPayDecisionIsValidated, auditEqualPayLegalOverlayEntries } from "../lb105/EqualPayLegalOverlay";
 import { assessServiceAsaOperativity } from "./ServiceAsaOperativity";
@@ -182,29 +183,29 @@ ${pagePerSection?'<style:style style:name="SectionNewPage" style:family="paragra
 export function renderServiceLotOfferForms(record:UniversalEvidenceRecord){
   const review=serviceLotOfferState(record.fields);
   if(!review.formsReady||!review.values)throw Error("Fichas por lote pendientes, desactualizadas o con ofertas integradoras aún sin materializar.");
-  const v=review.values;
+  const v=review.values,termState=serviceLotConditionsState(record.fields);
   const sections: Array<readonly [string,readonly Block[]]>=[];
   const general=[
     "Documento de trabajo para trasladar al Anexo V del modelo oficial. No es el PCAP aprobado ni habilita la presentación de ofertas.",
     "Máximo de lotes a los que se puede licitar: "+v.maxOfferableLots+". Máximo adjudicable: "+v.maxAwardableLots+".",
     ...(v.restrictionJustification?[v.restrictionJustification]:[]),...(v.allocationRule?[v.allocationRule]:[]),
-    "No se admiten ofertas integradoras. Cada lote tiene su propia ficha. Los importes se expresan sin IVA y corresponden al periodo inicial completo: "+integer(record,"durationMonths",1)+" meses.",
+    "No se admiten ofertas integradoras. Cada lote tiene su propia ficha. Los importes se expresan sin IVA y corresponden al periodo inicial completo del lote.",
   ];
   const money=(cents:number)=>cash(cents).replace(" €","\u00a0€");
   for(const lot of review.lots){
     const row=v.rows.find(r=>r.lotId===lot.id)!;
     sections.push([lot.name+" ("+lot.id+")",[
-      "Expediente: "+record.caseId+".", "Título: "+text(record,"object")+".",lot.description, "CPV: "+lot.cpvs.join(", ")+".",...general,
+      "Expediente: "+record.caseId+".", "Título: "+text(record,"object")+".",lot.description, "CPV: "+lot.cpvs.join(", ")+".",...general,termState.current?"Plazo inicial validado del lote: "+termState.values!.rows.find(r=>r.lotId===lot.id)!.durationMonths+" meses.":"Pendiente: confirmar plazo inicial de este lote; máximo global "+integer(record,"durationMonths",1)+" meses.",
       "Base máxima del lote sin IVA: "+money(lot.economics!.initialNetCents)+". IVA del presupuesto: "+money(lot.economics!.vatCents)+". PBL con IVA: "+money(lot.pblVatIncludedCents!)+".",
       "D./D.ª ______________________________, con DNI ____________, actuando en nombre propio o en representación de la entidad ______________________________, con NIF ____________ y en calidad de ______________________________.",
       {heading:"Oferta económica independiente (sobre electrónico único)",headers:["Prestación","Cantidad de referencia y límite máximo sin IVA","Importe ofertado sin IVA"],cells:row.components.map(c=>[c.label,c.mode==="UNIT"?"Cantidad estimada: "+c.quantity+"; unidad: "+c.unit+"; máximo: "+money(c.rateCents!)+" por unidad": "Tanto alzado: "+money(c.amountCents),c.mode==="UNIT"?"Precio por unidad: __________ €":"Importe fijo: __________ €"])},
       "Total ofertado sin IVA en cifra: __________ €; en letra: ______________________________. Sume los importes fijos y las cantidades del periodo inicial multiplicadas por los precios unitarios ofertados. No exceda el máximo de cada prestación ni la base del lote.",
       "IVA de la oferta, en partida independiente: __________ €. Total con IVA: __________ €.",
       "Lugar, fecha y firma de la persona licitadora: ______________________________.",
-      "Los criterios automáticos de calidad, si proceden, se incorporarán una vez validados específicamente para este lote.",
+      termState.current?"Los criterios automáticos y sus campos de oferta constan en la terna integrada de revisión. Esta ficha es exclusivamente económica.":"Los criterios automáticos de calidad, si proceden, se incorporarán una vez validados específicamente para este lote.",
     ]]);
   }
-  const bytes=applyDocumentEditorialState(canonical("FICHAS DE OFERTA ECONÓMICA POR LOTES",record.caseId,text(record,"object"),sections,undefined,false,true),"DRAFT",[{text:"Los criterios automáticos de calidad, si proceden, se incorporarán una vez validados específicamente para este lote.",state:"PENDING"}]);
+  const bytes=applyDocumentEditorialState(canonical("FICHAS DE OFERTA ECONÓMICA POR LOTES",record.caseId,text(record,"object"),sections,undefined,false,true),"DRAFT",[{text:"Los criterios automáticos de calidad, si proceden, se incorporarán una vez validados específicamente para este lote.",state:"PENDING"},{text:"Pendiente: confirmar plazo inicial de este lote; máximo global "+integer(record,"durationMonths",1)+" meses.",state:"PENDING"}]);
   return {bytes,sha256:hash(bytes),fileName:"FICHAS_OFERTA_LOTES_NO_PUBLICABLE.odt"};
 }
 
@@ -214,6 +215,229 @@ function serviceCanonicalSections(document:CanonicalNonPcapDocument,contents:Rea
   if(Object.keys(contents).length!==sections.length||sections.some(section=>!contents[section.id]?.length))
     throw new Error("Cobertura incompleta de los epígrafes del "+document+".");
   return sections.map(section=>[`${section.number}. ${section.title}`,contents[section.id]!] as const);
+}
+
+/** The lot-specific draft is a distinct source-backed path. No single-lot
+ * defaults or unresolved global administrative decisions are inherited by analogy. */
+function serviceLotDocumentFacts(record:UniversalEvidenceRecord){
+ const review=serviceLotOfferState(record.fields),conditions=serviceLotConditionsState(record.fields);
+ if(!review.formsReady||!review.values||!conditions.current||!conditions.values)throw Error("Valide las fichas económicas y las condiciones específicas de todos los lotes; no se generará una terna desactualizada.");
+ const offers=review.values,terms=conditions.values;
+ const lots=review.lots.map(l=>{
+  const t=terms.rows.find(row=>row.lotId===l.id)!,components=offers.rows.find(row=>row.lotId===l.id)!.components;
+  const label="Lote ["+l.id+"]";
+  const line=(name:string,value:string)=>label+" · "+name+": "+value;
+  const duration=line("Plazo inicial",t.durationMonths+" meses desde "+t.start+".");
+  const extension=line("Prórroga",t.extensionMonths?t.extensionMonths+" meses.":"No prevista.");
+  const location=line("Lugar de ejecución",t.location);
+  const scope=line("Objeto",l.description);
+  const economics=line("PBL",cash(l.pblVatIncludedCents!)+" con IVA; base "+cash(l.economics!.initialNetCents)+"; IVA "+cash(l.economics!.vatCents)+".");
+  const estimated=line("VE",cash(l.economics!.estimatedValueCents)+" sin IVA; inicial "+cash(l.economics!.initialNetCents)+"; prórrogas "+cash(l.economics!.extensionsCents)+"; modificaciones "+cash(l.economics!.modificationsCents)+"; opciones "+cash(l.economics!.optionsCents)+"; otros "+cash(l.economics!.otherCents)+".");
+  const price=line("Precio",t.pricePoints+" puntos. "+t.priceFormula);
+  const quality=t.quality.map((q,i)=>line("Criterio "+(i+1),q.name+": "+q.points+" puntos. "+q.method+" Vinculación: "+q.link+" Acreditación: "+q.proof+" Dato de oferta: "+q.offerInput+"."));
+  const taskLines=t.tasks.map((task,i)=>({
+    scope:line("Tarea "+(i+1)+" · alcance",task.name+". "+task.method),
+    deadline:line("Tarea "+(i+1)+" · plazo",lotDeadline(task)),
+    frequency:line("Tarea "+(i+1)+" · frecuencia",task.frequency),
+    proof:line("Tarea "+(i+1)+" · evidencia",task.proof),
+    acceptance:line("Tarea "+(i+1)+" · conformidad",task.acceptance),
+    means:line("Tarea "+(i+1)+" · medios",task.means),
+  }));
+  const obligations=t.obligations.map((o,i)=>({
+    duty:line("Obligación "+(i+1)+" · "+o.name,o.obligation),
+    link:line("Obligación "+(i+1)+" · vinculación",o.link),
+    proof:line("Obligación "+(i+1)+" · comprobación",o.verification),
+    effect:line("Obligación "+(i+1)+" · consecuencia",lotEffect(o)),o
+  }));
+  const payment=components.map((c,i)=>line("Abono "+(i+1)+" · "+c.label,c.paymentCondition));
+  const priceParts=components.map((c,i)=>line("Prestación "+(i+1)+" · "+c.label,c.mode==="UNIT"?"Cantidad estimada "+c.quantity+" "+c.unit+"; máximo unitario "+cash(c.rateCents!)+"; importe inicial "+cash(c.amountCents)+".":"Tanto alzado: "+cash(c.amountCents)+"."));
+  return {l,t,label,line,duration,extension,location,scope,economics,estimated,price,quality,taskLines,obligations,payment,priceParts,components};
+ });
+ return {lots,offers,terms,preferenceText:terms.preference?"Cuando se precise aplicar la preferencia validada, se declarará una sola vez en la declaración quinta del Anexo II, indicando el orden de los lotes ofertados. No constituye un criterio de desempate entre licitadores de un mismo lote.":"No se exigirá un orden de preferencia adicional."};
+}
+type LotDocs=readonly {kind:string;bytes:Uint8Array}[];
+const plainXml=(s:string)=>s.replace(/<text:line-break\s*\/>/gu," ").replace(/<text:s(?:\s[^>]*)?\/>/gu," ").replace(/<[^>]+>/gu,"").replace(/&(?:amp|lt|gt|quot|apos);/gu,x=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"}[x]??x)).replace(/\s+/gu," ").trim();
+/** Read actual ODT paragraphs, not renderer inputs or self-reported manifest.
+ * Each lot-scoped label/value is independently verified in its intended piece. */
+export function auditServiceLotDraft(record:UniversalEvidenceRecord,docs:LotDocs){
+ const {lots}=serviceLotDocumentFacts(record),issues:string[]=[];
+ const expected=lots.flatMap(l=>[
+  ...[l.duration,l.extension,l.location,...l.taskLines.flatMap(t=>[t.deadline,t.proof,t.acceptance]),...l.obligations.flatMap(o=>[o.duty,o.proof])].map(line=>({line,kinds:["PCAP","MEMORIA","PPT"]})),
+  ...[l.price,...l.quality,l.economics,l.estimated,...l.obligations.map(o=>o.effect),...l.payment,...l.priceParts].map(line=>({line,kinds:["PCAP","MEMORIA"]})),
+  ...l.taskLines.flatMap(t=>[t.scope,t.frequency,t.means]).map(line=>({line,kinds:["PPT"]})),
+ ]);
+ const contents=new Map(docs.map(doc=>[doc.kind,(()=>{const raw=readOdtZip(doc.bytes).find(x=>x.name==="content.xml");if(!raw)throw Error("ODT sin content.xml: "+doc.kind);const xml=Buffer.from(raw.bytes).toString();return physicalParagraphs(xml).map(row=>plainXml(xml.slice(row.start,row.end)));})()]));
+ for(const e of expected)for(const kind of e.kinds){
+  const line=plainXml(escape(e.line)),prefix=line.split(": ")[0]+": ",actual=(contents.get(kind)??[]).filter(p=>p.startsWith(prefix));
+  if(actual.length!==1||actual[0]!==line)issues.push(kind+" · "+prefix+"no coincide con la evidencia validada.");
+ }
+ for(const kind of ["PCAP","MEMORIA","PPT"])if(!contents.has(kind))issues.push("Falta "+kind+".");
+ const pcap=docs.find(d=>d.kind==="PCAP"),preference=serviceLotDocumentFacts(record).terms.preference;
+ let annexChecks=0;
+ if(pcap){
+  const ps=contents.get("PCAP")??[],ii=ps.lastIndexOf("ANEXO II"),v=ps.lastIndexOf("ANEXO V"),vi=ps.lastIndexOf("ANEXO VI");
+  const section=ps.slice(ii,v),model=ps.slice(v,vi>v?vi:undefined);
+  const x=Buffer.from(readOdtZip(pcap.bytes).find(e=>e.name==="content.xml")!.bytes).toString();
+  const table=/<table:table table:name="Tabla6"[^>]*>[\s\S]*?<\/table:table>/u.exec(x)?.[0];
+  annexChecks++;
+  if(ii<0||v<=ii||(preference?(!table||!section.some(t=>t.includes("Consigne un rango distinto"))):!!table))issues.push("PCAP · Anexo II: declaración de preferencias incoherente.");
+  if(preference&&table){
+   const rows=[...table.matchAll(/<table:table-row(?=[ >])[^>]*>[\s\S]*?<\/table:table-row>/gu)];
+   if(rows.length!==lots.length+1)issues.push("PCAP · Anexo II: número de filas de preferencia incorrecto.");
+   for(let i=0;i<lots.length;i++){annexChecks++;const cells=[...(rows[i+1]?.[0]??"").matchAll(/<table:table-cell(?=[ >])[^>]*>[\s\S]*?<\/table:table-cell>/gu)].map(c=>plainXml(c[0]));if(cells[0]!==lots[i]!.l.id||cells[1]!==lots[i]!.l.name||cells[2]!=="")issues.push("PCAP · Anexo II: fila "+lots[i]!.label+" incorrecta o preferencia rellenada por la Administración.");}
+  }
+  for(const l of lots){
+   const start=model.findIndex(s=>s===l.label+" · "+l.l.name),stop=model.findIndex((s,i)=>i>start&&lots.some(other=>s===other.label+" · "+other.l.name)),part=model.slice(start,stop<0?undefined:stop);
+   annexChecks++;
+   if(start<0||!part.some(s=>s.includes("Total de la oferta sin IVA"))||!part.some(s=>s.includes("periodo inicial de este lote: "+l.t.durationMonths+" meses")))issues.push("PCAP · Anexo V "+l.label+": falta ficha de oferta o plazo propio.");
+   for(const q of l.t.quality){annexChecks++;if(!part.some(s=>s.includes(q.name+" · "+q.offerInput)))issues.push("PCAP · Anexo V "+l.label+": falta dato de oferta "+q.name);}
+  }
+ }
+ return {checks:expected.reduce((n,x)=>n+x.kinds.length,0)+annexChecks,issues,productionReady:false as const};
+}
+export function generateServiceAsaLotDraft(record:UniversalEvidenceRecord,source:Uint8Array){
+ const data=serviceLotDocumentFacts(record),{lots,offers,terms,preferenceText}=data,caseId=record.caseId;
+ const funding=confirmed(record,"economic.fundingSource");if(!isServiceAsaFunding(funding))throw Error("Financiación no acreditada.");
+ const official=serviceSource(funding);if(hash(source)!==official.sha256)throw Error("La plantilla no coincide con el modelo oficial acreditado.");
+ if(!/^EXP-[A-Za-z0-9-]{8,80}$/.test(caseId))throw Error("Identificador de expediente inválido.");
+ const eu=funding==="EU_FUNDS"?parseServiceAsaEuFunding(confirmed(record,"service.asaEuFunding")):undefined,branding=eu?prepareServiceEuBranding(eu):undefined;
+ const obj=text(record,"object"),title=editorial(record,"service.documentTitle")||obj;
+ const value=(key:string,label:string)=>{const x=annexConfirmed(record.fields,key);return typeof x==="string"&&x.trim()?x.trim():"Pendiente: "+label+"."};
+ const authority=value("administrative.contractingAuthority","órgano de contratación"),locality=value("technical.executionLocality","localidad principal");
+ const need=value("need","justificación de la necesidad"),ownMeans=value("service.insufficiencyOfOwnMeansJustification","insuficiencia de medios propios");
+ const base=integer(record,"baseTenderBudgetCents",1),vat=integer(record,"economic.initialVatAmountCents"),gross=integer(record,"economic.initialPblVatIncludedCents",1),ve=integer(record,"economic.legalEstimatedValueCents",1);
+ const maxOffer="Máximo de lotes a los que se puede licitar: "+offers.maxOfferableLots+".";
+ const maxAward="Máximo de lotes adjudicables a una misma persona licitadora: "+offers.maxAwardableLots+".";
+ const allocation=offers.allocationRule?"Regla objetiva de asignación validada: "+offers.allocationRule:"No procede una regla adicional para un exceso de adjudicaciones.";
+ const limits=[maxOffer,maxAward,...(offers.restrictionJustification?[offers.restrictionJustification]:[]),allocation,preferenceText,"Ofertas integradoras: no admitidas."];
+ const pending=["Pendiente: revisión de todos los restantes epígrafes del Anexo I y anexos aplicables. No reutilizar opciones de la plantilla como decisiones.",
+  "Pendiente: acreditar anualidades, costes laborales, tramitación, habilitación, reservas, variantes, garantías, subrogación, modificaciones y opciones, revisión de precios, protección de datos, ENS, penalidades generales, órgano competente y restantes obligaciones aplicables en sus pasos de origen.",
+  "Pendiente: comprobar los criterios de comparación entre ofertas, fórmulas, proporcionalidad de obligaciones y encaje jurídico específico por lote. No se autoriza publicación ni adjudicación.",
+  ...(branding?.pending??[])];
+ const entries=readOdtZip(source),file=entries.find(x=>x.name==="content.xml");if(!file)throw Error("Falta content.xml del modelo oficial.");
+ const xml=Buffer.from(file.bytes).toString(),paragraphs=physicalParagraphs(xml);
+ const style=eu?"Normal":"P126";
+ const ps=(lines:readonly string[])=>lines.map(x=>p(x,style)).join("");
+ const changes:Change[]=[];
+ const map=(n:number)=>{if(!eu)return n;if(n<=15)return n-1;if(n>=617&&n<=718)return n+46;if(n>=723&&n<=750)return n+50;if(n>=752&&n<=889)return n+51;if(n>=912&&n<=944)return n+55;if(n===1104)return 1158;if(n>=1219&&n<=1239)return n+51;throw Error("Ancla europea sin acreditar: "+n);};
+ function set(at:number,lines:readonly string[],through=at){changes.push({index:map(at),through:map(through),apply:()=>ps(lines)});}
+ function insert(at:number,lines:readonly string[]){changes.push({index:map(at),apply:original=>original+ps(lines)});}
+ insert(3,[DRAFT,...pending]);insert(7,[caseId]);insert(9,[title]);insert(11,[locality]);insert(15,[text(record,"cpvMain")]);
+ set(617,["TÍTULO DEL CONTRATO: "+title]);set(618,["EXPEDIENTE: "+caseId]);set(619,["LOCALIDAD: "+locality]);
+ set(624,["Objeto del contrato: "+obj]);set(625,["CPV principal: "+text(record,"cpvMain")]);
+ set(629,["División en lotes: Sí.",...lots.flatMap(l=>[l.label+" · "+l.l.name,l.scope,l.line("CPV",l.l.cpvs.join(", "))]),"Justificación de la no división: no procede, el contrato se divide en lotes.",...limits],651);
+ set(678,["Importe total (IVA excluido): "+cash(base)+".","Importe del IVA: "+cash(vat)+".","Importe total (IVA incluido): "+cash(gross)+".",...lots.map(l=>l.economics)],680);
+ set(683,["Pendiente: acreditar desglose de costes directos, indirectos y laborales por lote."],684);
+ set(702,["Valor estimado del contrato: "+cash(ve)+" sin IVA.","Método de cálculo: suma de los componentes validados por lote conforme al art. 101 LCSP.",...lots.map(l=>l.estimated)],703);
+ set(707,["Sistema de determinación del precio por lote:",...lots.flatMap(l=>l.priceParts)]);
+ set(723,["Plazo total: "+integer(record,"durationMonths",1)+" meses, máximo inicial del expediente. Plazos propios de los lotes:",...lots.flatMap(l=>[l.duration,l.location])],724);
+ insert(725,lots.flatMap(l=>l.taskLines.map(t=>t.deadline)));
+ set(726,["Prórrogas diferenciadas:",...lots.map(l=>l.extension)],727);
+ set(736,["Órgano de contratación: "+authority]);
+ const guided=readServiceGuidedPcap(record.fields),tender=readServiceTenderDecisions(record.fields);
+ if(guided.mode)set(749,[guided.mode==="ORDINARIA"?"Tramitación ordinaria.":"Tramitación urgente. Resolución: "+(guided.urgencyDate||"pendiente de acreditar fecha.")],750);
+ if(tender.options?.mesa)set(752,["Mesa de contratación: "+(tender.options.mesa==="YES"?"Sí":"No")+"."]);
+ if(tender.options?.variants==="NO")set(754,["Variantes: no admitidas."]);
+ if(eu)changes.push({index:766,through:768,apply:()=>ps(serviceAsaEuFundingLines(eu))});
+ set(795,["Criterio único de coste: se determina por lote.",...lots.map(l=>l.line("Criterio único",l.t.quality.length?"No.":"Sí. "+l.t.singleJustification))]);
+ set(798,lots.flatMap(l=>[l.price,...l.quality]),800);
+ set(805,["La oferta se cumplimentará por lote conforme al Anexo V. "+preferenceText,...lots.flatMap(l=>l.t.quality.map(q=>l.line("Acreditación de "+q.name,q.proof)))],807);
+ insert(811,lots.map(l=>l.line("Ofertas anormalmente bajas",l.t.abnormal)));
+ set(819,lots.map(l=>l.line("Desempate en el mismo lote",l.t.tieBreak)),820);
+ // Preserve the model's special data/ENS clauses, but do not assume their applicability.
+ set(825,["Condiciones especiales de ejecución de carácter social, ambiental u otro orden, por lote:",...lots.flatMap(l=>l.obligations.flatMap(o=>[o.duty,o.link,o.proof]))]);
+ set(838,["Otras condiciones generales de ejecución: pendiente de confirmar en el recorrido."]);
+ set(843,lots.flatMap(l=>l.obligations.filter(o=>o.o.effect==="ESSENTIAL").map(o=>o.effect)).concat(["Pendiente: comprobar obligaciones esenciales de carácter general."]),844);
+ set(847,lots.flatMap(l=>l.obligations.filter(o=>o.o.effect==="SERIOUS").map(o=>o.effect)).concat(["Pendiente: comprobar otras infracciones graves generales."]),848);
+ set(850,["Penalidades de las condiciones especiales por lote:",...lots.flatMap(l=>l.obligations.filter(o=>o.o.effect==="PENALTY").map(o=>o.effect)),"Pendiente: comprobar penalidades generales y su acumulación."],851);
+ insert(840,lots.flatMap(l=>l.obligations.filter(o=>o.o.effect==="GENERAL").map(o=>o.effect)));
+ set(912,["Penalidades por incumplimiento de obligaciones ambientales, sociales o laborales: pendiente de confirmar.","Supuestos y penalidades específicas: pendiente de confirmar en Condiciones especiales."],913);
+ set(918,["Régimen de abono por prestación:",...lots.flatMap(l=>l.payment)],919);
+ set(921,["Pendiente: validar plazo administrativo para aprobar la conformidad.",...lots.flatMap(l=>l.taskLines.flatMap(t=>[t.proof,t.acceptance]))]);
+ // The original Annex II has only two blank rows: materialize the identified lots, never their preference.
+ changes.push({index:map(1104),apply:original=>{
+  // The ordinal is an actual ODF sequence field. Removing it renumbers Sexto and the rest when LibreOffice opens the PCAP.
+  const seq=/<text:sequence\b[^>]*text:ref-name="refLetras4"[^>]*>Quinto<\/text:sequence>/u.exec(original)?.[0];
+  if(!seq)throw Error("No se reconoce la numeración oficial de la declaración quinta.");
+  const wording=terms.preference?preferenceText+" Consigne un rango distinto para cada lote al que licite; deje sin rango los no ofertados.":"No procede declaración de orden de preferencia de lotes.";
+  return '<text:p text:style-name="'+(terms.preference?"CI_LotPreferencePage":style)+'">'+seq+'.- '+xmlText(wording)+'</text:p>';
+ }});
+ const offerBody=lots.map(l=>[
+  "EXPEDIENTE: "+caseId,"TÍTULO: "+title,l.label+" · "+l.l.name,"Proposición económica independiente para este lote. "+preferenceText,
+  "D./D.ª ____________________, DNI __________, en nombre propio o representación de ____________________, NIF __________, en calidad de ____________________.",
+  ...l.components.map(c=>c.mode==="UNIT"?c.label+" · Cantidad estimada: "+c.quantity+" "+c.unit+"; máximo "+cash(c.rateCents!)+" / "+c.unit+"; precio unitario ofertado sin IVA (letra y cifra): ____________________ €."+ "":c.label+" · máximo "+cash(c.amountCents)+"; importe fijo ofertado sin IVA (letra y cifra): ____________________ €."),
+  "Total de la oferta sin IVA (letra y cifra): ____________________ €. Suma de importes fijos y cantidades estimadas multiplicadas por la tarifa ofertada; las cantidades estimadas no garantizan consumo. IVA como partida independiente: ____________________ €. Total con IVA: ____________________ €.",
+  ...l.t.quality.map(q=>q.name+" · "+q.offerInput+": ____________________. Acreditación: "+q.proof+"."),
+  "Las cantidades estimadas se aplican al periodo inicial de este lote: "+l.t.durationMonths+" meses. Los precios unitarios no podrán superar los máximos previstos. La valoración se realizará según el apartado 7 del Anexo I.","Lugar, fecha y firma: ____________________."
+ ]);
+ changes.push({index:map(1219),through:map(1239),apply:()=>offerBody.map((lines,i)=>(i?'<text:h text:style-name="CI_LotOfferPage" text:outline-level="3">ANEXO V · PROPOSICIÓN ECONÓMICA</text:h>':"")+ps(lines)).join("")});
+ // Only exact official administrative headers after Annex II, excluding the range rebuilt above.
+ const annexStart=eu?1137:1083;
+ for(let i=annexStart;i<paragraphs.length;i++){
+  if(i>=map(1219)&&i<=map(1239))continue;
+  const row=paragraphs[i]!,visible=plainXml(xml.slice(row.start,row.end));
+  if(/^EXPEDIENTE:\s*_{3,}$/u.test(visible))changes.push({index:i,apply:()=>ps(["EXPEDIENTE: "+caseId])});
+  if(/^TÍTULO:\s*_{3,}$/u.test(visible))changes.push({index:i,apply:()=>ps(["TÍTULO: "+title])});
+ }
+ let output=xml;
+ for(const c of changes.sort((a,b)=>b.index-a.index)){const row=paragraphs[c.index],end=paragraphs[c.through??c.index]?.end;if(!row||end===undefined)throw Error("Ancla de lotes ausente: "+c.index);output=output.slice(0,row.start)+c.apply(xml.slice(row.start,end))+output.slice(end);}
+ output=replaceTableRows(output,'table:name="Tabla6"',terms.preference?lots.map(l=>[l.l.id,l.l.name,""]):[],style);
+ output=output.replace(/text:style-name="__ServiceInserted_(P\d+)"/gu,(_,name)=>'text:style-name="'+name+'"');
+ const rendered=entries.map(e=>e.name==="content.xml"?{...e,bytes:Buffer.from(output)}:e);
+ if(computeOdtStyleFingerprint(rendered)!==computeOdtStyleFingerprint(entries))throw Error("Se alteraron estilos de la fuente oficial.");
+ const paged=rendered.map(e=>e.name==="content.xml"?{...e,bytes:Buffer.from(Buffer.from(e.bytes).toString().replace("</office:automatic-styles>",'<style:style style:name="CI_LotOfferPage" style:family="paragraph" style:parent-style-name="'+style+'"><style:paragraph-properties fo:break-before="page" fo:keep-with-next="always"/><style:text-properties fo:font-weight="bold" fo:font-size="10.5pt" fo:hyphenate="false"/></style:style><style:style style:name="CI_LotPreferencePage" style:family="paragraph" style:parent-style-name="'+style+'"><style:paragraph-properties fo:break-before="page" fo:keep-with-next="always"/><style:text-properties fo:font-size="10.5pt" fo:hyphenate="false"/></style:style></office:automatic-styles>'))}:e);
+ const overlay=applyEqualPayLegalOverlay(paged,"SERVICE",official.sha256,undefined);
+ const pcap=writeOdtZip(applyDocumentTypographyEntries(branding?applyServiceEuBranding(overlay,branding):overlay,["Text_20_body","Normal"],["Tabla6"]));
+ const common=(key:string,label:string)=>[value(key,label)];
+ const m:Record<string,readonly Block[]>={
+ BACKGROUND_COMPETENCE:[authority,...common("administrative.promotingUnit","unidad promotora"),...common("service.competenceBasis","competencia y delegación")],
+ NEED_SUITABILITY:[need,...lots.map(l=>l.scope)],INSUFFICIENCY_OF_MEANS:[ownMeans],
+ OBJECT_NATURE_CPV:[obj,...lots.flatMap(l=>[l.scope,l.line("CPV",l.l.cpvs.join(", "))])],
+ LOTS:[...limits,...lots.map(l=>l.label+" · "+l.l.name)],
+ BUDGET_PRICE:["PBL total: "+cash(gross)+".",...lots.flatMap(l=>[l.economics,...l.priceParts])],
+ ESTIMATED_VALUE:["VE global: "+cash(ve)+".",...lots.map(l=>l.estimated)],
+ FUNDING_ANNUALITIES:[funding==="AUTOFINANCED"?"Financiación propia.":serviceAsaEuFundingLines(eu!).join(" "), "Pendiente: anualidades y costes laborales desglosados."],
+ DURATION_EXTENSIONS:lots.flatMap(l=>[l.duration,l.extension,l.location,...(l.t.durationJustification?[l.t.durationJustification]:[]),...l.taskLines.map(t=>t.deadline)]),
+ PROCEDURE_PROCESSING:["Modalidad abreviada; VE agregado inferior a 60.000 € y criterios automáticos declarados. Pendiente comprobar demás requisitos legales.",...common("processing.processingType","tramitación del expediente"),...limits],
+ CAPACITY_SOLVENCY:[...common("criteria.economicSolvency","solvencia económica"),...common("criteria.technicalSolvency","solvencia técnica"),"Pendiente: habilitación y reserva por lote."],
+ AWARD_CRITERIA:lots.flatMap(l=>[l.price,l.t.priceJustification,...l.quality,...(l.t.singleJustification?[l.t.singleJustification]:[]),l.line("Anormalidad",l.t.abnormal),l.line("Desempate",l.t.tieBreak)]),
+ GUARANTEES:common("guarantees.definitiveGuaranteeRegime","garantías"),
+ SPECIAL_EXECUTION:lots.flatMap(l=>l.obligations.flatMap(o=>[o.duty,o.link,o.proof,o.effect])),
+ SUBCONTRACTING_ASSIGNMENT:common("execution.assignmentRegime","subcontratación y cesión"),
+ MODIFICATIONS:["Se refleja el desglose del VE; pendiente justificar las modificaciones y opciones concretas por lote."],
+ PRICE_REVISION:common("economic.priceRevisionRegime","revisión de precios"),
+ MANAGEMENT_EXECUTION_PAYMENT:[...common("administrative.contractManager","responsable del contrato"),...lots.flatMap(l=>[...l.payment,...l.taskLines.flatMap(t=>[t.proof,t.acceptance])])],
+ DATA_SECURITY:common("dataProtection.processingScenario","protección de datos y ENS por lote"),
+ CONCLUSION_PROPOSAL:[DRAFT,...pending]};
+ const ppt:Record<string,readonly Block[]>={
+ TECHNICAL_OBJECT_SCOPE:[obj,...lots.map(l=>l.scope)],
+ TECHNICAL_MANAGEMENT:common("administrative.contractManager","interlocución técnica"),
+ TERM_LOCATION_DELIVERY:lots.flatMap(l=>[l.duration,l.extension,l.location,...l.taskLines.map(t=>t.deadline)]),
+ MINIMUM_TECHNICAL_REQUIREMENTS:lots.flatMap(l=>l.taskLines.map(t=>t.scope)),
+ PERSONNEL_MATERIAL_MEANS:lots.flatMap(l=>l.taskLines.map(t=>t.means)),
+ SERVICE_PERSONNEL_SUBROGATION:["Pendiente: verificar régimen de organización y subrogación por lote. No incorporar datos personales del personal por defecto."],
+ COORDINATION_QUALITY:lots.flatMap(l=>l.taskLines.flatMap(t=>[t.frequency,t.proof])),
+ RECEPTION_CONFORMITY:lots.flatMap(l=>l.taskLines.map(t=>t.acceptance)),
+ TECHNICAL_OBLIGATIONS:lots.flatMap(l=>l.obligations.flatMap(o=>[o.duty,o.proof])),
+ WARRANTY_SUPPORT:common("guarantees.warrantyPeriodRegime","garantía y soporte"),
+ INFORMATION_SECURITY:common("dataProtection.processingScenario","protección de datos y seguridad"),
+ ENVIRONMENT_WASTE:["Las obligaciones sociales y ambientales se verifican según el apartado 8 de este PPT y el PCAP. No se confunden con criterios de adjudicación."],
+ TECHNICAL_DOCUMENTATION_ANNEXES:["Los criterios de adjudicación y puntuaciones se recogen exclusivamente en el PCAP y se motivan en la Memoria; no se incluyen como mínimos técnicos en el PPT.",...common("service.technicalAnnexes","anexos técnicos adicionales"),...pending]};
+ const docs=[{kind:"PCAP",name:"PCAP_BORRADOR.odt",bytes:pcap},{kind:"MEMORIA",name:"MEMORIA_BORRADOR.odt",bytes:canonical("MEMORIA JUSTIFICATIVA DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("MEMORY",m),branding,eu?.prtr)},{kind:"PPT",name:"PPT_BORRADOR.odt",bytes:canonical("PLIEGO DE PRESCRIPCIONES TÉCNICAS DEL CONTRATO DE SERVICIOS",caseId,title,serviceCanonicalSections("PPT",ppt),branding,eu?.prtr)}];
+ // Explicit pending lines in the targeted draft (not blank bidder ranks or prices).
+ const marks:DocumentReviewMark[]=[{text:EQUAL_PAY_PENDING_TEXT,state:"PENDING"},...pending.map(text=>({text,state:"PENDING" as const})),...Object.values(m).concat(Object.values(ppt)).flatMap(lines=>lines.filter((x):x is string=>typeof x==="string"&&x.startsWith("Pendiente:")).map(text=>({text,state:"PENDING" as const}))),{text:DRAFT,state:"PROPOSAL"}];
+ const pcXml=Buffer.from(readOdtZip(pcap).find(e=>e.name==="content.xml")!.bytes).toString();
+ const pp=physicalParagraphs(pcXml).map(row=>plainXml(pcXml.slice(row.start,row.end)));
+ const ai=pp.lastIndexOf("ANEXO I"),aii=pp.lastIndexOf("ANEXO II");
+ const residual:DocumentReviewMark[]=pp.slice(ai+1,aii).filter(line=>/[A-Za-zÁÉÍÓÚÑáéíóúñ]/u.test(line)&&(/_{3,}|Sí\s*\/\s*No/u.test(line))).map(text=>({text,state:"PENDING",wholeParagraph:true,mark:"RESIDUAL"}));
+ for(const d of docs)d.bytes=applyDocumentEditorialState(d.bytes,"DRAFT",d.kind==="PCAP"?[...marks,...residual]:marks);
+ const overlayIssues=auditEqualPayLegalOverlayEntries(readOdtZip(docs[0]!.bytes),undefined);if(overlayIssues.length)throw Error(overlayIssues.join(" | "));
+ const audit=auditServiceLotDraft(record,docs);if(audit.issues.length)throw Error("Auditoría por lote: "+audit.issues.join(" | "));
+ const notice=[DRAFT,caseId,title,...limits,...lots.map(l=>l.scope)].join("\n");
+ const supplement={name:"ANUNCIO_BORRADOR.txt",bytes:Buffer.from(notice)};
+ const manifest={caseId,profile:"SERVICE_ASA_MULTILOT_DRAFT_V1",source:official,draftOnly:true,productionReady:false,pending,audit,documents:docs.map(d=>({kind:d.kind,name:d.name,sha256:hash(d.bytes)})),supplements:[{name:supplement.name,sha256:hash(supplement.bytes)}]};
+ const bytes=zipStoredFiles([...docs.map(d=>({name:d.name,bytes:d.bytes})),supplement,{name:"manifest.json",bytes:Buffer.from(JSON.stringify(manifest,null,2))}]);
+ return {bytes,sha256:hash(bytes),manifest,fileName:"Contrata-IA_"+caseId+"_LOTES_NO_PUBLICABLE.zip"};
 }
 
 /** Only an editable review package: non-mapped Annex I decisions remain visibly pending. */
